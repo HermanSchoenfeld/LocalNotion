@@ -47,14 +47,30 @@ public class GitSentryRetryTests {
 
 	[Test]
 	[Platform("Win")]
-	public async Task PersistentObjectFinalizationErrorStopsAfterThreeAttemptsAndRetainsFinalOutput() {
-		var finalOutput = ObjectWriteFailure + Environment.NewLine + "third attempt";
-		var sentry = new ScriptedGitSentry((1, ObjectWriteFailure), (1, ObjectWriteFailure), (1, finalOutput), (0, "must not run"));
+	public async Task PersistentObjectFinalizationErrorStopsAfterItsLastAttemptAndRetainsFinalOutput() {
+		// Every attempt is denied, and one more answer waits that must never be asked for.
+		var finalOutput = ObjectWriteFailure + Environment.NewLine + "last attempt";
+		var answers = Enumerable.Repeat((1, ObjectWriteFailure), GitSentry.MaximumAddAttempts - 1).Append((1, finalOutput)).Append((0, "must not run")).ToArray();
+		var sentry = new ScriptedGitSentry(answers);
 
+		// The waits double from a quarter of a second, and what the last attempt said is what is reported.
 		Assert.That(await sentry.AddAll(), Is.False);
-		Assert.That(sentry.Commands, Has.Count.EqualTo(3));
-		Assert.That(sentry.RetryDelays, Is.EqualTo(new[] { TimeSpan.FromMilliseconds(250), TimeSpan.FromMilliseconds(500) }));
+		Assert.That(sentry.Commands, Has.Count.EqualTo(GitSentry.MaximumAddAttempts));
+		Assert.That(sentry.RetryDelays.Select(delay => delay.TotalMilliseconds), Is.EqualTo(new[] { 250d, 500d, 1000d, 2000d, 4000d }));
 		Assert.That(sentry.Output, Is.EqualTo(finalOutput));
+	}
+
+	/// <summary>An object that can be finished at the fifth attempt is added, which three quick attempts on a busy machine did not manage.</summary>
+	[Test]
+	[Platform("Win")]
+	public async Task AddSucceedsWhenTheDenialEndsLate() {
+		// Four denials, then success.
+		var sentry = new ScriptedGitSentry((1, ObjectWriteFailure), (1, ObjectWriteFailure), (1, ObjectWriteFailure), (1, ObjectWriteFailure), (0, string.Empty));
+
+		// Nothing of the denials is left in the output.
+		Assert.That(await sentry.AddAll(), Is.True);
+		Assert.That(sentry.Commands, Has.Count.EqualTo(5));
+		Assert.That(sentry.Output, Is.Empty);
 	}
 
 	[TestCaseSource(nameof(NonRetryableFailures))]

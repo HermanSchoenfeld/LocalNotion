@@ -31,17 +31,24 @@ public class GitSentry : ProcessSentry {
 		return (await RunGitAsync(cancellationToken, "init")) == 0;
 	}
 
+	/// <summary>
+	/// How often adding the changes is tried on Windows while git reports that it was denied the finishing of an object. The waits between the
+	/// attempts double from a quarter of a second, which is 7.75 seconds in all.
+	/// </summary>
+	public const int MaximumAddAttempts = 6;
+
 	public async Task<bool> AddAll(CancellationToken cancellationToken = default) {
 		for (var attempt = 1; ; attempt++) {
 			cancellationToken.ThrowIfCancellationRequested();
 			_stringBuilder.Clear();
 			if (await RunGitAsync(cancellationToken, "add", "--all") == 0)
 				return true;
-			if (!OperatingSystem.IsWindows() || attempt >= 3 || !HasObjectFinalizationPermissionError())
+			if (!OperatingSystem.IsWindows() || attempt >= MaximumAddAttempts || !HasObjectFinalizationPermissionError())
 				return false;
 
-			// Windows can briefly deny renaming a completed temporary object while another handle is open.
-			await WaitForAddRetryAsync(TimeSpan.FromMilliseconds(250 * attempt), cancellationToken);
+			// Windows can deny renaming a completed temporary object while another handle is open, such as a virus scanner's or an indexer's.
+			// On a busy machine that lasts longer than a moment, so the wait doubles with every attempt.
+			await WaitForAddRetryAsync(TimeSpan.FromMilliseconds(250 * (1 << (attempt - 1))), cancellationToken);
 		}
 	}
 
