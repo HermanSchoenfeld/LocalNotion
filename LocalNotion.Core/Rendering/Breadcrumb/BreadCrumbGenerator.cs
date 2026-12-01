@@ -119,8 +119,10 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 
 			#region Process CMS-based slug
 			
-			// if current item is a CMS item and we're in online mode, the remainder of trail is extracted from the slug
-			if (LinkGenerator.Mode == LocalNotionMode.Online && isCmsPage && parentIsCmsDatabase) {
+			// If the current item is a page of the website, the remainder of the trail is extracted from the slug. A website rendered for viewing
+			// from disk has the same trail as the online one: its categories are addressed on the site, and rendering resolves those addresses
+			// to the files of the listing pages. The trail through the CMS database would link a page that a website does not render.
+			if (isCmsPage && parentIsCmsDatabase) {
 				var cmsPage = (LocalNotionPage)item;
 				var origSlug = cmsPage.CMSProperties.CustomSlug; // CMSHelper.CalculateSlug(cmsPage.CMSProperties.Categories);
 				var slugParts = Tools.Url.StripAnchorTag(origSlug.TrimStart("/")).Split('/').Reverse().Skip(1).Reverse().ToArray();

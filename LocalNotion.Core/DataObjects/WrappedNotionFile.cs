@@ -37,6 +37,12 @@ public class WrappedNotionFile {
 			case FilePageIcon customIcon:
 				Init(customIcon);
 				break;
+			case ExternalPageIcon externalIcon:
+				Init(externalIcon);
+				break;
+			case IconPageIcon libraryIcon:
+				Init(libraryIcon);
+				break;
 			default:
 				throw new NotSupportedException(obj.GetType().ToString());
 		}
@@ -64,6 +70,20 @@ public class WrappedNotionFile {
 		_getUrlFunc = () => customFileIcon.File.Url;
 		_setUrlFunc = v => customFileIcon.File.Url = v;
 		FileObject = customFileIcon;
+	}
+
+	/// <summary>Wraps an icon that is an image at an address outside Notion, which a repository that downloads external content stores.</summary>
+	public void Init(ExternalPageIcon externalIcon) {
+		_getUrlFunc = () => externalIcon.External.Url;
+		_setUrlFunc = v => externalIcon.External.Url = v;
+		FileObject = externalIcon;
+	}
+
+	/// <summary>Wraps an icon of Notion's icon library, whose address follows from its name and colour until a pull stores the icon.</summary>
+	public void Init(IconPageIcon libraryIcon) {
+		_getUrlFunc = libraryIcon.GetIconUrl;
+		_setUrlFunc = libraryIcon.SetUrl;
+		FileObject = libraryIcon;
 	}
 
 	public string GetUrl() => _getUrlFunc();

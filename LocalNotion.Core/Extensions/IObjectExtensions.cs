@@ -90,8 +90,8 @@ public static class IObjectExtensions {
 			ImageBlock imageBlock => true,
 			VideoBlock videoBlock => true,
 			PDFBlock pdfBlock => true,
-			CalloutBlock { Callout.Icon: CustomEmojiPageIcon or FilePageIcon } => true,
-			ParagraphBlock { Paragraph.Icon: CustomEmojiPageIcon or FilePageIcon } => true,
+			CalloutBlock { Callout.Icon: CustomEmojiPageIcon or FilePageIcon or ExternalPageIcon { External.Url: not null } or IconPageIcon } => true,
+			ParagraphBlock { Paragraph.Icon: CustomEmojiPageIcon or FilePageIcon or ExternalPageIcon { External.Url: not null } or IconPageIcon } => true,
 			_ => false
 		};
 
@@ -105,8 +105,10 @@ public static class IObjectExtensions {
 			ImageBlock imageBlock => new WrappedNotionFile(imageBlock.Image),
 			VideoBlock videoBlock => new WrappedNotionFile(videoBlock.Video),
 			PDFBlock pdfBlock => new WrappedNotionFile(pdfBlock.PDF),
-			CalloutBlock { Callout.Icon: CustomEmojiPageIcon or FilePageIcon } calloutBlock => new WrappedNotionFile(calloutBlock.Callout.Icon),
-			ParagraphBlock { Paragraph.Icon: CustomEmojiPageIcon or FilePageIcon } paragraphBlock => new WrappedNotionFile(paragraphBlock.Paragraph.Icon),
+			CalloutBlock { Callout.Icon: CustomEmojiPageIcon or FilePageIcon or ExternalPageIcon { External.Url: not null } or IconPageIcon } calloutBlock
+				=> new WrappedNotionFile(calloutBlock.Callout.Icon),
+			ParagraphBlock { Paragraph.Icon: CustomEmojiPageIcon or FilePageIcon or ExternalPageIcon { External.Url: not null } or IconPageIcon } paragraphBlock
+				=> new WrappedNotionFile(paragraphBlock.Paragraph.Icon),
 			_ => default
 		};
 

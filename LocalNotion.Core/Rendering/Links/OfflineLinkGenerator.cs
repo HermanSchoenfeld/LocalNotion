@@ -48,6 +48,14 @@ public class OfflineLinkGenerator : LinkGeneratorBase {
 			return true;
 		}
 
+		// A page that the website publishes is linked at its website page, which is the only render a website repository keeps current.
+		var repositoryPath = Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
+		if (renderType is null or RenderType.HTML && toResource is LocalNotionPage { CMSProperties.CustomSlug: not null } published
+			&& OfflineAddressResolver.TryFindWebsitePage(Repository, published.CMSProperties.CustomSlug.Trim('/'), out var item)) {
+			url = OfflineAddressResolver.EscapePath(Path.GetRelativePath(fromPath, Path.GetFullPath(item.RenderPath, repositoryPath)).ToUnixPath());
+			return true;
+		}
+
 		if (!toResource.TryGetRender(renderType, out var render))
 			if (renderType != null && Repository.Paths.UsesObjectIDSubFolders(toResource.Type)) {
 				// Here we are trying to resolve a render that is likely to be  rendered later in the processing
@@ -61,9 +69,10 @@ public class OfflineLinkGenerator : LinkGeneratorBase {
 				};
 			} else return false;
 
-		var toResourcePath = Path.GetFullPath(render.LocalPath, Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute));
+		var toResourcePath = Path.GetFullPath(render.LocalPath, repositoryPath);
 
-		url = Path.GetRelativePath(fromPath, toResourcePath).ToUnixPath();
+		// A file name can hold a character that would end the path in a browser, such as the hash of "C#".
+		url = OfflineAddressResolver.EscapePath(Path.GetRelativePath(fromPath, toResourcePath).ToUnixPath());
 
 		return true;
 	}

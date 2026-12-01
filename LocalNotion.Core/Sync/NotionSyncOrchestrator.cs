@@ -18,6 +18,26 @@ using Notion.Client;
 namespace LocalNotion.Core;
 
 public class NotionSyncOrchestrator {
+	/// <summary>The longest name that the file of an external download keeps from its address.</summary>
+	public const int MaximumExternalFileNameLength = 80;
+
+	// The extension of the content types that a page shows or links, for an external download whose address has none.
+	private static readonly Dictionary<string, string> _externalFileExtensions = new(StringComparer.Ordinal) {
+		["image/png"] = ".png",
+		["image/jpeg"] = ".jpg",
+		["image/gif"] = ".gif",
+		["image/webp"] = ".webp",
+		["image/avif"] = ".avif",
+		["image/bmp"] = ".bmp",
+		["image/svg+xml"] = ".svg",
+		["image/x-icon"] = ".ico",
+		["image/vnd.microsoft.icon"] = ".ico",
+		["application/pdf"] = ".pdf",
+		["video/mp4"] = ".mp4",
+		["video/webm"] = ".webm",
+		["audio/mpeg"] = ".mp3"
+	};
+
 	private readonly IBookmarkBuilder _bookmarkBuilder;
 	private readonly List<PullFailure> _failures = new();
 	private Dictionary<string, LocalNotionBookmark> _pullBookmarks;
@@ -596,6 +616,8 @@ public class NotionSyncOrchestrator {
 			// Destination metadata can change without a Notion edit. Refresh once per URL in this pull,
 			// then persist the data on the page so a subsequent render needs neither a cache nor HTTP.
 			var bookmarks = await FetchBookmarks(pageObjects.Values, options, cancellationToken);
+			if (Repository.Paths.ForceDownloadExternalContent)
+				bookmarks = await DownloadBookmarkFiles(bookmarks, notionPage.Id, options, cancellationToken);
 			if (!JToken.DeepEquals(JToken.FromObject(localPage.Bookmarks ?? []), JToken.FromObject(bookmarks))) {
 				// Keep repository change notifications detached from the stored instance.
 				var updatedPage = Tools.Object.Clone(localPage);
@@ -760,10 +782,58 @@ public class NotionSyncOrchestrator {
 		return bookmarks.ToArray();
 	}
 
+	// The preview image and the site icon of each bookmark become files of the repository, so a page that shows the bookmark needs no network.
+	// A file that cannot be downloaded keeps its address. The bookmarks of the pull are shared between pages and stay as they were fetched.
+	private async Task<LocalNotionBookmark[]> DownloadBookmarkFiles(LocalNotionBookmark[] bookmarks, string pageID, DownloadOptions options, CancellationToken cancellationToken) {
+		var stored = new List<LocalNotionBookmark>();
+		foreach (var bookmark in bookmarks) {
+			var (image, icon) = (await Store(bookmark.ImageUrl), await Store(bookmark.IconUrl));
+			stored.Add(image == bookmark.ImageUrl && icon == bookmark.IconUrl
+				? bookmark
+				: new LocalNotionBookmark {
+					Title = bookmark.Title,
+					Summary = bookmark.Summary,
+					Url = bookmark.Url,
+					ImageUrl = image,
+					IconUrl = icon,
+					Thumbnail = bookmark.Thumbnail
+				});
+		}
+		return stored.ToArray();
+
+		async Task<string> Store(string address) {
+			if (!ShouldDownloadFile(address))
+				return address;
+			var file = await DownloadFileAsync(address, pageID, options.ForceRefresh, cancellationToken);
+			return file is null ? address : LocalNotionRenderLink.GenerateUrl(file.ID, RenderType.File);
+		}
+	}
+
+	/// <summary>
+	/// The name that the file of an external download gets. The last part of an address can be text that no file should be named after: a
+	/// PlantUML diagram address ends in the encoded diagram, some two hundred characters without an extension. A name longer than 80 characters
+	/// is replaced by one made of the file's ID, and a name without an extension gets the one of its content type, without which a browser that
+	/// opens a page from disk cannot tell an SVG image from a download.
+	/// </summary>
+	public static string NameExternalFile(string filename, string mimeType, string resourceID) {
+		// Keep a name that already works.
+		Guard.ArgumentNotNullOrEmpty(filename, nameof(filename));
+		var extension = Path.GetExtension(filename);
+		if (filename.Length <= MaximumExternalFileNameLength && extension.Length is > 1 and <= 6)
+			return filename;
+
+		// Shorten what is too long, then add the extension of the content type when there is none.
+		var name = filename.Length > MaximumExternalFileNameLength ? "LN_" + Guid.Parse(resourceID).ToStrictAlphaString() : filename;
+		var mediaType = (mimeType ?? string.Empty).Split(';')[0].Trim().ToLowerInvariant();
+		return Path.GetExtension(name).Length is > 1 and <= 6 || !_externalFileExtensions.TryGetValue(mediaType, out var known) ? name : name + known;
+	}
+
 	private async Task<LocalNotionFile> DownloadFileInternalAsync(string url, string parentResourceID, bool force, CancellationToken cancellationToken) {
 		Guard.ArgumentNotNull(url, nameof(url));
 		await using (Repository.Resources.EnterUpdateScope()) {
+			var external = false;
 			if (!LocalNotionHelper.TryParseNotionFileUrl(url, out var resourceID, out var filename)) {
+				external = true;
 				if (Repository.Paths.ForceDownloadExternalContent) {
 					resourceID = CalculateExternalResourceFileID(url);
 					filename = Tools.Web.Downloader.ParseFilenameFromUrl(url);
@@ -792,6 +862,8 @@ public class NotionSyncOrchestrator {
 				}
 
 				// The repository stores content once, so the file can be one that it holds for another upload already.
+				if (external)
+					filename = NameExternalFile(filename, mimeType, resourceID);
 				file = Repository.Resources.ImportFile(resourceID, filename, mimeType, tmpFile, parentResourceID);
 				if (file.ID != resourceID)
 					Logger.Info($"'{filename}' has the content of the stored file '{file.ID}', which serves it as well");

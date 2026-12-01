@@ -391,6 +391,8 @@ Local Notion supports multiple rendering modes for different use cases:
 
 `--override-mode offline|online` changes whether the links of a new repository lead to local files or to the web server, and keeps the rest of its mode.
 
+A CMS website can be mirrored for viewing from a folder, without a web server or a network: create the repository with `--profile offline --cms <database id>`, pull, and open `cms/index.html`. Links between pages, addresses that begin with a slash, bookmark previews and embeds are rendered for that, as [the publishing guide](docs/cms/publishing.md#view-the-website-from-a-folder-without-a-web-server-or-a-network) describes.
+
 Specify the mode when initializing your repository:
 
 ```bash

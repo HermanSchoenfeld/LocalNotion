@@ -42,6 +42,8 @@ public class RenderingManager {
 
 	private HashSet<string> _publishedAssets;
 
+	private OfflineAddressResolver _offlineAddresses;
+
 	public RenderingManager(ILocalNotionRepository repository, ILogger logger = null) {
 		this.Repository = repository ?? throw new ArgumentNullException(nameof(repository));
 		this.Logger = logger ?? new NoOpLogger();
@@ -114,7 +116,7 @@ public class RenderingManager {
 			DocumentBlock model = new NotionRenderModelBuilder(_sources, Logger).Build(resource.ID, directoryValue);
 			var result = _html.Render(model, Options(directoryValue, renderModeValue));
 			PublishAssets(result.Assets);
-			File.WriteAllText(temporary, result.Html);
+			File.WriteAllText(temporary, ResolveOfflineAddresses(result.Html, directoryValue));
 			return Repository.Resources.ImportRender(resource.ID, RenderType.HTML, temporary);
 		} catch (OperationCanceledException) {
 			throw;
@@ -151,7 +153,7 @@ public class RenderingManager {
 					.Build(item, index + 1, item.IsListing ? _cmsArticleListings[item.Slug] : null);
 				var result = _html.Render(document, Options(directoryValue, RenderMode.ReadOnly));
 				PublishAssets(result.Assets);
-				var html = result.Html;
+				var html = ResolveOfflineAddresses(result.Html, directoryValue);
 #if CleanHTML
 				if (document.RenderFrame && !result.SuppressFormatting)
 					html = HtmlFormatting.Format(html);
@@ -278,7 +280,7 @@ public class RenderingManager {
 		PublishAssets(result.Assets);
 
 		// Every page of the library loads the file, so the line breaks and indentation between its tags are left out.
-		var markup = Regex.Replace(result.Html, @"\s*[\r\n]+\s*", string.Empty);
+		var markup = Regex.Replace(ResolveOfflineAddresses(result.Html, directoryValue), @"\s*[\r\n]+\s*", string.Empty);
 		var key = new CmsLibrary(cmsRepository.CMSDatabase.GetContent(item.Slug)).Key;
 		return "(window.localNotionLibraries = window.localNotionLibraries || {})[" + JsonConvert.ToString(key) + "] = " + JsonConvert.ToString(markup) + ";\n";
 	}
@@ -304,6 +306,11 @@ public class RenderingManager {
 			if (File.Exists(path) && new FileInfo(path).Length == 0)
 				File.Delete(path);
 	}
+
+	// A page for viewing from disk cannot use an address that begins with a slash, so each one that names something in the repository is
+	// replaced by the path to it. An online page keeps its addresses.
+	private string ResolveOfflineAddresses(string html, string directoryValue)
+		=> Repository.Paths.Mode == LocalNotionMode.Offline ? (_offlineAddresses ??= new OfflineAddressResolver(Repository)).Resolve(html, directoryValue) : html;
 
 	private RenderOptions Options(string directoryValue, RenderMode mode) {
 		var assetRelativePath = Path.GetRelativePath(directoryValue, AssetsDirectory).Replace('\\', '/');

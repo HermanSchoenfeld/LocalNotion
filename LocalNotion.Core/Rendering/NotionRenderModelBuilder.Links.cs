@@ -116,7 +116,8 @@ public sealed partial class NotionRenderModelBuilder {
 		if (!generatedFromResourceFolder && source.TryGetRender(RenderType.HTML, out var render) && !string.IsNullOrWhiteSpace(render.LocalPath))
 			originalDirectory = Path.GetDirectoryName(Path.GetFullPath(render.LocalPath, _repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute)));
 		var absolute = Path.GetFullPath(Uri.UnescapeDataString(pathValue).Replace('/', Path.DirectorySeparatorChar), originalDirectory);
-		return Path.GetRelativePath(Path.GetFullPath(outputDirectory), absolute).Replace('\\', '/') + suffix;
+		// The path was unescaped to find the file, so the characters that would end it in a browser are escaped again.
+		return OfflineAddressResolver.EscapePath(Path.GetRelativePath(Path.GetFullPath(outputDirectory), absolute).Replace('\\', '/')) + suffix;
 	}
 
 	private static bool TryGetSourceLink(string url, out string objectID, out string fragment) {

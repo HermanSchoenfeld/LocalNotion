@@ -203,6 +203,12 @@ public sealed partial class NotionRenderModelBuilder {
 		}
 	}
 
+	// The preview image or site icon of a bookmark: a file of the repository when a pull stored it, and otherwise the address it has on the web.
+	private string ResolveBookmarkFile(ProjectionContext context, string address)
+		=> string.IsNullOrWhiteSpace(address) ? string.Empty
+			: LocalNotionRenderLink.TryParse(address, out _) ? ResolveUrl(context.Resource, address, context.OutputDirectory)
+			: address;
+
 	private Sphere10.Framework.Web.VisualRenderer.BookmarkBlock MapBookmark(ProjectionContext context, global::Notion.Client.BookmarkBlock block) {
 		var url = block.Bookmark?.Url ?? string.Empty;
 		var bookmark = context.Resource.Bookmarks?.FirstOrDefault(item => item.Url == url);
@@ -210,8 +216,8 @@ public sealed partial class NotionRenderModelBuilder {
 			Url = url,
 			Title = bookmark?.Title ?? url,
 			Description = bookmark?.Summary ?? string.Empty,
-			ImageUrl = bookmark?.ImageUrl ?? string.Empty,
-			IconUrl = bookmark?.IconUrl ?? string.Empty,
+			ImageUrl = ResolveBookmarkFile(context, bookmark?.ImageUrl),
+			IconUrl = ResolveBookmarkFile(context, bookmark?.IconUrl),
 			Caption = MapRichText(context, block.Bookmark?.Caption)
 		};
 	}

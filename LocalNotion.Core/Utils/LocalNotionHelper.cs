@@ -281,7 +281,7 @@ public class LocalNotionHelper {
 		=> null;
 
 	public static bool IsNotionFileObject(object x)
-		=> x is FileObject || x is FileObjectWithName || x is CustomEmojiPageIcon || x is FilePageIcon;
+		=> x is FileObject || x is FileObjectWithName || x is CustomEmojiPageIcon || x is FilePageIcon || x is ExternalPageIcon || x is IconPageIcon;
 	
 	public static IEnumerable<LocalNotionEditableResource> FilterRenderableResources(IEnumerable<LocalNotionResource> resources)
 		=> resources.Where(x => x is LocalNotionEditableResource).Cast<LocalNotionEditableResource>().Distinct();

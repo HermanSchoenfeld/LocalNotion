@@ -53,6 +53,27 @@ A website hosts the theme files of its own `.localnotion/themes` folder, which m
 
 Some things keep their own network requirements: embedded videos and posts, the article search, images of other websites, and scripts or fonts that the website's Internal pages inject. Templates are extracted too and keep the addresses they have. In a website that was created before this setting existed, `carousel_particles/carousel_pre_end.inc`, `link_detect_appstores/section_post.inc` and `cms/resources/css/cms.css` name jsDelivr until they are refreshed. If `base_url` names another host than the one a visitor uses, browsers refuse the fonts of the theme files, so use one host or a relative base URL such as `/`.
 
+## View the website from a folder, without a web server or a network
+
+A copy of the website can be opened from disk: `cms/index.html` in a browser, with every page, image, stylesheet and script in the same folder tree. Create it as its own repository, with the Offline profile and the CMS database of the website:
+
+```sh
+localnotion init --path "./website-offline" --profile offline --cms <database id> --key <integration key>
+localnotion pull --all --path "./website-offline"
+```
+
+Before the pull, copy the live repository's `.localnotion/themes` folder and its `themes/` folder into the new one, so the copy uses the very theme files of the website: the templates and public files of its theme packages, and its own page wrappers. The wrappers matter. A website that was created with an older Local Notion has wrappers without a doctype, which lays its pages out in the browser's quirks mode, and the wrappers of a new repository have one. With the new wrappers every height that a theme gives in percent comes out differently, such as a header of 75%. Local Notion keeps the files that are already there and adds only the ones that are missing.
+
+What makes the copy work from a folder:
+
+- **Links between pages.** A link to another page of the website leads to that page's file in `cms/`, whether the author linked the Notion page or typed the address of the site, such as `/products/tool`. The breadcrumb has the trail of the site, with the listing pages of its categories.
+- **Addresses that begin with a slash.** A browser resolves `/themes/site/site.css` against the root of the drive when the page comes from a folder. In an offline page every such address that names a page of the website, a downloaded file or a file in the repository's folder is replaced by the path to it. This covers the theme packages, which address their own files that way, and the cover and icon that a page recorded while the repository was online. An address that names nothing in the repository stays as it is.
+- **Files of other websites.** The Offline profile downloads external images and files, the preview image and site icon of every bookmark, and the icon of a callout, whether it is an image of another website or one of Notion's icon library. An address whose last part is no usable file name, such as the encoded text of a PlantUML diagram, is stored under a short generated name with the extension of its content type.
+- **Embeds.** A YouTube, Vimeo, Rumble, BitChute or X embed shows the address of the video or post as a link. The article and library search boxes are hidden, because they hand the query to a web search of the site's address.
+- **Tracking.** The offline page template has no tag manager.
+
+What still needs a network, by its nature: HTML that an author injects through a `code_inject` block and that loads from another site, such as a form service, and links that lead to the web. A repository that was created as an online website keeps the theme files it extracted and the names of the files it downloaded, so make the offline copy a new repository instead of changing the mode of an old one.
+
 ## Nginx activation
 
 For a **new, empty repository folder**, choose hosting generation and the public base URL before its first initialization. For example, after creating the empty folder:
