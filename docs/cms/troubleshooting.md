@@ -64,6 +64,7 @@ Find the first boundary missing expected evidence: Notion save, pull, render, tr
 | Mermaid source is visible but no diagram appears | Check JavaScript and the emitted public `render-assets/` requests. Keep private `.localnotion` paths blocked. An explanatory message on one diagram indicates a source/render error; inspect that source before changing the whole page. |
 | Private URL accessible | `@Private` excludes sitemap entries; configure Authentication for access control. |
 | Protected URL accessible anonymously | Verify active authorization mappings and alternate file/media paths. |
+| A protected page's file is public | Check whether a public page shows it, such as a listing with the page's cover. Render the pages and generate the hosting files again after removing it there. |
 
 ## Useful diagnostics
 
