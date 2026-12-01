@@ -16,25 +16,25 @@ using System.Text;
 using LocalNotion.Core;
 using Newtonsoft.Json.Linq;
 
-
 namespace LocalNotion.CLI;
 
 public static partial class Program {
-
 
 	private const string LinuxNGinxReloadCommand = "systemctl reload nginx";
 	private const string WinNGinxReloadCommand = "nginx -s reload";
 
 	private static CancellationTokenSource CancelProgram { get; } = new CancellationTokenSource();
 
+	/// <summary>Displays how many resources, objects and graphs a repository holds, and the folders it keeps them in.</summary>
 	public static async Task<int> ExecuteStatusCommandAsync(StatusRepositoryCommandArguments arguments, CancellationToken cancellationToken) {
+		// A folder that does not exist holds no repository.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
-
 		if (!Directory.Exists(arguments.Path)) {
 			consoleLogger.Error($"Repository not found: {arguments.Path}");
 			return Constants.ERRORCODE_REPO_NOT_FOUND;
 		}
 
+		// The totals of what the repository holds.
 		await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 		System.Console.WriteLine(
 $@"Local Notion Status:
@@ -42,6 +42,7 @@ $@"Local Notion Status:
 	Total Objects: {repo.Objects.IDs.Count()}
 	Total Graphs: {repo.Graphs.IDs.Count()}");
 
+		// The folder of each type of resource, then the folders of the repository's own files.
 		Console.WriteLine();
 		Console.WriteLine($"\tLocal Notion Resource Paths (relative):");
 		foreach (var resourceType in Enum.GetValues<LocalNotionResourceType>())
@@ -51,7 +52,6 @@ $@"Local Notion Status:
 		Console.WriteLine($"\t\tRegistry: {repo.Paths.GetRegistryFilePath(FileSystemPathType.Relative)}");
 		foreach (var internalResourceType in Enum.GetValues<InternalResourceType>())
 			Console.WriteLine($"\t\t{internalResourceType}: {repo.Paths.GetInternalResourceFolderPath(internalResourceType, FileSystemPathType.Relative)}");
-
 		return Constants.ERRORCODE_OK;
 	}
 
@@ -130,7 +130,9 @@ $@"Local Notion Status:
 			// A site serves its own copies of the themes, which may be older than what the CDN serves.
 			var changed = repo.ThemeHosting == hosting ? [] : RepositoryThemeDeployment.FindChangedResources(repo);
 			if (repo.ThemeHosting == Sphere10.Framework.Web.VisualRenderer.ThemeHosting.Local && changed.Length > 0) {
-				Console.Error.WriteLine("These files of the repository differ from the built-in themes and are hosted as they are. Delete a file to host the built-in one:");
+				Console.Error.WriteLine(
+					"These files of the repository differ from the built-in themes and are hosted as they are. Delete a file to host the built-in one:"
+				);
 				foreach (var name in changed)
 					Console.Error.WriteLine("  " + name);
 			}
@@ -179,11 +181,16 @@ $@"Local Notion Status:
 	public static Task<int> ExecuteCreateCMSCommandAsync(CreateCMSCommandArguments arguments, CancellationToken cancellationToken)
 		=> ExecuteCreateCMSCommandAsync(arguments, cancellationToken, CreateNotionClient);
 
+	/// <summary>Creates a blank CMS database in Notion beneath a parent page and tells how to publish it. No repository is created or changed.</summary>
+	/// <param name="arguments">The arguments.</param>
+	/// <param name="cancellationToken">Cancels the creation.</param>
+	/// <param name="clientFactory">Creates the client for an API key.</param>
 	public static async Task<int> ExecuteCreateCMSCommandAsync(
 		CreateCMSCommandArguments arguments,
 		CancellationToken cancellationToken,
 		Func<string, INotionClient> clientFactory
 	) {
+		// Refuse a parent that is no page identifier and a title of an unusable length before anything is sent.
 		Guard.ArgumentNotNull(arguments, nameof(arguments));
 		Guard.ArgumentNotNull(clientFactory, nameof(clientFactory));
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
@@ -196,6 +203,7 @@ $@"Local Notion Status:
 			return Constants.ERRORCODE_COMMANDLINE_ERROR;
 		}
 
+		// Once the request has been sent, a failure may have left a database in Notion, and the messages say so.
 		var creationRequested = false;
 		try {
 			cancellationToken.ThrowIfCancellationRequested();
@@ -215,6 +223,7 @@ $@"Local Notion Status:
 				return Constants.ERRORCODE_COMMANDLINE_ERROR;
 			}
 
+			// Create the database. An answer without a usable identifier cannot be reported as a database.
 			var client = clientFactory(apiKey);
 			creationRequested = true;
 			var database = await new CMSDatabaseCreator(client).CreateAsync(parentPageID, arguments.Title, cancellationToken);
@@ -223,6 +232,7 @@ $@"Local Notion Status:
 				return Constants.ERRORCODE_FAIL;
 			}
 
+			// Report what was created and how to publish it.
 			const string verified = "all preset Type/Status/Tags/Themes options, and zero active rows";
 			consoleLogger.Info($"Blank CMS database verified with {CMSDatabaseTemplate.PropertyCount} properties, {verified}.");
 			consoleLogger.Info("One temporary Hidden setup row was created and moved to Notion's trash to add presets beyond the API's 100-option request limit.");
@@ -240,11 +250,16 @@ $@"Local Notion Status:
 			consoleLogger.Info($"Database URL: https://www.notion.so/{error.DatabaseID:N}");
 			if (error.SetupPageID != Guid.Empty) {
 				consoleLogger.Info($"Temporary setup row: https://www.notion.so/{error.SetupPageID:N}");
-				consoleLogger.Warning(error.SetupPageArchived ? "The temporary setup row was moved to the trash." : "The temporary Hidden setup row could not be confirmed in the trash; move it there before publishing.");
+				consoleLogger.Warning(error.SetupPageArchived
+					? "The temporary setup row was moved to the trash."
+					: "The temporary Hidden setup row could not be confirmed in the trash; move it there before publishing.");
 			} else {
 				consoleLogger.Warning("If setup-row creation was interrupted, inspect the database for a temporary Hidden row and move it to the trash.");
 			}
-			consoleLogger.Warning("Inspect and recover this database before rerunning create-cms, which would create another database. Read-content, insert-content and update-content capabilities are required.");
+			consoleLogger.Warning(
+				"Inspect and recover this database before rerunning create-cms, which would create another database. " +
+				"Read-content, insert-content and update-content capabilities are required."
+			);
 			return error.InnerException is OperationCanceledException ? Constants.ERRORCODE_CANCELLED : Constants.ERRORCODE_FAIL;
 		} catch (OperationCanceledException) {
 			consoleLogger.Warning("CMS creation cancelled. Check the parent page before retrying if a request was sent; it may have completed in Notion.");
@@ -302,7 +317,6 @@ $@"Local Notion Status:
 	public class StatusRepositoryCommandArguments : CommandArgumentsBase {
 
 		public string Path { get; set; } = GetDefaultRepoFolder();
-
 
 		public bool Verbose { get; set; } = false;
 	}
@@ -415,6 +429,7 @@ $@"Local Notion Status:
 
 		public bool All { get; set; }
 
+		/// <summary>The Notion objects to remove.</summary>
 		public IEnumerable<Guid> Objects { get; set; } = [];
 
 		public bool Verbose { get; set; } = false;
@@ -423,6 +438,7 @@ $@"Local Notion Status:
 
 	public class ListContentsCommandArguments : CommandArgumentsBase {
 
+		/// <summary>The Notion objects to list. Without any, the workspace is listed.</summary>
 		public IEnumerable<Guid> Objects { get; set; } = [];
 
 		public bool All { get; set; } = false;
@@ -438,6 +454,7 @@ $@"Local Notion Status:
 
 	public class PullRepositoryCommandArguments : CommandArgumentsBase {
 
+		/// <summary>The Notion objects to pull.</summary>
 		public IEnumerable<Guid> Objects { get; set; } = [];
 
 		public bool PullAll { get; set; }
@@ -466,10 +483,10 @@ $@"Local Notion Status:
 
 		public bool Verbose { get; set; } = false;
 
-		// Set by sync between polls: pulling all objects then reads only those edited since, newest first.
+		/// <summary>Set by sync between polls, so that pulling all objects reads only those edited since, newest first.</summary>
 		public DateTime? EditedSince { get; set; }
 
-		// Set by every pull: the objects that failed, in whole or in part. The next poll of a sync pulls them again.
+		/// <summary>Set by every pull to the objects that failed, in whole or in part. The next poll of a sync pulls them again.</summary>
 		public Guid[] FailedObjects { get; set; } = [];
 
 	}
@@ -483,6 +500,7 @@ $@"Local Notion Status:
 
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
+		/// <summary>The objects to render.</summary>
 		public IEnumerable<Guid> Objects { get; set; } = [];
 
 		public bool RenderAll { get; set; }
@@ -503,19 +521,22 @@ $@"Local Notion Status:
 
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
+		/// <summary>The objects to keep.</summary>
 		public IEnumerable<Guid> Objects { get; set; } = [];
 
 		public bool Verbose { get; set; } = false;
 
 	}
 
+	/// <summary>Creates a repository in an existing folder from the profile and the settings of the command, and commits it when Git is enabled.</summary>
 	public static async Task<int> ExecuteInitCommandAsync(InitRepositoryCommandArguments arguments, CancellationToken cancellationToken) {
+		// The repository is created in a folder that exists.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
-
 		arguments.Path = ToFullPath(arguments.Path);
 		if (!Directory.Exists(arguments.Path))
 			throw new DirectoryNotFoundException(arguments.Path);
 
+		// The profile says how the repository organizes its files and generates its links.
 		var pathProfile = arguments.Profile switch {
 			LocalNotionProfileDescriptor.Backup => LocalNotionPathProfile.Backup,
 			LocalNotionProfileDescriptor.Offline => LocalNotionPathProfile.Offline,
@@ -552,6 +573,7 @@ $@"Local Notion Status:
 		if (!string.IsNullOrWhiteSpace(arguments.CMSPathOverride))
 			pathProfile.CMSPathR = GetInputPathRelativeToRepo(arguments.Path, arguments.CMSPathOverride);
 
+		// Git, NGINX and Apache keep their default settings unless the command enables them.
 		var gitSettings =
 			arguments.EnableGit ?
 			new GitSettings {
@@ -559,15 +581,14 @@ $@"Local Notion Status:
 				Push = arguments.PushRemote
 			} :
 			GitSettings.Default;
-
 		var nginxSettings =
 			arguments.EnableNginx ?
 			new NGinxSettings {
 				Enabled = true,
-				ReloadCommand = arguments.NginxReloadCommand.ToNullWhenWhitespace() ?? (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? WinNGinxReloadCommand : LinuxNGinxReloadCommand)
+				ReloadCommand = arguments.NginxReloadCommand.ToNullWhenWhitespace()
+					?? (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? WinNGinxReloadCommand : LinuxNGinxReloadCommand)
 			} :
 			NGinxSettings.Default;
-
 		var apacheSettings =
 			arguments.EnableApache ?
 			new ApacheSettings {
@@ -579,7 +600,7 @@ $@"Local Notion Status:
 		if (gitSettings.Enabled)
 			await GitHelper.InitializeAsync(arguments.Path, pathProfile, consoleLogger, cancellationToken);
 
-
+		// Create the repository, and commit it when Git tracks it.
 		await using var repo = await LocalNotionRepository.CreateNew(
 			arguments.Path,
 			arguments.APIKey,
@@ -593,44 +614,40 @@ $@"Local Notion Status:
 			logger: consoleLogger,
 			themeHosting: arguments.ThemeHosting
 		);
-
 		if (gitSettings.Enabled && !await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken))
 			return Constants.ERRORCODE_FAIL;
-
 		consoleLogger.Info("Location Notion repository has been created");
 		return Constants.ERRORCODE_OK;
 	}
 
+	/// <summary>Removes the dangling pages, files and databases of a repository, and commits the result when Git is enabled.</summary>
 	public static async Task<int> ExecuteCleanCommandAsync(CleanRepositoryCommandArguments arguments, CancellationToken cancellationToken) {
+		// A folder that does not exist holds no repository to clean.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
-
 		arguments.Path = ToFullPath(arguments.Path);
 		if (!Directory.Exists(arguments.Path))
 			throw new DirectoryNotFoundException(arguments.Path);
 
-
+		// Clean the repository and save what changed.
 		await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 		await repo.CleanAsync();
-
 		if (repo.RequiresSave)
 			await repo.SaveAsync();
 
 		// Do git processing if available
-		if (repo.GitSettings.Enabled) {
+		if (repo.GitSettings.Enabled)
 			await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken);
-		}
-
-
 		consoleLogger.Info("Location Notion repository has been cleaned");
 		return Constants.ERRORCODE_OK;
 	}
 
+	/// <summary>Removes the named objects from a repository, or the whole repository.</summary>
 	public static async Task<int> ExecuteRemoveCommandAsync(RemoveRepositoryCommandArguments arguments, CancellationToken cancellationToken) {
+		// Unless the whole repository goes, remove the resource and the Notion object of each named object.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
 		if (!arguments.All) {
 			await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 			foreach (var objectID in arguments.Objects.Select(x => x.ToString())) {
-
 				if (!ILocalNotionRepository.IsValidObjectID(objectID)) {
 					consoleLogger.Warning($"ObjectID '{objectID}' was malformed");
 					continue;
@@ -639,7 +656,6 @@ $@"Local Notion Status:
 					repo.Resources.Delete(objectID, true);
 					consoleLogger.Info($"Removed resource: {objectID}");
 				}
-
 				if (repo.Objects.Contains(objectID)) {
 					repo.Objects.Delete(objectID);
 					consoleLogger.Info($"Removed object: {objectID}");
@@ -656,52 +672,50 @@ $@"Local Notion Status:
 				}
 			}
 
+			// Save what changed.
 			if (repo.RequiresSave)
 				await repo.SaveAsync();
 
 			// Do git processing if available
-			if (repo.GitSettings.Enabled) {
+			if (repo.GitSettings.Enabled)
 				await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken);
-			}
-
 		} else {
-			if (await LocalNotionRepository.Remove(arguments.Path, consoleLogger)) {
+			if (await LocalNotionRepository.Remove(arguments.Path, consoleLogger))
 				consoleLogger.Info("Local Notion repository has been removed");
-			} else {
+			else
 				consoleLogger.Warning("No Local Notion repository was found");
-			}
 		}
-
 		return Constants.ERRORCODE_OK;
 	}
 
+	/// <summary>Lists the objects of the workspace that the integration can see, or the named pages and databases.</summary>
 	public static async Task<int> ExecuteListCommand(ListContentsCommandArguments arguments, CancellationToken cancellationToken) {
+		// The API key comes from the command, from the key file or from the repository.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
-
 		var apiKey = ResolveNotionApiKey(arguments.APIKey);
 		if (string.IsNullOrWhiteSpace(apiKey) && LocalNotionRepository.Exists(arguments.Path)) {
 			await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 			apiKey = repo.DefaultNotionApiKey;
 		}
-
 		if (string.IsNullOrWhiteSpace(apiKey)) {
 			consoleLogger.Info("No API key was supplied by --key, NOTION_API_KEY_FILE, or the repository");
 			return Constants.ERRORCODE_COMMANDLINE_ERROR;
 		}
 
+		// List the workspace when no object is named, and each named object otherwise.
 		var client = CreateRetryingNotionClient(apiKey, consoleLogger);
-
 		if (!arguments.Objects.Any()) {
 			// List workspace level
-			Console.WriteLine($"Listing workspace {$"filtering by '{arguments.Filter}'".AsAmendmentIf(!string.IsNullOrWhiteSpace(arguments.Filter))}{"(use --all switch to include child objects)".AsAmendmentIf(!arguments.All)}");
+			Console.WriteLine(
+				$"Listing workspace {$"filtering by '{arguments.Filter}'".AsAmendmentIf(!string.IsNullOrWhiteSpace(arguments.Filter))}" +
+				$"{"(use --all switch to include child objects)".AsAmendmentIf(!arguments.All)}"
+			);
 			var searchParameters = new SearchRequest { Query = arguments.Filter };
 			var results = client.EnumerateAllWorkspaceObjectsAsync(searchParameters, cancellationToken: cancellationToken);
 			if (!arguments.All)
 				results = results.Where(IsWorkspaceRoot);
-
 			await foreach (var obj in results.WithCancellation(cancellationToken))
 				PrintObject(obj);
-
 		} else {
 			// Lists database contents
 			foreach (var @obj in arguments.Objects.Select(x => x.ToString())) {
@@ -714,7 +728,6 @@ $@"Local Notion Status:
 							await foreach (var dbPage in results)
 								PrintObject(dbPage);
 						}
-
 						break;
 					case (LocalNotionResourceType.Page, _, _):
 						PrintObject(await client.Pages.RetrieveAsync(@obj, cancellationToken));
@@ -722,21 +735,23 @@ $@"Local Notion Status:
 					default:
 						Console.WriteLine($"Unrecognized object: {@obj}");
 						break;
-
 				}
 				;
 			}
 		}
 
+		// Whether an object sits directly in the workspace.
 		bool IsWorkspaceRoot(IObject obj) {
 			var parent = obj.GetParent();
 			return parent.Type == ParentObject.ParentType.Workspace;
 		}
 
+		// Writes the line of one object, which holds its identifier, its kind, when it was last edited and its title.
 		void PrintObject(IObject obj) {
 			Console.WriteLine($"{obj.Id}   {ToAcronym(obj.Object).PadRight(2)}   {obj.GetLastEditedDate():yyyy-MM-dd HH:mm}   {obj.GetTitle()}");
 		}
 
+		// The letters that stand for a kind of object in the listing.
 		string ToAcronym(ObjectType objectType)
 			=> objectType.ToString() switch {
 				ObjectType.PageValue => "P",
@@ -749,9 +764,11 @@ $@"Local Notion Status:
 				_ => throw new ArgumentOutOfRangeException(nameof(objectType), objectType, null)
 			};
 
+		// The listing is complete.
 		return Constants.ERRORCODE_OK;
 	}
 
+	/// <summary>Pulls objects with a client that sends a failed request again, as the retry policy of a pull decides.</summary>
 	public static Task<int> ExecutePullCommandAsync(PullRepositoryCommandArguments arguments, CancellationToken cancellationToken)
 		=> ExecutePullCommandAsync(arguments, cancellationToken, CreateRetryingNotionClient);
 
@@ -764,19 +781,21 @@ $@"Local Notion Status:
 		CancellationToken cancellationToken,
 		Func<string, ILogger, INotionClient> clientFactory
 	) {
+		// Open the repository that the objects are pulled into.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
 		await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 
+		// The whole pull is one batch of changes, which the repository saves once at its end.
 		var failures = Array.Empty<PullFailure>();
 		await using (repo.Resources.EnterUpdateScope()) {
 			var apiKey = ResolveNotionApiKey(arguments.APIKey, repo.DefaultNotionApiKey);
-
 			if (string.IsNullOrWhiteSpace(apiKey)) {
 				consoleLogger.Info("No API key was supplied by --key, NOTION_API_KEY_FILE, or the repository");
 				return -1;
 			}
 			var client = clientFactory(apiKey, consoleLogger);
 
+			// One pull session spans every object of the command, so that they share the bookmark metadata it fetches.
 			var syncOrchestrator = new NotionSyncOrchestrator(client, repo);
 			using var pullSession = syncOrchestrator.BeginPull();
 
@@ -796,6 +815,7 @@ $@"Local Notion Status:
 						.Where(x => x is Database or Page)
 						.ToArrayAsync(cancellationToken);
 
+					// Whether an object sits directly in the workspace.
 					bool IsWorkspaceRoot(IObject obj)
 						=> obj.TryGetParent(out var parent) && parent.Type == ParentObject.ParentType.Workspace;
 
@@ -810,6 +830,7 @@ $@"Local Notion Status:
 					// so this sweep is cheap rather than duplicated work.
 					var nestedItems = visibleObjects.Where(x => !IsWorkspaceRoot(x)).Select(x => Guid.Parse(x.Id));
 
+					// What the command names stays in front, then come the roots and then the rest.
 					objects = objects.Union(rootItems).Union(nestedItems).ToArray();
 				} else {
 					consoleLogger.Info($"Pulling from CMS database: {repo.CMSDatabaseID} ");
@@ -898,15 +919,14 @@ $@"Local Notion Status:
 						var folderPath = await NginxMappingsGenerator.GenerateNGinxFiles(repo);
 						consoleLogger.Info($"Generated NGINX hosting files: {folderPath}");
 
+						// Run the repository's reload command in the folder of the hosting files.
 						if (arguments.NginxReload) {
 							var reloadCmd = repo.NGinxSettings.ReloadCommand;
 							consoleLogger.Info($"Reloading NGINX configuration: {reloadCmd}");
 							var (executable, args) = Tools.Runtime.ParseCommandLine(reloadCmd);
-
 							var process = Process.Start(new ProcessStartInfo(executable, args) { UseShellExecute = true, WorkingDirectory = folderPath });
 							await process.WaitForExitAsync(cancellationToken);
 							consoleLogger.Info($"NGINX reload exited with code {process.ExitCode}");
-
 						}
 					} else {
 						consoleLogger.Info("NGINX configurations not changed as no changes detected");
@@ -916,13 +936,13 @@ $@"Local Notion Status:
 				}
 			}
 
+			// Save what changed.
 			if (repo.RequiresSave)
 				await repo.SaveAsync();
 
 			// Do git processing if available
-			if (repo.GitSettings.Enabled) {
+			if (repo.GitSettings.Enabled)
 				await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken);
-			}
 		}
 
 		// The failures come last, where they are not lost among the objects that were pulled.
@@ -934,6 +954,7 @@ $@"Local Notion Status:
 		return Constants.ERRORCODE_INCOMPLETE;
 	}
 
+	/// <summary>Synchronizes with a client that sends a failed request again, as the retry policy of a pull decides.</summary>
 	public static Task<int> ExecuteSyncCommandAsync(SyncRepositoryCommandArguments arguments, CancellationToken cancellationToken)
 		=> ExecuteSyncCommandAsync(arguments, cancellationToken, CreateRetryingNotionClient);
 
@@ -946,13 +967,13 @@ $@"Local Notion Status:
 		CancellationToken cancellationToken,
 		Func<string, ILogger, INotionClient> clientFactory
 	) {
+		// Poll until the sync is cancelled or, when it is not fault tolerant, until a pull fails.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
-
 		Console.WriteLine($"Synchronizing every {arguments.PollFrequency} seconds (send Break or CTRL-C to stop)");
 		DateTime? previousPollStart = null;
 		while (true) {
 			Console.WriteLine($"Synchronizing Updates: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-			// The first poll reads the whole workspace; later polls read only what was edited since the previous successful poll began.
+			// The first poll reads the whole workspace, and later polls read only what was edited since the previous successful poll began.
 			// Notion reports edit times to the minute, so the window reaches two minutes further back.
 			var pollStart = DateTime.UtcNow;
 			arguments.EditedSince = previousPollStart?.AddMinutes(-2);
@@ -970,14 +991,19 @@ $@"Local Notion Status:
 		return Constants.ERRORCODE_OK;
 	}
 
+	/// <summary>Renders the named resources and the pages of the website that refer to them, or everything, from what the repository already holds.</summary>
 	public static async Task<int> ExecuteRenderCommandAsync(RenderCommandArguments arguments, CancellationToken cancellationToken) {
+		// Work out which resources and which pages of the website to render.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
 		await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 		var hadRenderFailures = false;
 		await using (repo.Resources.EnterUpdateScope()) {
 			var renderer = new RenderingManager(repo, repo.Logger);
 			using var renderBatch = renderer.BeginBatch();
-			var toRender = (arguments.RenderAll ? LocalNotionHelper.FilterRenderableResources(repo.Resources).Select(x => x.ID) : arguments.Objects.Select(x => x.ToString())).ToHashSet();
+			var toRender = (arguments.RenderAll
+				? LocalNotionHelper.FilterRenderableResources(repo.Resources).Select(x => x.ID)
+				: arguments.Objects.Select(x => x.ToString())
+			).ToHashSet();
 			var cmsItemsToRender = (arguments.RenderAll ? repo.CMSItems : repo.CMSItems.Where(x => x.ReferencesAnyResources(toRender))).ToArray();
 			// CMS sites host cms/ output. --all should re-render those pages, not every source resource.
 			if (arguments.RenderAll && cmsItemsToRender.Length > 0)
@@ -987,8 +1013,8 @@ $@"Local Notion Status:
 				return Constants.ERRORCODE_OK;
 			}
 
+			// Prepare the paths of everything that will be rendered, then render the resources.
 			renderer.PrepareRenderPaths(toRender, arguments.RenderOutput, cmsItemsToRender, arguments.FaultTolerant, cancellationToken);
-
 			foreach (var resource in toRender) {
 				try {
 					cancellationToken.ThrowIfCancellationRequested();
@@ -1003,7 +1029,7 @@ $@"Local Notion Status:
 				}
 			}
 
-
+			// Then the pages of the website.
 			foreach (var cmsItem in cmsItemsToRender) {
 				try {
 					cancellationToken.ThrowIfCancellationRequested();
@@ -1019,6 +1045,7 @@ $@"Local Notion Status:
 			}
 		}
 
+		// Save what changed.
 		if (repo.RequiresSave)
 			await repo.SaveAsync();
 
@@ -1033,10 +1060,8 @@ $@"Local Notion Status:
 		}
 
 		// Do git processing if available
-		if (repo.GitSettings.Enabled) {
+		if (repo.GitSettings.Enabled)
 			await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken);
-		}
-
 		return Constants.ERRORCODE_OK;
 	}
 
@@ -1046,8 +1071,10 @@ $@"Local Notion Status:
 		return Constants.ERRORCODE_NOT_IMPLEMENTED;
 	}
 
+	/// <summary>Runs a command under the program's cancellation, which a deleted cancel-trigger file also raises, and turns a failure into an exit code.</summary>
 	public static async Task<int> ExecuteCommandAsync<T>(T args, Func<T, CancellationToken, Task<int>> command) where T : CommandArgumentsBase {
 		try {
+			// Deleting the cancel-trigger file cancels the command.
 			Guard.ArgumentNotNull(args, nameof(args));
 			using var disposables = new Disposables();
 			if (args.CancelTriggerPath != null && File.Exists(args.CancelTriggerPath)) {
@@ -1058,7 +1085,7 @@ $@"Local Notion Status:
 				disposables.Add(monitor);
 			}
 
-
+			// Run the command while the file is watched.
 			return await command(args, CancelProgram.Token);
 		} catch (OperationCanceledException) when (CancelProgram.IsCancellationRequested) {
 			Console.WriteLine("Cancelled successfully");
@@ -1086,6 +1113,7 @@ $@"Local Notion Status:
 				.AddModule<ModuleConfiguration>()
 				.Start();
 
+			// Break and CTRL-C cancel the command instead of ending the process at once.
 			Console.CancelKeyPress += (sender, args) => {
 				Console.WriteLine("Cancelling");
 				args.Cancel = true;
@@ -1102,9 +1130,11 @@ $@"Local Notion Status:
 		=> System.IO.Path.Combine(Environment.CurrentDirectory);
 
 	private static string ResolveNotionApiKey(string explicitKey, string repositoryKey = null) {
+		// A key that the command line gives wins.
 		if (!string.IsNullOrWhiteSpace(explicitKey))
 			return explicitKey;
 
+		// Then comes the key in the file that NOTION_API_KEY_FILE names.
 		var secretPath = Environment.GetEnvironmentVariable("NOTION_API_KEY_FILE");
 		if (!string.IsNullOrWhiteSpace(secretPath) && File.Exists(secretPath)) {
 			var secret = File.ReadAllText(secretPath).Trim();
@@ -1112,6 +1142,7 @@ $@"Local Notion Status:
 				return secret;
 		}
 
+		// Otherwise the repository's key, which may be absent.
 		return repositoryKey;
 	}
 
@@ -1131,6 +1162,7 @@ $@"Local Notion Status:
 	private static INotionClient CreateNotionClient(string apiKey)
 		=> NotionClientFactory.Create(new ClientOptions { AuthToken = apiKey });
 
+	// Sends requests under the retry policy of a pull, each with a timeout of thirty seconds.
 	private static INotionClient CreateRetryingNotionClient(string apiKey, ILogger logger)
 		=> NotionClientFactory.Create(new ClientOptions {
 			AuthToken = apiKey,

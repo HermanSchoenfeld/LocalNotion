@@ -24,11 +24,17 @@ namespace LocalNotion.Core.Tests;
 public class CMSDatabaseCreationTests {
 	private static readonly Guid ParentPageID = Guid.Parse("33a865d7-7bed-48e8-880c-57aa191c55bf");
 
+	/// <summary>
+	/// A CMS database is created by one request in Notion's wire format, without rows or copied identifiers, and its presets are seeded through one
+	/// temporary row that is archived afterwards.
+	/// </summary>
 	[Test]
 	public async Task CreatesOneEmptyDatabaseWithNotionWireFormat() {
+		// A database is created through a transport that records what it is sent.
 		var transport = new RecordingNotionTransport();
 		var database = await new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero).CreateAsync(ParentPageID, "New website");
 
+		// One request creates the database, with its parent, title and schema in Notion's snake case and with no rows or identifiers.
 		Assert.That(transport.CreateCount, Is.EqualTo(1));
 		Assert.That(transport.Endpoint, Is.EqualTo("/v1/databases"));
 		Assert.That(database, Is.SameAs(transport.Response));
@@ -42,17 +48,26 @@ public class CMSDatabaseCreationTests {
 		Assert.That(transport.Body.SelectTokens("$..id"), Is.Empty, "Source property and option identifiers must never be copied.");
 		Assert.That(transport.Body["initial_data_source"]["properties"].Count(), Is.EqualTo(21));
 		Assert.That(transport.Body.SelectTokens("$..options").OfType<JArray>().All(x => x.Count <= 100), Is.True);
+
+		// The presets are seeded through one row that is created, updated and archived, and the schema is read once and the rows are queried once.
 		Assert.That(transport.PageCreateCount, Is.EqualTo(1));
 		Assert.That(transport.PageUpdateCount, Is.EqualTo(1));
 		Assert.That(transport.ArchiveCount, Is.EqualTo(1));
 		Assert.That(transport.SetupPageArchived, Is.True);
 		Assert.That(transport.SchemaReadCount, Is.EqualTo(1));
 		Assert.That(transport.QueryCount, Is.EqualTo(1));
-		Assert.That(transport.PageBodies.SelectMany(x => x.SelectTokens("$.properties.*.multi_select")).OfType<JArray>().Select(x => x.Count), Is.EqualTo(new[] { 100, 36 }));
+		Assert.That(
+			transport.PageBodies.SelectMany(x => x.SelectTokens("$.properties.*.multi_select")).OfType<JArray>().Select(x => x.Count), Is.EqualTo(new[] { 100, 36 })
+		);
 	}
 
+	/// <summary>
+	/// The schema of a created database equals the snapshot taken of the staging database, with the properties and presets added since, and the renderer
+	/// knows the Themes that were added.
+	/// </summary>
 	[Test]
 	public async Task EmbeddedTemplateMatchesIndependentStagingSchemaFixture() {
+		// The schema that a creation saves is compared with the snapshot of the staging database, brought into the shape of a schema.
 		var transport = new RecordingNotionTransport();
 		await new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero).CreateAsync(ParentPageID, "New website");
 		var actual = transport.SavedSchema;
@@ -67,16 +82,19 @@ public class CMSDatabaseCreationTests {
 				config["options"] = property["options"].DeepClone();
 			expected[(string)property["name"]] = new JObject { ["type"] = type, [type] = config };
 		}
-		// Keep the dated fixture unchanged; behavior controls belong to Tags and banner presentation belongs to Themes.
+
+		// Keep the dated fixture unchanged. Behavior controls belong to Tags and banner presentation belongs to Themes.
 		expected["Keywords"] = new JObject { ["type"] = "rich_text", ["rich_text"] = new JObject() };
 		((JArray)expected["Tags"]["multi_select"]["options"]).Add(new JObject { ["name"] = "@HideEmbeddedPages", ["color"] = "default" });
 		((JArray)expected["Themes"]["multi_select"]["options"]).Add(new JObject { ["name"] = "header_cover", ["color"] = "default" });
 		var menuThemes = new[] { "navbar_refined", "navbar_refined_product_cards", "navbar_refined_compact", "navbar_refined_wide", "navbar_standard", "navbar_bg_aux" };
 		foreach (var theme in menuThemes)
 			((JArray)expected["Themes"]["multi_select"]["options"]).Add(new JObject { ["name"] = theme, ["color"] = "default" });
+
 		// The Theme that shadows headings, images, callouts and buttons together was added after the menu Themes.
 		((JArray)expected["Themes"]["multi_select"]["options"]).Add(new JObject { ["name"] = "shadows_all", ["color"] = "default" });
-		// The four carousel-only Header themes were renamed from header_* to carousel_* after the snapshot; position and color are unchanged.
+
+		// The four carousel-only Header themes were renamed from header_* to carousel_* after the snapshot. Their position and color are unchanged.
 		foreach (var option in expected["Themes"]["multi_select"]["options"])
 			option["name"] = (string)option["name"] switch {
 				"header_fade" => "carousel_fade",
@@ -85,31 +103,54 @@ public class CMSDatabaseCreationTests {
 				"header_particles" => "carousel_particles",
 				var name => name
 			};
+
 		// The Library type was added after the snapshot, beside the other collection type.
 		var types = (JArray)expected["Type"]["select"]["options"];
 		types.Insert(types.IndexOf(types.Single(option => (string)option["name"] == "Gallery")) + 1, new JObject { ["name"] = "Library", ["color"] = "orange" });
-		Assert.That(JToken.DeepEquals(actual, expected), Is.True, "Names, property types, option order and colors must match the dated staging snapshot plus explicit behavior and presentation presets.");
-		Assert.That(actual["Themes"]["multi_select"]["options"].Select(option => (string)option["name"]), Does.Not.Contain("@HideEmbeddedPages").And.Not.Contain("HideEmbeddedPages").And.Not.Contain("hide_embedded_pages"));
+
+		// The saved schema is the snapshot with these additions, where behavior controls are Tags and presentation presets are Themes.
+		Assert.That(
+			JToken.DeepEquals(actual, expected), Is.True,
+			"Names, property types, option order and colors must match the dated staging snapshot plus explicit behavior and presentation presets."
+		);
+		Assert.That(
+			actual["Themes"]["multi_select"]["options"].Select(option => (string)option["name"]),
+			Does.Not.Contain("@HideEmbeddedPages").And.Not.Contain("HideEmbeddedPages").And.Not.Contain("hide_embedded_pages")
+		);
 		Assert.That(actual["Themes"]["multi_select"]["options"].Select(option => (string)option["name"]), Does.Contain("header_cover"));
 		var tagNames = actual["Tags"]["multi_select"]["options"].Select(option => (string)option["name"]).ToArray();
-		Assert.That(tagNames, Does.Contain("@HideEmbeddedPages").And.Not.Contain("HideEmbeddedPages").And.Not.Contain("hide_embedded_pages").And.Not.Contain("header_cover"));
+		Assert.That(
+			tagNames, Does.Contain("@HideEmbeddedPages").And.Not.Contain("HideEmbeddedPages").And.Not.Contain("hide_embedded_pages").And.Not.Contain("header_cover")
+		);
 		Assert.That(tagNames.Where(name => !Regex.IsMatch(name, @"^@[A-Z][A-Za-z0-9]*$")), Is.Empty,
 			"Every canonical Tag starts with one @ followed by PascalCase.");
 		Assert.That(tagNames.Intersect(menuThemes), Is.Empty, "Menu presentation presets belong to Themes; existing behavior Tags such as @HideNavBar remain valid.");
+
+		// The renderer can open a session with the Themes that were added and renamed.
 		Assert.That(() => new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog().CreateSession(["default", "header_cover", "header_large"],
 			Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online, Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly), Throws.Nothing);
 		Assert.That(() => new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog().CreateSession(["cms", "shadows_all", "shadow_md"],
 			Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online, Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly), Throws.Nothing);
-		Assert.That(() => new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog().CreateSession(["default", "carousel_fade", "carousel_no_slide_controls", "carousel_no_pause", "carousel_particles"],
-			Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online, Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly), Throws.Nothing,
-			"The renderer must supply every carousel theme the template offers; the header_* names exist only before Framework 3.2.1.");
+		Assert.That(
+			() => new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog().CreateSession(
+				["default", "carousel_fade", "carousel_no_slide_controls", "carousel_no_pause", "carousel_particles"],
+				Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online, Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly
+			),
+			Throws.Nothing,
+			"The renderer must supply every carousel theme the template offers; the header_* names exist only before Framework 3.2.1."
+		);
 	}
 
+	/// <summary>
+	/// Each select and multi-select property of a created database has the expected number of options, each with a name of its own, a color and no
+	/// identifier.
+	/// </summary>
 	[TestCase("Type", "select", 9)]
 	[TestCase("Status", "select", 4)]
 	[TestCase("Tags", "multi_select", 13)]
 	[TestCase("Themes", "multi_select", 236)]
 	public async Task PresetsAreComplete(string name, string type, int count) {
+		// The options are read from the schema that the creation saved.
 		var transport = new RecordingNotionTransport();
 		await new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero).CreateAsync(ParentPageID, "New website");
 		var options = (JArray)transport.SavedSchema[name][type]["options"];
@@ -138,8 +179,11 @@ public class CMSDatabaseCreationTests {
 		var transport = new RecordingNotionTransport();
 		using var cancellation = new CancellationTokenSource();
 		cancellation.Cancel();
-		await Assert.ThatAsync(() => new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero).CreateAsync(ParentPageID, "New website", cancellation.Token),
-			Throws.InstanceOf<OperationCanceledException>());
+		await Assert.ThatAsync(
+			() => new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero)
+				.CreateAsync(ParentPageID, "New website", cancellation.Token),
+			Throws.InstanceOf<OperationCanceledException>()
+		);
 		Assert.That(transport.CreateCount, Is.Zero);
 	}
 
@@ -148,7 +192,8 @@ public class CMSDatabaseCreationTests {
 		var pending = new TaskCompletionSource<Database>(TaskCreationOptions.RunContinuationsAsynchronously);
 		var transport = new RecordingNotionTransport { PendingResponse = token => pending.Task.WaitAsync(token) };
 		using var cancellation = new CancellationTokenSource();
-		var creation = new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero).CreateAsync(ParentPageID, "New website", cancellation.Token);
+		var creation = new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero)
+			.CreateAsync(ParentPageID, "New website", cancellation.Token);
 		Assert.That(creation.IsCompleted, Is.False);
 		Assert.That(transport.CancellationToken, Is.EqualTo(cancellation.Token));
 		cancellation.Cancel();

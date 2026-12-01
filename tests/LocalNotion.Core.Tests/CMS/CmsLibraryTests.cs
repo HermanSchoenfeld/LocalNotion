@@ -38,6 +38,7 @@ public class CmsLibraryTests {
 	/// <summary>Gives each test a folder of its own.</summary>
 	[SetUp]
 	public void SetUp() {
+		// The repository is created by the test, in the mode it needs.
 		_fixtureRoot = Path.Combine(Path.GetTempPath(), "localnotion-cms-library-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_fixtureRoot);
 	}
@@ -45,6 +46,7 @@ public class CmsLibraryTests {
 	/// <summary>Removes the test's folder, and nothing outside the temporary folder.</summary>
 	[TearDown]
 	public void TearDown() {
+		// The folder is removed even when the repository fails to close.
 		try {
 			_repository?.Dispose();
 		} finally {
@@ -165,8 +167,11 @@ public class CmsLibraryTests {
 		var header = Templates(Builder().Build(_repository.GetCMSItem("docs/reference/api"))).Single(template => template.Template == "library_header");
 		Assert.That(header.Tokens["library_heading"], Is.EqualTo("API"));
 		Assert.That(header.Tokens["library_lead"], Is.EqualTo("1 article"));
-		Assert.That(((Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock)header.Slots["breadcrumb"]).Items.Select(step => step.Reference.Label + (step.IsCurrent ? "*" : "")),
-			Is.EqualTo(new[] { "Docs", "Reference", "API*" }));
+		Assert.That(
+			((Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock)header.Slots["breadcrumb"]).Items
+				.Select(step => step.Reference.Label + (step.IsCurrent ? "*" : "")),
+			Is.EqualTo(new[] { "Docs", "Reference", "API*" })
+		);
 	}
 
 	/// <summary>A page inside a page of a library belongs to the library with that page: it has the frame and a place under its page.</summary>
@@ -424,6 +429,7 @@ public class CmsLibraryTests {
 
 	// Creates an empty website with the CMS database that its pages belong to.
 	private async Task CreateRepository(LocalNotionMode mode = LocalNotionMode.Online) {
+		// The database of the website comes first, as in a pull.
 		var databaseId = Guid.NewGuid().ToString("D");
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_fixtureRoot, cmsDatabaseID: databaseId,
 			pathProfile: new LocalNotionPathProfile { Mode = mode, BaseUrl = mode == LocalNotionMode.Online ? "https://example.test/" : "" }, logger: new NoOpLogger());
@@ -523,6 +529,7 @@ public class CmsLibraryTests {
 
 	// Makes a page show the pages inside it in the given order, as the blocks of a Notion page name its child pages from top to bottom.
 	private void ShowInside(LocalNotionPage holder, params LocalNotionPage[] inside) {
+		// The pages come after the blocks that the page already has.
 		var graph = _repository.Graphs.Get(holder.ID);
 		graph.Children = graph.Children.Concat(inside.Select(page => new NotionObjectGraph { ObjectID = page.ID })).ToArray();
 		_repository.Graphs.Update(graph);
@@ -530,6 +537,7 @@ public class CmsLibraryTests {
 
 	// Renders website pages as one batch, the way a pull and the render command do.
 	private void Render(CMSItem[] items) {
+		// The paths of all the pages are prepared before the first page is rendered.
 		var manager = new RenderingManager(_repository);
 		using (manager.BeginBatch()) {
 			manager.PrepareRenderPaths([], cmsItems: items);
@@ -538,14 +546,18 @@ public class CmsLibraryTests {
 		}
 	}
 
+	// A builder of the website's pages, with the cms folder of the repository as the folder that the pages are written to.
 	private CmsRenderModelBuilder Builder() => new(_repository, Path.Combine(_fixtureRoot, "cms"));
 
+	// The full path of a path that the repository gives from its own folder.
 	private string Absolute(string path) => Path.GetFullPath(path, _fixtureRoot);
 
+	// The parsed markup of a rendered file.
 	private IHtmlDocument Parse(string renderPath) => new HtmlParser().ParseDocument(File.ReadAllText(Absolute(renderPath)));
 
 	// The markup that the file of the Docs library hands to its pages.
 	private IHtmlDocument Hierarchy() {
+		// The file is a script that assigns the markup as one JSON string, which is read from behind the assignment.
 		var script = File.ReadAllText(Absolute(_repository.GetCMSItem("docs").LibraryIndexPath));
 		return new HtmlParser().ParseDocument(Newtonsoft.Json.JsonConvert.DeserializeObject<string>(
 			script[script.IndexOf("] = ", StringComparison.Ordinal)..][4..].TrimEnd('\n', ';')));
@@ -553,27 +565,32 @@ public class CmsLibraryTests {
 
 	// The frame that a library's theme draws around a page or a listing.
 	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock Frame(DocumentBlock document)
-		=> document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TemplateBlock>().Single(template => template.Template is "library_article" or "library_listing");
+		=> document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TemplateBlock>()
+			.Single(template => template.Template is "library_article" or "library_listing");
 
 	// The topics and pages that a document's own topic list names, in their order. A book is a page that holds pages.
 	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock[] Navigation(DocumentBlock document)
 		=> Templates(Frame(document).Slots["navigation"])
 			.Where(template => template.Template is "library_topic" or "library_book" or "library_entry").ToArray();
 
+	// The kind and the address of each place in a topic list, as in "entry docs/intro".
 	private static string[] Places(Sphere10.Framework.Web.VisualRenderer.TemplateBlock[] navigation)
 		=> navigation.Select(place => place.Template["library_".Length..] + " " + place.Tokens["slug"]).ToArray();
 
 	// The body of the location that the hosting file declares for an address.
 	private static string Location(string mappings, string address) {
+		// A location runs from its opening line to the first closing brace that starts a line.
 		var start = mappings.IndexOf("location = \"" + address + "\" {", StringComparison.Ordinal);
 		Assert.That(start, Is.GreaterThanOrEqualTo(0), "No location for " + address);
 		return mappings[start..mappings.IndexOf("\n}", start, StringComparison.Ordinal)];
 	}
 
+	// A plain run of rich text.
 	private static RichTextText Text(string text) => new() { PlainText = text, Text = new Text { Content = text } };
 
 	// Every template of a document, with the ones in its slots.
 	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
+		// A template comes before the templates of its slots, and the children of a document or a group are searched after that.
 		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
 			yield return template;
 			foreach (var nested in template.Slots.Values.SelectMany(Templates))

@@ -65,7 +65,8 @@ public class CmsArticlePaginationTests {
 		Assert.That(body.Tokens["range_start"], Is.EqualTo(start.ToString()));
 		Assert.That(body.Tokens["range_end"], Is.EqualTo(end.ToString()));
 		Assert.That(body.Tokens["total_count"], Is.EqualTo(count.ToString()));
-		Assert.That(summaries.Select(summary => summary.Tokens["slug"]), Is.EqualTo(_articles.Skip((number - 1) * 20).Take(20).Select(page => page.CMSProperties.CustomSlug)));
+		Assert.That(summaries.Select(summary => summary.Tokens["slug"]), Is.EqualTo(_articles.Skip((number - 1) * 20).Take(20)
+			.Select(page => page.CMSProperties.CustomSlug)));
 		Assert.That(summaries.Select(summary => summary.Tokens["url"]), Is.EqualTo(_articles.Skip((number - 1) * 20).Take(20)
 			.Select(page => "https://example.test/content/" + page.CMSProperties.CustomSlug)));
 	}
@@ -125,7 +126,12 @@ public class CmsArticlePaginationTests {
 	[TestCase(LocalNotionMode.Offline)]
 	public async Task RenamedNestedCollectionAndCategoryKeepIndependentArticleDestinations(LocalNotionMode mode) {
 		await CreateRepository(41, mode, ["Fixed", "Fixed2", "Field Notes", "Device Setup"]);
-		var category = new CMSItem { ItemType = CMSItemType.CategoryPage, Slug = "fixed/fixed2/field-notes/device-setup", Title = "Device Setup", Parts = _listing.Parts };
+		var category = new CMSItem {
+			ItemType = CMSItemType.CategoryPage,
+			Slug = "fixed/fixed2/field-notes/device-setup",
+			Title = "Device Setup",
+			Parts = _listing.Parts
+		};
 		_repository.AddOrUpdateCMSItem(category);
 		var articleSlugs = _articles.Select(page => page.CMSProperties.CustomSlug).ToArray();
 		var manager = new RenderingManager(_repository);
@@ -155,9 +161,11 @@ public class CmsArticlePaginationTests {
 		Assert.That(articleSlugs, Is.All.Not.Contains("?page="));
 	}
 
+	/// <summary>The pager of a large publication stays within eleven entries with two gaps, and a page of the listing holds one slice of summaries.</summary>
 	[TestCase(201)]
 	[TestCase(1001)]
 	public async Task PagerRemainsBoundedForLargePublications(int count) {
+		// The sixth page lies between both ends of the listing, so the pager leaves a gap on each side of it.
 		await CreateRepository(count);
 		var links = Templates(Builder().Build(_listing, 6)).Where(template => template.Template.StartsWith("articles_page_", StringComparison.Ordinal)).ToArray();
 		Assert.That(links, Has.Length.LessThanOrEqualTo(11));
@@ -293,11 +301,16 @@ public class CmsArticlePaginationTests {
 		Assert.That(Directory.EnumerateFiles(Path.GetDirectoryName(Absolute(paths[0])), ".render-*"), Is.Empty);
 	}
 
+	/// <summary>
+	/// An article of a listing is projected with exactly one breadcrumb and one table of contents, whether or not its author placed either, and its
+	/// stored blocks are left as they were.
+	/// </summary>
 	[TestCase(false, false)]
 	[TestCase(true, false)]
 	[TestCase(false, true)]
 	[TestCase(true, true)]
 	public async Task ArticlesReceiveOneNativeBreadcrumbAndTocWithoutChangingSource(bool authoredBreadcrumb, bool authoredToc) {
+		// The article has three headings, and a breadcrumb and a table of contents of its author when the case asks for them.
 		await CreateRepository(1);
 		var headings = new IBlock[] {
 			new HeadingOneBlock { Id = Guid.NewGuid().ToString("D"), Heading_1 = new() { RichText = [Text("Overview")] } },
@@ -329,8 +342,13 @@ public class CmsArticlePaginationTests {
 		Assert.That(item.Slug, Is.EqualTo("articles/topic/article-1"));
 	}
 
+	/// <summary>
+	/// The generated table of contents comes straight after a breadcrumb that the author placed below an introduction, and the introduction stays above
+	/// both.
+	/// </summary>
 	[Test]
 	public async Task GeneratedTocFollowsAuthoredBreadcrumbWithoutMovingItsIntroductoryContent() {
+		// The author placed a paragraph, then a breadcrumb, then a heading.
 		await CreateRepository(1);
 		var intro = new global::Notion.Client.ParagraphBlock { Id = Guid.NewGuid().ToString("D"), Paragraph = new() { RichText = [Text("Authored introduction")] } };
 		var breadcrumb = new global::Notion.Client.BreadcrumbBlock { Id = Guid.NewGuid().ToString("D"), Breadcrumb = new() };
@@ -339,15 +357,26 @@ public class CmsArticlePaginationTests {
 		var item = _repository.CMSItems.Single(candidate => candidate.ItemType == CMSItemType.Page);
 		var document = Builder().Build(item);
 		Assert.That(document.Children.Select(node => node.GetType()), Is.EqualTo(new[] {
-			typeof(Sphere10.Framework.Web.VisualRenderer.ParagraphBlock), typeof(Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock), typeof(Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock), typeof(HeadingBlock)
+			typeof(Sphere10.Framework.Web.VisualRenderer.ParagraphBlock),
+			typeof(Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock),
+			typeof(Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock),
+			typeof(HeadingBlock)
 		}));
-		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>().Single().Text.OfType<TextInline>().Single().Text, Is.EqualTo("Authored introduction"));
-		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Single().Metadata.Anchor, Is.EqualTo(Guid.Parse(breadcrumb.Id).ToString("N")));
+		Assert.That(
+			document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>().Single().Text.OfType<TextInline>().Single().Text,
+			Is.EqualTo("Authored introduction")
+		);
+		Assert.That(
+			document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Single().Metadata.Anchor,
+			Is.EqualTo(Guid.Parse(breadcrumb.Id).ToString("N"))
+		);
 		Assert.That(_repository.Graphs.Get(_articles[0].ID).Children.Select(child => child.ObjectID), Is.EqualTo(new[] { intro.Id, breadcrumb.Id, heading.Id }));
 	}
 
+	/// <summary>An article whose only heading is blank gets a breadcrumb and no table of contents, and a page that no listing holds gets neither.</summary>
 	[Test]
 	public async Task UnlistedPagesAndArticlesWithoutHeadingsDoNotReceiveInventedTocs() {
+		// The page is projected twice, first as an article of the listing and then after the listing has let go of it.
 		await CreateRepository(1);
 		SetContent(_articles[0], new HeadingOneBlock { Id = Guid.NewGuid().ToString("D"), Heading_1 = new() { RichText = [Text("   ")] } });
 		var item = _repository.CMSItems.Single(candidate => candidate.ItemType == CMSItemType.Page);
@@ -360,13 +389,19 @@ public class CmsArticlePaginationTests {
 		Assert.That(normal.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>(), Is.Empty);
 	}
 
+	/// <summary>Creates a website with a number of articles inside a chain of categories, and the listing of them at the category above the innermost one.</summary>
 	private async Task CreateRepository(int count, LocalNotionMode mode = LocalNotionMode.Online, string[] categories = null) {
+		// The database of the website comes first, then each article with its page on the website, and the listing last.
 		categories ??= ["Articles", "Topic"];
 		var articleCategorySlug = string.Join("/", categories.Select(LocalNotionHelper.SanitizeSlug));
 		var listingSlug = string.Join("/", categories.SkipLast(1).Select(LocalNotionHelper.SanitizeSlug));
 		var databaseId = Guid.NewGuid().ToString("D");
-		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: databaseId,
-			pathProfile: new LocalNotionPathProfile { Mode = mode, BaseUrl = mode == LocalNotionMode.Online ? "https://example.test/content/" : "" }, logger: new NoOpLogger());
+		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(
+			_root,
+			cmsDatabaseID: databaseId,
+			pathProfile: new LocalNotionPathProfile { Mode = mode, BaseUrl = mode == LocalNotionMode.Online ? "https://example.test/content/" : "" },
+			logger: new NoOpLogger()
+		);
 		_repository.Objects.Create(new Database { Id = databaseId });
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
 		_repository.Resources.Create(new LocalNotionDatabase { ID = databaseId, Name = "cms", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString("N") });
@@ -382,14 +417,28 @@ public class CmsArticlePaginationTests {
 				Status = CMSPageStatus.Published, Themes = [], Tags = [], Summary = "Summary " + index, Sequence = index
 			};
 			SetContent(page);
-			_repository.AddOrUpdateCMSItem(new CMSItem { ItemType = CMSItemType.Page, Slug = page.CMSProperties.CustomSlug, Title = page.Title, Parts = [page.ID], Dirty = true });
+			_repository.AddOrUpdateCMSItem(new CMSItem {
+				ItemType = CMSItemType.Page,
+				Slug = page.CMSProperties.CustomSlug,
+				Title = page.Title,
+				Parts = [page.ID],
+				Dirty = true
+			});
 			return page;
 		}).ToArray();
-		_listing = new CMSItem { ItemType = CMSItemType.CategoryPage, Slug = count == 0 ? "" : listingSlug, Title = categories[^2], Parts = _articles.Select(page => page.ID).ToArray(), Dirty = true };
+		_listing = new CMSItem {
+			ItemType = CMSItemType.CategoryPage,
+			Slug = count == 0 ? "" : listingSlug,
+			Title = categories[^2],
+			Parts = _articles.Select(page => page.ID).ToArray(),
+			Dirty = true
+		};
 		_repository.AddOrUpdateCMSItem(_listing);
 	}
 
+	/// <summary>Gives a page its Notion object and blocks.</summary>
 	private void SetContent(LocalNotionPage page, params IBlock[] blocks) {
+		// The graph tells which blocks the page has.
 		if (!_repository.Objects.Contains(page.ID))
 			_repository.Objects.Create(new Page { Id = page.ID });
 		foreach (var block in blocks)
@@ -407,10 +456,13 @@ public class CmsArticlePaginationTests {
 
 	private static RichTextText Text(string text) => new RichTextText { Text = new() { Content = text }, PlainText = text };
 
+	/// <summary>The article summaries of a projected listing, in the order they appear.</summary>
 	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock[] Summaries(DocumentBlock document)
 		=> Templates(document).Where(template => template.Template is "articles_summary" or "articles_summary_alt").ToArray();
 
+	/// <summary>Lists every template of a node, including those in the slots of a template and those among the children of a document or a group.</summary>
 	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
+		// A template comes before the templates in its slots, and the children of a document or a group follow.
 		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
 			yield return template;
 			foreach (var nested in template.Slots.Values.SelectMany(Templates))

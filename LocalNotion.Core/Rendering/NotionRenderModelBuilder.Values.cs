@@ -22,8 +22,10 @@ namespace LocalNotion.Core;
 public sealed partial class NotionRenderModelBuilder {
 
 	private VisualInline[] MapRichText(ProjectionContext context, IEnumerable<RichTextBase> text) {
+		// Every run of the text becomes one inline.
 		return (text ?? []).Where(item => item is not null).Select(Map).ToArray();
 
+		// The inline of one run, which is an equation, a mention or text with its link and style.
 		VisualInline Map(RichTextBase item) {
 			switch (item) {
 				case RichTextEquation equation:
@@ -65,7 +67,9 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
+	// The table of a database, with one column for every property that its pages have and one row for every page.
 	private DatabaseBlock MapDatabase(ProjectionContext context, Database databaseValue, NotionObjectGraph graph) {
+		// The graph that the repository stores for the database replaces the given one when there is one. The pages among its children are the rows.
 		if (context.Purpose == ProjectionPurpose.Html && TryGetResource(databaseValue.Id, out var databaseResource)
 			&& _repository.Graphs.TryGet(databaseResource.ID, out var storedGraph))
 			graph = storedGraph;
@@ -92,7 +96,9 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
+	// The value of one property of a page, as the cell of a database row shows it.
 	private VisualValue MapValue(ProjectionContext context, Page pageValue, PropertyValue property, int depth) {
+		// A rollup can hold values inside values, which the depth bounds.
 		if (depth > MaximumDepth)
 			return new UnsupportedValue { Diagnostic = "Property nesting exceeds the projection depth." };
 		return property switch {
@@ -106,11 +112,19 @@ public sealed partial class NotionRenderModelBuilder {
 			EmailPropertyValue item => new LinkValue { Url = string.IsNullOrWhiteSpace(item.Email) ? null : "mailto:" + item.Email, Label = item.Email ?? string.Empty },
 			FilesPropertyValue item => new FilesValue { Files = (item.Files ?? []).Select(file => MapFileValue(context, file)).ToArray() },
 			FormulaPropertyValue item => new ComputedValue { Value = MapFormula(item.Formula) },
-			MultiSelectPropertyValue item => new ChoiceValue { Choices = (item.MultiSelect ?? []).Where(option => option is not null).Select(option => new Choice { Label = option.Name ?? string.Empty, Color = MapColor(option.Color) }).ToArray() },
+			MultiSelectPropertyValue item => new ChoiceValue {
+				Choices = (item.MultiSelect ?? []).Where(option => option is not null)
+					.Select(option => new Choice { Label = option.Name ?? string.Empty, Color = MapColor(option.Color) })
+					.ToArray()
+			},
 			NumberPropertyValue item => new NumberValue { Number = item.Number },
 			PeoplePropertyValue item => new PeopleValue { People = (item.People ?? []).Select(MapPerson).ToArray() },
 			PhoneNumberPropertyValue item => Literal(item.PhoneNumber),
-			RelationPropertyValue item => new ReferenceValue { References = (item.Relation ?? []).Where(reference => reference is not null).Select(reference => this.Reference(context, reference.Id, true)).ToArray() },
+			RelationPropertyValue item => new ReferenceValue {
+				References = (item.Relation ?? []).Where(reference => reference is not null)
+					.Select(reference => this.Reference(context, reference.Id, true))
+					.ToArray()
+			},
 			RichTextPropertyValue item => new TextValue { Text = MapRichText(context, item.RichText) },
 			RollupPropertyValue item => new ComputedValue {
 				Value = item.Rollup?.Type switch {
@@ -120,10 +134,17 @@ public sealed partial class NotionRenderModelBuilder {
 					_ => new UnsupportedValue { Diagnostic = Diagnostic(item.Rollup) }
 				}
 			},
-			SelectPropertyValue item => item.Select is null ? new EmptyValue() : new ChoiceValue { Choices = [new Choice { Label = item.Select.Name ?? string.Empty, Color = MapColor(item.Select.Color) }] },
-			StatusPropertyValue item => item.Status is null ? new EmptyValue() : new ChoiceValue { Choices = [new Choice { Label = item.Status.Name ?? string.Empty, Color = MapColor(item.Status.Color?.ToString()) }] },
+			SelectPropertyValue item => item.Select is null
+				? new EmptyValue()
+				: new ChoiceValue { Choices = [new Choice { Label = item.Select.Name ?? string.Empty, Color = MapColor(item.Select.Color) }] },
+			StatusPropertyValue item => item.Status is null
+				? new EmptyValue()
+				: new ChoiceValue { Choices = [new Choice { Label = item.Status.Name ?? string.Empty, Color = MapColor(item.Status.Color?.ToString()) }] },
 			TitlePropertyValue => new ReferenceValue { IsBlock = true, References = [Reference(context, pageValue.Id, true)] },
-			UrlPropertyValue item => new LinkValue { Url = context.Purpose == ProjectionPurpose.Text ? item.Url : ResolveUrl(context.Resource, item.Url, context.OutputDirectory), Label = item.Url ?? string.Empty },
+			UrlPropertyValue item => new LinkValue {
+				Url = context.Purpose == ProjectionPurpose.Text ? item.Url : ResolveUrl(context.Resource, item.Url, context.OutputDirectory),
+				Label = item.Url ?? string.Empty
+			},
 			_ => new UnsupportedValue { Diagnostic = Diagnostic(property) }
 		};
 	}
@@ -136,6 +157,7 @@ public sealed partial class NotionRenderModelBuilder {
 		_ => new UnsupportedValue { Diagnostic = Diagnostic(formula) }
 	};
 
+	// The media node of a file that a property holds, under the name that the property gives it.
 	private MediaBlock MapFileValue(ProjectionContext context, FileObjectWithName file) => new() {
 		Type = MediaType.File,
 		FileName = file?.Name ?? string.Empty,
@@ -146,11 +168,18 @@ public sealed partial class NotionRenderModelBuilder {
 
 	private static string ChompSeconds(string value) => value?.EndsWith(":00", StringComparison.Ordinal) == true ? value[..^3] : value ?? string.Empty;
 
-	private static Sphere10.Framework.Web.VisualRenderer.Person MapPerson(User userValue) => new() { Name = userValue?.Name ?? string.Empty, Email = userValue?.Person?.Email };
+	// The person of the renderer that has the name and the email address of a Notion user.
+	private static Sphere10.Framework.Web.VisualRenderer.Person MapPerson(User userValue)
+		=> new() { Name = userValue?.Name ?? string.Empty, Email = userValue?.Person?.Email };
 
-	private static Sphere10.Framework.Web.VisualRenderer.Date MapDate(global::Notion.Client.Date dateValueValue) => dateValueValue is null ? null : new() { Start = dateValueValue.Start, End = dateValueValue.End, TimeZone = dateValueValue.TimeZone, IncludeTime = dateValueValue.IncludeTime };
+	// The date of the renderer that has the start, the end, the time zone and the time flag of a Notion date.
+	private static Sphere10.Framework.Web.VisualRenderer.Date MapDate(global::Notion.Client.Date dateValueValue)
+		=> dateValueValue is null
+			? null
+			: new() { Start = dateValueValue.Start, End = dateValueValue.End, TimeZone = dateValueValue.TimeZone, IncludeTime = dateValueValue.IncludeTime };
 
-	private static string PersonText(User userValue) => !string.IsNullOrWhiteSpace(userValue?.Name) ? $"{userValue.Name} <{userValue.Person?.Email}>" : userValue?.Person?.Email ?? string.Empty;
+	private static string PersonText(User userValue)
+		=> !string.IsNullOrWhiteSpace(userValue?.Name) ? $"{userValue.Name} <{userValue.Person?.Email}>" : userValue?.Person?.Email ?? string.Empty;
 
 	private static string PlainText(IEnumerable<RichTextBase> text) => string.Concat((text ?? []).Select(item => item switch {
 		RichTextText run => !string.IsNullOrWhiteSpace(run.Text?.Link?.Url) ? run.Text.Link.Url : run.Text?.Content ?? run.PlainText ?? string.Empty,

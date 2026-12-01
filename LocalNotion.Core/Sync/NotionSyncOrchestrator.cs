@@ -82,11 +82,17 @@ public class NotionSyncOrchestrator {
 	/// Downloads and renders pages from a CMSDatabase Database.
 	/// </summary>
 	/// <param name="databaseID">Notion ID of database to download</param>
-	/// <param name="knownNotionLastEditTime">The last edited time of database as currently on notion. Only specify IF KNOWN and leave null otherwise. This can help speed-up sync in many items scenarios.</param>
+	/// <param name="knownNotionLastEditTime">
+	/// The last edited time of database as currently on notion. Only specify IF KNOWN and leave null otherwise. This can help speed-up sync in many items
+	/// scenarios.
+	/// </param>
 	/// <param name="options">The options for downloading database.</param>
 	/// <param name="cancellationToken">Task cancellation token</param>
 	/// <returns>All updated resources. Will be empty if nothing was synced.</returns>
-	public async Task<LocalNotionResource[]> DownloadDatabaseAsync(string databaseID, DateTime? knownNotionLastEditTime = null, DownloadOptions options = null, CancellationToken cancellationToken = default) {
+	public async Task<LocalNotionResource[]> DownloadDatabaseAsync(
+		string databaseID, DateTime? knownNotionLastEditTime = null, DownloadOptions options = null, CancellationToken cancellationToken = default
+	) {
+		// A download that no pull session spans is a pull session of its own, and everything it changes in the repository is one batch.
 		using var pull = BeginPull();
 		Guard.ArgumentNotNull(databaseID, nameof(databaseID));
 		options ??= DownloadOptions.Default;
@@ -95,7 +101,6 @@ public class NotionSyncOrchestrator {
 		var downloadedResources = new List<LocalNotionResource>();
 		var processedPages = new List<Page>();
 		await using (Repository.Resources.EnterUpdateScope()) {
-
 			// Track the database objects
 			Database notionDatabase = null;
 			DataSource notionPrimaryDataSource = null;
@@ -125,13 +130,15 @@ public class NotionSyncOrchestrator {
 			if (knownNotionLastEditTime == null)
 				await FetchNotionDatabase();
 
+			// Compare the database that the repository holds with the edit time that Notion reports, to decide whether to download it.
 			var containsDatabase = Repository.Resources.TryGetDatabase(databaseID, out var localDatabase);
 			// Only adopt the locally recorded data source: a registry entry written without one must
 			// not clobber an id we just resolved from Notion, or the row query below runs with null.
 			if (containsDatabase && !string.IsNullOrWhiteSpace(localDatabase.PrimaryDataSourceID))
 				datasourceID = localDatabase.PrimaryDataSourceID;
 			var databaseDifferent = containsDatabase && localDatabase.LastEditedOn != knownNotionLastEditTime;
-			var wasPrematurelySynced = containsDatabase && !databaseDifferent && knownNotionLastEditTime.HasValue && Math.Abs((localDatabase.LastSyncedOn - localDatabase.LastEditedOn).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
+			var wasPrematurelySynced = containsDatabase && !databaseDifferent && knownNotionLastEditTime.HasValue
+				&& Math.Abs((localDatabase.LastSyncedOn - localDatabase.LastEditedOn).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
 			var shouldDownload = !containsDatabase || databaseDifferent || options.ForceRefresh || wasPrematurelySynced;
 			var lastKnownParent = localDatabase?.ParentResourceID;
 			needHeader = shouldDownload || !containsDatabase;
@@ -156,6 +163,7 @@ public class NotionSyncOrchestrator {
 					.DistinctBy(resource => resource.ID)
 					.ToArray();
 
+			// The rows that the data source holds in Notion now.
 			if (!string.IsNullOrWhiteSpace(datasourceID)) {
 				notionChildPages = await FetchDatabasePagesAsync(datasourceID, null, cancellationToken).ToListAsync(cancellationToken);
 			} else {
@@ -163,14 +171,14 @@ public class NotionSyncOrchestrator {
 				notionChildPages = new List<Page>();
 			}
 
+			// Replace the database that the repository holds with the one that Notion holds.
 			if (shouldDownload) {
-
 				// fetch database/datasource if not already
 				if (needHeader)
 					await FetchNotionDatabase();
 
+				// A database without a data source is skipped.
 				if (datasourceID != null) {
-
 					// Remove local database (if applicable)				
 					if (containsDatabase)  
 						Repository.Resources.Delete(databaseID, false);  // dangling child resources removed when fetching rows below
@@ -184,8 +192,8 @@ public class NotionSyncOrchestrator {
 					// Fetch page graph from notion
 					Logger.Info($"Fetching database graph for '{notionDatabase.GetTextTitle()}' ({notionDatabase.Id})");
 
-					// Determine the parent page
-					localDatabase.ParentResourceID = CalculateResourceParent(localDatabase.ID); // note: it's parent, if it has one, will be in the Repository at this point
+					// Determine the parent page. Its parent, if it has one, will be in the Repository at this point.
+					localDatabase.ParentResourceID = CalculateResourceParent(localDatabase.ID);
 
 					// Save notion objects
 					if (Repository.Objects.Contains(notionDatabase.Id))
@@ -201,6 +209,7 @@ public class NotionSyncOrchestrator {
 					// Determine feature image
 					localDatabase.FeatureImageID = LocalNotionHelper.CalculateFeatureImageID(localDatabase, notionDatabase, databaseGraph);
 
+					// Store the graph in the repository.
 					Repository.Graphs.Save(databaseGraph);
 
 					// Save local notion page resource 
@@ -217,6 +226,7 @@ public class NotionSyncOrchestrator {
 					if (!Repository.Paths.UsesObjectIDSubFolders(LocalNotionResourceType.Database))
 						Repository.Resources.ImportBlankRender(notionDatabase.Id, options.RenderType);
 
+					// The cover and the icon become links to the files that are downloaded for them.
 					var linkGenerator = LinkGeneratorFactory.Create(Repository);
 					// Download cover
 					if (localDatabase.Cover != null && ShouldDownloadFile(localDatabase.Cover)) {
@@ -239,7 +249,8 @@ public class NotionSyncOrchestrator {
 						if (file != null) {
 							localDatabase.Thumbnail.Data = linkGenerator.Generate(localDatabase, file.ID, RenderType.File, out _);
 							// update notion object with url (this is a component object and saved with page)
-							notionDatabase.Icon.SetUrl(LocalNotionRenderLink.GenerateUrl(file.ID, RenderType.File)); // update the locally stored NotionObject with local url
+							// update the locally stored NotionObject with local url
+							notionDatabase.Icon.SetUrl(LocalNotionRenderLink.GenerateUrl(file.ID, RenderType.File));
 
 							// track new file
 							downloadedResources.Add(file);
@@ -254,11 +265,12 @@ public class NotionSyncOrchestrator {
 			var postDownloadRows = new List<Page>();
 			// Download
 			var pageSequence = 0;
-			 foreach (var page in notionChildPages) {
+			foreach (var page in notionChildPages) {
 				cancellationToken.ThrowIfCancellationRequested();
 				try {
 					postDownloadRows.Add(page);
-					var downloads = await DownloadPageAsync(page.Id, page.LastEditedTime, DownloadOptions.WithoutRender(options), cancellationToken: cancellationToken); // rendering deferred to below
+					// rendering deferred to below
+					var downloads = await DownloadPageAsync(page.Id, page.LastEditedTime, DownloadOptions.WithoutRender(options), cancellationToken: cancellationToken);
 					downloadedResources.AddRange(downloads);
 					processedPages.Add(page);
 					pageSequence++;
@@ -272,9 +284,8 @@ public class NotionSyncOrchestrator {
 			}
 
 			// Locally delete rows that were removed in Notion
-			foreach (var oldResource in preDownloadLocalRows.Select(x => x.ID).Except(postDownloadRows.Select(x => x.Id))) {
+			foreach (var oldResource in preDownloadLocalRows.Select(x => x.ID).Except(postDownloadRows.Select(x => x.Id)))
 				Repository.Resources.Delete(oldResource, true);
-			}
 
 			// Render
 			if (options.Render) {
@@ -311,16 +322,26 @@ public class NotionSyncOrchestrator {
 							if (!options.FaultTolerant)
 								throw;
 						}
-
 					}
 				}
-	
 			}
 			return downloadedResources.ToArray();
 		}
 	}
 
-	public async Task<LocalNotionResource[]> DownloadPageAsync(string pageID, DateTime? knownNotionLastEditTime = null, DownloadOptions options = null, CancellationToken cancellationToken = default) {
+	/// <summary>
+	/// Brings a page of the repository up to date with Notion, together with its files, child pages and child databases, and renders what was
+	/// downloaded when the options ask for that.
+	/// </summary>
+	/// <param name="pageID">The Notion ID of the page.</param>
+	/// <param name="knownNotionLastEditTime">When the page was last edited in Notion, if the caller already knows it.</param>
+	/// <param name="options">The options of the download.</param>
+	/// <param name="cancellationToken">Cancels the download.</param>
+	/// <returns>The resources that were downloaded or have to be rendered again.</returns>
+	public async Task<LocalNotionResource[]> DownloadPageAsync(
+		string pageID, DateTime? knownNotionLastEditTime = null, DownloadOptions options = null, CancellationToken cancellationToken = default
+	) {
+		// A download that no pull session spans is a pull session of its own.
 		using var pull = BeginPull();
 		Guard.ArgumentNotNull(pageID, nameof(pageID));
 		options ??= DownloadOptions.Default;
@@ -329,8 +350,8 @@ public class NotionSyncOrchestrator {
 		// ensure correct
 		pageID = LocalNotionHelper.SanitizeObjectID(pageID);
 
+		// Everything that the download changes in the repository is one batch.
 		await using (Repository.Resources.EnterUpdateScope()) {
-
 			// Track the page objects. 
 			Page notionPage = null;
 			LocalNotionPage localPage = null;
@@ -349,15 +370,18 @@ public class NotionSyncOrchestrator {
 
 			#region Determine if Page should be fetched
 
+			// Read what the repository holds of the page, and what Notion reports of it.
 			var containsPage = Repository.Resources.TryGetPage(pageID, out localPage);
 			// A move or property change can retain the edit time supplied by a parent query.
 			// Read the Page header, but keep the unchanged body/media fast path independent.
 			if (knownNotionLastEditTime == null || containsPage)
 				await FetchNotionPage();
 
+			// Decide whether the body of the page, or only its metadata, has to be downloaded.
 			var oldChildResources = Repository.Resources.GetChildren(pageID).ToArray();
 			var pageDifferent = containsPage && localPage.LastEditedOn != knownNotionLastEditTime;
-			var wasPrematurelySynced = containsPage && !pageDifferent && knownNotionLastEditTime.HasValue && Math.Abs((localPage.LastSyncedOn - localPage.LastEditedOn).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
+			var wasPrematurelySynced = containsPage && !pageDifferent && knownNotionLastEditTime.HasValue
+				&& Math.Abs((localPage.LastSyncedOn - localPage.LastEditedOn).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
 			// A cleared authored override needs the body for automatic derivation, even if
 			// its former cached graph is unavailable. Other cache decisions stay unchanged.
 			var clearedKeywordsNeedBody = containsPage && localPage.CMSProperties?.Keywords is { Length: > 0 } && notionPage != null &&
@@ -393,6 +417,7 @@ public class NotionSyncOrchestrator {
 					? previousPage.Name
 					: CalculateUniqueResourceName(localPage.Name);
 
+				// A change of metadata keeps the body that the repository holds. Anything else fetches the blocks of the page.
 				if (metadataOnly) {
 					// Keep the cached body, localized file links, render paths and media resources intact.
 					pageGraph = Repository.Graphs.Get(pageID);
@@ -412,8 +437,9 @@ public class NotionSyncOrchestrator {
 				// Determine feature image
 				localPage.FeatureImageID = LocalNotionHelper.CalculateFeatureImageID(localPage, notionPage, pageObjects, pageGraph);
 
+				// A change of metadata starts from the keywords that the repository holds, which the keyword step further down may replace.
 				localPage.Keywords = metadataOnly ? previousPage.Keywords : [];
-				
+
 				// Determine child resources
 				childPages =
 					pageObjects
@@ -423,7 +449,6 @@ public class NotionSyncOrchestrator {
 					.Select(x => (x.Id, new DateTime?(x.LastEditedTime)))
 					.Union(pageObjects.Values.OfType<Page>().Where(page => page.Id != pageID).Select(page => (page.Id, new DateTime?(page.LastEditedTime))))
 					.ToList();
-
 				childDatabases =
 					pageObjects
 						.Values
@@ -437,7 +462,8 @@ public class NotionSyncOrchestrator {
 					if (CMSHelper.IsCMSPage(notionPage)) {
 						// Page is a CMSDatabase page
 						localPage.CMSProperties = CMSHelper.ParseCMSProperties(localPage.Name, notionPage);
-					} else if (localPage.ParentResourceID != null && Repository.Resources.TryGetPage(localPage.ParentResourceID, out var parentPage) && parentPage.CMSProperties != null) {
+					} else if (localPage.ParentResourceID != null && Repository.Resources.TryGetPage(localPage.ParentResourceID, out var parentPage)
+						&& parentPage.CMSProperties != null) {
 						// Page has a CMSDatabase page ancestor, so propagate CMS properties down
 						localPage.CMSProperties = CMSHelper.ParseCMSPropertiesAsChildPage(localPage.Name, notionPage, parentPage);
 					}
@@ -465,6 +491,7 @@ public class NotionSyncOrchestrator {
 
 				#region Download attached files
 
+				// The cover and the icon become links to the files that are downloaded for them.
 				var linkGenerator = LinkGeneratorFactory.Create(Repository);
 				// Download cover
 				if (localPage.Cover != null && ShouldDownloadFile(localPage.Cover)) {
@@ -554,7 +581,6 @@ public class NotionSyncOrchestrator {
 					Repository.Resources.ImportBlankRender(notionPage.Id, options.RenderType);
 
 				#endregion
-
 			} else {
 				#region CASE: Page already downloaded and is unchanged
 
@@ -575,7 +601,6 @@ public class NotionSyncOrchestrator {
 
 				// Note: in this case LocalNotion doesn't store ChildPage objects, it stores them as Page 
 				// objects. Also, we need to ignore the current page to avoid infinite recursive loops.
-
 				childPages =
 					pageObjects
 					.Values
@@ -590,7 +615,6 @@ public class NotionSyncOrchestrator {
 							.Select(x => (x.Id, null as DateTime?))
 					)
 					.ToList();
-
 				childDatabases =
 					pageObjects
 						.Values
@@ -630,6 +654,7 @@ public class NotionSyncOrchestrator {
 
 			#region Download any child pages
 
+			// Bring every child page up to date.
 			foreach (var childPage in childPages) {
 				// We call download to sub-pages but with rendering off, only top-level will ever render itself and all children
 				var subPageDownloads = await DownloadPageAsync(childPage.Item1, childPage.Item2, DownloadOptions.WithoutRender(options), cancellationToken);
@@ -646,6 +671,7 @@ public class NotionSyncOrchestrator {
 
 			#region Download any child databases
 
+			// Bring every child database up to date.
 			foreach (var childDatabase in childDatabases) {
 				// We download child database but with rendering off, only top-level will ever render itself and all children
 				var subPageDownloads = await DownloadDatabaseAsync(childDatabase.Item1, childDatabase.Item2, DownloadOptions.WithoutRender(options), cancellationToken);
@@ -662,7 +688,11 @@ public class NotionSyncOrchestrator {
 
 			#region Remove old child resources
 
-			foreach (var childResource in oldChildResources.Except(Repository.Resources.GetChildren(pageID), EqualityComparerBuilder.For<LocalNotionResource>().By(r => r.ID))) {
+			// A resource that was a child of the page before the download and is none after it is removed from the repository.
+			foreach (var childResource in oldChildResources.Except(
+				Repository.Resources.GetChildren(pageID),
+				EqualityComparerBuilder.For<LocalNotionResource>().By(r => r.ID)
+			)) {
 				Logger.Info($"Removing '{childResource.Title}' ({childResource.ID})");
 				Repository.Resources.Delete(childResource.ID, true);
 			}
@@ -671,6 +701,7 @@ public class NotionSyncOrchestrator {
 
 			#region Render page and child-pages
 
+			// The downloads of children are started without rendering, so the download above them renders their pages with its own.
 			if (options.Render) {
 				var renderer = new RenderingManager(Repository, Logger);
 				using var renderBatch = renderer.BeginBatch();
@@ -707,13 +738,11 @@ public class NotionSyncOrchestrator {
 							if (!options.FaultTolerant)
 								throw;
 						}
-
 					}
 				}
 			}
 
 			#endregion
-
 		}
 		return downloadedResources.ToArray();
 	}
@@ -725,6 +754,7 @@ public class NotionSyncOrchestrator {
 	/// timeouts are routine, and one of them must not abort an entire unattended pull.
 	/// </summary>
 	public async Task<LocalNotionFile> DownloadFileAsync(string url, string parentResourceID, bool force = false, CancellationToken cancellationToken = default) {
+		// Only the caller's cancellation leaves this method as an exception.
 		try {
 			return await DownloadFileInternalAsync(url, parentResourceID, force, cancellationToken);
 		} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
@@ -753,9 +783,11 @@ public class NotionSyncOrchestrator {
 		return await NotionClient.DataSources.RetrieveAsync(datasourceID, cancellationToken);
 	}
 
-
 	public IAsyncEnumerable<Page> FetchDatabasePagesAsync(string dataSourceID, DateTime? updatedOnOrAfter = null, CancellationToken cancellationToken = default) {
-		Logger.Info($"Fetching updated pages from datasource {dataSourceID} {(updatedOnOrAfter.HasValue ? $" (updated on or after {updatedOnOrAfter:yyyy-MM-dd HH:mm:ss.fff}" : string.Empty)}");
+		Logger.Info(
+			$"Fetching updated pages from datasource {dataSourceID} " +
+			$"{(updatedOnOrAfter.HasValue ? $" (updated on or after {updatedOnOrAfter:yyyy-MM-dd HH:mm:ss.fff}" : string.Empty)}"
+		);
 		return NotionClient.DataSources.EnumerateAsync(
 			dataSourceID,
 			new QueryDataSourceRequest { Filter = updatedOnOrAfter.HasValue ? new TimestampLastEditedTimeFilter(onOrAfter: updatedOnOrAfter) : null, },
@@ -765,7 +797,10 @@ public class NotionSyncOrchestrator {
 
 	private async Task<LocalNotionBookmark[]> FetchBookmarks(IEnumerable<IObject> objects, DownloadOptions options, CancellationToken cancellationToken) {
 		var bookmarks = new List<LocalNotionBookmark>();
-		foreach (var url in objects.OfType<BookmarkBlock>().Select(block => block.Bookmark?.Url).Where(url => !string.IsNullOrWhiteSpace(url)).Distinct(StringComparer.Ordinal)) {
+		foreach (var url in objects.OfType<BookmarkBlock>()
+			.Select(block => block.Bookmark?.Url)
+			.Where(url => !string.IsNullOrWhiteSpace(url))
+			.Distinct(StringComparer.Ordinal)) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (!_pullBookmarks.TryGetValue(url, out var bookmark)) {
 				try {
@@ -784,7 +819,10 @@ public class NotionSyncOrchestrator {
 
 	// The preview image and the site icon of each bookmark become files of the repository, so a page that shows the bookmark needs no network.
 	// A file that cannot be downloaded keeps its address. The bookmarks of the pull are shared between pages and stay as they were fetched.
-	private async Task<LocalNotionBookmark[]> DownloadBookmarkFiles(LocalNotionBookmark[] bookmarks, string pageID, DownloadOptions options, CancellationToken cancellationToken) {
+	private async Task<LocalNotionBookmark[]> DownloadBookmarkFiles(
+		LocalNotionBookmark[] bookmarks, string pageID, DownloadOptions options, CancellationToken cancellationToken
+	) {
+		// A bookmark whose two addresses stay as they are is passed on as it is. Any other is copied with its new addresses.
 		var stored = new List<LocalNotionBookmark>();
 		foreach (var bookmark in bookmarks) {
 			var (image, icon) = (await Store(bookmark.ImageUrl), await Store(bookmark.IconUrl));
@@ -801,6 +839,7 @@ public class NotionSyncOrchestrator {
 		}
 		return stored.ToArray();
 
+		// Downloads what an address names and gives the address of the stored file, or the address itself when nothing was stored.
 		async Task<string> Store(string address) {
 			if (!ShouldDownloadFile(address))
 				return address;
@@ -828,7 +867,9 @@ public class NotionSyncOrchestrator {
 		return Path.GetExtension(name).Length is > 1 and <= 6 || !_externalFileExtensions.TryGetValue(mediaType, out var known) ? name : name + known;
 	}
 
+	// Downloads a file into the repository, unless the repository already holds it. Null means that the address answered with an HTML page instead of the file.
 	private async Task<LocalNotionFile> DownloadFileInternalAsync(string url, string parentResourceID, bool force, CancellationToken cancellationToken) {
+		// A Notion upload is identified by its address. Any other address is downloaded only when the repository takes external content.
 		Guard.ArgumentNotNull(url, nameof(url));
 		await using (Repository.Resources.EnterUpdateScope()) {
 			var external = false;
@@ -839,7 +880,8 @@ public class NotionSyncOrchestrator {
 					filename = Tools.Web.Downloader.ParseFilenameFromUrl(url);
 					if (!Tools.FileSystem.IsWellFormedFileName(filename))
 						filename = "LN_" + Guid.Parse(resourceID).ToStrictAlphaString();
-				} else throw new InvalidOperationException($"Url is not a recognized notion file url and downloading external content is not enabled. Url: '{url}'");
+				} else
+					throw new InvalidOperationException($"Url is not a recognized notion file url and downloading external content is not enabled. Url: '{url}'");
 			}
 
 			// An upload whose content the repository holds is not downloaded again. Its file can be one that another upload with the same content stored.
@@ -850,12 +892,13 @@ public class NotionSyncOrchestrator {
 				return file;
 			}
 
+			// Download to a temporary file, which the repository imports and which is deleted whatever happens.
 			Logger.Info($"Downloading: {filename} (resource: {resourceID})");
 			var tmpFile = Tools.FileSystem.GetTempFileName();
 			try {
 				var mimeType = await Tools.Web.Downloader.DownloadFileAsync(url, tmpFile, verifySSLCert: false, cancellationToken);
-				// A server that takes the request for a bot answers with an HTML page (a sign-in or cookie banner) instead of the file;
-				// that page is not the file, so the original url is kept.
+				// A server that takes the request for a bot answers with an HTML page (a sign-in or cookie banner) instead of the file.
+				// That page is not the file, so the original url is kept.
 				if (IsUnexpectedHtml(filename, mimeType)) {
 					Logger.Warning($"'{url}' returned an HTML page ({mimeType}) instead of the file '{filename}'; keeping its original url.");
 					return null;
@@ -873,13 +916,13 @@ public class NotionSyncOrchestrator {
 			} finally {
 				File.Delete(tmpFile);
 			}
-
 			return file;
 		}
 	}
 
 	/// <summary>True when a download answered with an HTML page although the file is not an HTML document.</summary>
 	public static bool IsUnexpectedHtml(string filename, string mimeType) {
+		// Only an HTML content type can be unexpected, and only for a file whose name does not say that it is an HTML document.
 		var mediaType = (mimeType ?? string.Empty).Split(';')[0].Trim();
 		if (!mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) && !mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
 			return false;
@@ -954,6 +997,7 @@ public class NotionSyncOrchestrator {
 	/// Calculates the parent resource of the given object. A "resource" is something that is rendered by Local Notion.
 	/// </summary>
 	protected string CalculateResourceParent(string objectID, IDictionary<string, IObject> nonPersistedObjects = null) {
+		// Climb through the parents until one is a database, a data source, a page or the workspace. An object that was seen before ends the climb.
 		nonPersistedObjects ??= new Dictionary<string, IObject>();
 		var visited = new HashSet<string>();
 		while (!visited.Contains(objectID) && (nonPersistedObjects.TryGetValue(objectID, out var obj) || Repository.Objects.TryGet(objectID, out obj))) {
@@ -977,7 +1021,9 @@ public class NotionSyncOrchestrator {
 		return null;
 	}
 
+	/// <summary>Gives a name that no resource of the repository has, which is the given name or that name followed by a number.</summary>
 	protected string CalculateUniqueResourceName(string resourceName) {
+		// The numbers start at two.
 		var nameCandidate = resourceName;
 		var attempt = 2;
 		while (Repository.Resources.ContainsName(nameCandidate))

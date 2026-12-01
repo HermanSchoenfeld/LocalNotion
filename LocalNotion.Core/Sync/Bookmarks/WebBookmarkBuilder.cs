@@ -35,7 +35,8 @@ public class WebBookmarkBuilder : IBookmarkBuilder {
 		using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
 		response.EnsureSuccessStatusCode();
 		var contentType = response.Content.Headers.ContentType;
-		if (contentType?.MediaType is { } mediaType && !mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase) && !mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
+		if (contentType?.MediaType is { } mediaType && !mediaType.Equals("text/html", StringComparison.OrdinalIgnoreCase)
+			&& !mediaType.Equals("application/xhtml+xml", StringComparison.OrdinalIgnoreCase))
 			return new LocalNotionBookmark { Url = url, Title = url };
 		if (response.Content.Headers.ContentLength > MaximumResponseBytes)
 			throw new InvalidDataException("Bookmark HTML exceeds the preview size limit.");
@@ -60,6 +61,7 @@ public class WebBookmarkBuilder : IBookmarkBuilder {
 	}
 
 	public static LocalNotionBookmark Parse(string url, Uri address, string html) {
+		// Read the meta tags and the links of the document, and the address its relative addresses start from.
 		Guard.ArgumentNotNull(address, nameof(address));
 		Guard.ArgumentNotNull(html, nameof(html));
 		var document = new HtmlDocument();
@@ -75,7 +77,9 @@ public class WebBookmarkBuilder : IBookmarkBuilder {
 		var baseUrl = WebUrl(address, baseHref) is { } resolvedBase ? new Uri(resolvedBase) : address;
 		var links = document.DocumentNode.Descendants("link").ToArray();
 		IEnumerable<string> Links(string relation) => links
-			.Where(node => node.GetAttributeValue("rel", "").Split((char[])null, StringSplitOptions.RemoveEmptyEntries).Contains(relation, StringComparer.OrdinalIgnoreCase))
+			.Where(node => node.GetAttributeValue("rel", "")
+				.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+				.Contains(relation, StringComparer.OrdinalIgnoreCase))
 			.Select(node => Clean(node.GetAttributeValue("href", null)));
 		string FirstUrl(IEnumerable<string> values) => values.Select(value => WebUrl(baseUrl, value)).FirstOrDefault(value => value != null);
 

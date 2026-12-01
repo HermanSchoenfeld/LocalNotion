@@ -36,6 +36,7 @@ public class DatabaseRowCleanupTests {
 	private CMSLocalNotionRepository _repository;
 	private Database _database;
 
+	/// <summary>Creates a repository whose CMS database lists a primary and a secondary data source.</summary>
 	[SetUp]
 	public async Task SetUp() {
 		// Every case uses a private repository and an in-memory transport, without credentials.
@@ -66,15 +67,20 @@ public class DatabaseRowCleanupTests {
 		Directory.Delete(path, recursive: true);
 	}
 
+	/// <summary>
+	/// A cached row of the primary data source that the query no longer returns is removed with its rendered file and its CMS route, while a row that is
+	/// still returned keeps everything it had.
+	/// </summary>
 	[Test]
 	public async Task DeletedPrimaryRowRemovesRawAndCmsRouteWithoutChangingRetainedAuthentication([Values(false, true)] bool suppliedTimestamp) {
-		// A modern primary-source row disappears; a second authenticated row remains.
+		// A modern primary-source row disappears, and a second authenticated row remains.
 		var removed = await AddCachedRow(PrimaryParent(), _primarySourceID);
 		var kept = await AddCachedRow(PrimaryParent(), _primarySourceID);
 		var before = CaptureRow(kept.Resource);
 		var transport = Transport(kept.Native);
 		await Download(transport, suppliedTimestamp);
 
+		// The missing row is gone with its route and its file, the returned row is unchanged, and no page but the returned one was read.
 		Assert.That(_repository.Resources.Contains(removed.Resource.ID), Is.False);
 		Assert.That(_repository.ContainsCmsItem(removed.Resource.CMSProperties.CustomSlug), Is.False);
 		Assert.That(File.Exists(removed.RenderPath), Is.False);
@@ -85,13 +91,16 @@ public class DatabaseRowCleanupTests {
 		Assert.That(transport.OtherRequests, Is.Empty);
 	}
 
+	/// <summary>A cached row that the query returns again stays the same resource, with its body, its rendered file and its CMS authentication.</summary>
 	[Test]
 	public async Task ReturnedPrimaryRowsKeepTheirNativeParentBodyAndAuthentication() {
+		// One cached row of the primary source, which the query returns unchanged.
 		var kept = await AddCachedRow(PrimaryParent(), _primarySourceID);
 		var before = CaptureRow(kept.Resource);
 		var transport = Transport(kept.Native);
 		await Download(transport);
 
+		// The row is the same object and nothing that the repository holds for it changed.
 		Assert.That(_repository.Resources.GetPage(kept.Resource.ID), Is.SameAs(kept.Resource));
 		Assert.That(CaptureRow(kept.Resource), Is.EqualTo(before));
 		Assert.That(_repository.GetCMSItem(kept.Resource.CMSProperties.CustomSlug).Auth, Is.EqualTo("fixture-user:fixture-password"));
@@ -99,13 +108,16 @@ public class DatabaseRowCleanupTests {
 		Assert.That(transport.OtherRequests, Is.Empty);
 	}
 
+	/// <summary>A cached row whose parent is the database, not a data source, is kept when the query returns it and removed when it does not.</summary>
 	[Test]
 	public async Task LegacyDatabaseParentRowsAreStillReconciled([Values(false, true)] bool returnedByQuery) {
+		// One cached row with the database as its parent, which the query returns or leaves out.
 		var row = await AddCachedRow(new DatabaseParent { DatabaseId = _databaseID }, _databaseID);
 		var before = CaptureRow(row.Resource);
 		var transport = returnedByQuery ? Transport(row.Native) : Transport();
 		await Download(transport);
 
+		// The row, its route and its file exist exactly when the query returned the row.
 		Assert.That(_repository.Resources.Contains(row.Resource.ID), Is.EqualTo(returnedByQuery));
 		Assert.That(_repository.ContainsCmsItem(row.Resource.CMSProperties.CustomSlug), Is.EqualTo(returnedByQuery));
 		Assert.That(File.Exists(row.RenderPath), Is.EqualTo(returnedByQuery));
@@ -114,6 +126,7 @@ public class DatabaseRowCleanupTests {
 		Assert.That(transport.OtherRequests, Is.Empty);
 	}
 
+	/// <summary>A cached row of the secondary data source is left alone, since the query of the primary data source says nothing about it.</summary>
 	[Test]
 	public async Task SecondarySourceRowsAreNotPrunedByThePrimarySourceQuery() {
 		// A database header advertises two sources, but this operation queries only its primary.
@@ -123,6 +136,7 @@ public class DatabaseRowCleanupTests {
 		var transport = Transport(keptPrimary.Native);
 		await Download(transport, suppliedTimestamp: false);
 
+		// The secondary row is unchanged under its own source, and the primary source alone was queried.
 		Assert.That(CaptureRow(secondary.Resource), Is.EqualTo(before));
 		Assert.That(_repository.Resources.GetPage(secondary.Resource.ID).ParentResourceID, Is.EqualTo(_secondarySourceID));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
@@ -130,8 +144,13 @@ public class DatabaseRowCleanupTests {
 		Assert.That(transport.OtherRequests, Is.Empty);
 	}
 
+	/// <summary>
+	/// A row cached for another database stays as it is while this database's missing row is removed, whether its parent is that database or its data
+	/// source.
+	/// </summary>
 	[Test]
 	public async Task RowsOfAnotherDatabaseRemainUnchanged([Values(false, true)] bool modernParent) {
+		// Another database has one cached row, and this database has a cached row that the query no longer returns.
 		var otherDatabaseID = Guid.NewGuid().ToString();
 		var otherSourceID = Guid.NewGuid().ToString();
 		_repository.Resources.Create(
@@ -146,6 +165,7 @@ public class DatabaseRowCleanupTests {
 		var transport = Transport();
 		await Download(transport);
 
+		// The row of this database is removed and the row of the other database is unchanged.
 		Assert.That(_repository.Resources.Contains(removed.Resource.ID), Is.False);
 		Assert.That(CaptureRow(other.Resource), Is.EqualTo(before));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
@@ -153,8 +173,10 @@ public class DatabaseRowCleanupTests {
 		Assert.That(transport.OtherRequests, Is.Empty);
 	}
 
+	/// <summary>A file whose parent is the database or its primary data source is not a row, so removing missing rows keeps it and its content.</summary>
 	[Test]
 	public async Task NonPageResourcesAreNotDatabaseRows([Values(false, true)] bool sourceParent) {
+		// A stored file under the database or its primary source, beside a cached row that the query no longer returns.
 		var fileID = Guid.NewGuid().ToString();
 		var file = LocalNotionFile.Parse(fileID, "keep.bin", sourceParent ? _primarySourceID : _databaseID, "application/octet-stream");
 		_repository.Resources.Create(file);
@@ -167,6 +189,7 @@ public class DatabaseRowCleanupTests {
 		var transport = Transport();
 		await Download(transport);
 
+		// The row is removed, and the file is the same resource with the same bytes.
 		Assert.That(_repository.Resources.Contains(removed.Resource.ID), Is.False);
 		Assert.That(_repository.Resources.GetFile(fileID), Is.SameAs(file));
 		Assert.That(File.ReadAllBytes(filePath), Is.EqualTo(before));
@@ -176,6 +199,7 @@ public class DatabaseRowCleanupTests {
 
 	[Test]
 	public async Task MissingDataSourceDoesNotEstablishThatCachedRowsWereDeleted() {
+		// A cached row, and a database header that was edited a day later and lists no data source.
 		var kept = await AddCachedRow(new DatabaseParent { DatabaseId = _databaseID }, _databaseID);
 		var before = CaptureRow(kept.Resource);
 		_database.DataSources = [];
@@ -183,6 +207,7 @@ public class DatabaseRowCleanupTests {
 		var transport = Transport();
 		await Download(transport, suppliedTimestamp: false);
 
+		// The row is unchanged, and no source was queried and no page read.
 		Assert.That(CaptureRow(kept.Resource), Is.EqualTo(before));
 		Assert.That(transport.QueriedSources, Is.Empty);
 		Assert.That(transport.PageReads, Is.Empty);
@@ -191,12 +216,14 @@ public class DatabaseRowCleanupTests {
 
 	[Test]
 	public async Task FailedSourceQueryCannotPruneCachedRows() {
+		// A cached row, and a download whose query of the data source fails.
 		var kept = await AddCachedRow(PrimaryParent(), _primarySourceID);
 		var before = CaptureRow(kept.Resource);
 		var transport = Transport();
 		transport.FailQuery = true;
 		await Assert.ThatAsync(async () => await Download(transport), Throws.TypeOf<InvalidOperationException>().With.Message.EqualTo("Fixture query failed."));
 
+		// The row is unchanged after the query that failed, and no page was read.
 		Assert.That(CaptureRow(kept.Resource), Is.EqualTo(before));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
 		Assert.That(transport.PageReads, Is.Empty);
@@ -212,6 +239,7 @@ public class DatabaseRowCleanupTests {
 
 	private DatasourceParent PrimaryParent() => new() { DatabaseId = _databaseID, DataSourceId = _primarySourceID };
 
+	/// <summary>Stores a row the way an earlier pull left it, with its page object, body, resource, optional CMS properties and rendered file.</summary>
 	private async Task<CachedRow> AddCachedRow(IParentOfPage parent, string localParentID, bool cms = true) {
 		// Seed a realistic unchanged Page, body graph and prior raw export for the real sync path.
 		var id = Guid.NewGuid().ToString();
@@ -243,6 +271,7 @@ public class DatabaseRowCleanupTests {
 		return new CachedRow(local, native, Path.GetFullPath(local.GetRender(RenderType.HTML).LocalPath, _root));
 	}
 
+	/// <summary>Serializes everything the repository holds for a row, so that a capture taken before a download can be compared with one taken after.</summary>
 	private string CaptureRow(LocalNotionPage row) => JsonConvert.SerializeObject(new {
 		Resource = _repository.Resources.GetPage(row.ID), Root = _repository.Objects.Get(row.ID),
 		Body = _repository.Objects.Get(_bodyIDs[row.ID]), Graph = _repository.Graphs.Get(row.ID),
@@ -273,14 +302,23 @@ public class DatabaseRowCleanupTests {
 		public string[] PageReads => _pageReads.ToArray();
 		public string[] OtherRequests => _otherRequests.ToArray();
 
-		public INotionClient CreateClient() => new NotionClient(this, null, new DatabasesClient(this), new PagesClient(this), null, null, new BlocksClient(this), null, null, new DataSourcesClient(this), null, null);
+		public INotionClient CreateClient()
+			=> new NotionClient(
+				this, null, new DatabasesClient(this), new PagesClient(this), null, null, new BlocksClient(this), null, null, new DataSourcesClient(this), null, null
+			);
 
-		public Task<T> GetAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default) {
+		public Task<T> GetAsync<T>(
+			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
+		) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (uri == "/v1/databases/" + _database.Id)
 				return Task.FromResult((T)(object)Clone(_database));
 			if (uri == "/v1/data_sources/" + _sourceID)
-				return Task.FromResult((T)(object)new DataSource { Id = _sourceID, Parent = new DatabaseParent { DatabaseId = _database.Id }, Title = [], Description = [], Properties = new Dictionary<string, DataSourcePropertyConfig>() });
+				return Task.FromResult((T)(object)new DataSource {
+					Id = _sourceID, Parent = new DatabaseParent { DatabaseId = _database.Id }, Title = [], Description = [],
+					Properties = new Dictionary<string, DataSourcePropertyConfig>()
+				});
 			var row = _rows.FirstOrDefault(page => uri == "/v1/pages/" + page.Id);
 			if (row != null) {
 				_pageReads.Add(row.Id);
@@ -290,22 +328,43 @@ public class DatabaseRowCleanupTests {
 			throw new InvalidOperationException("Unexpected fixture request: " + uri);
 		}
 
-		public Task<T> PostAsync<T>(string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default) {
+		public Task<T> PostAsync<T>(
+			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
+			CancellationToken cancellationToken = default
+		) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (uri == "/v1/data_sources/" + _sourceID + "/query") {
 				_queriedSources.Add(_sourceID);
 				if (FailQuery)
 					throw new InvalidOperationException("Fixture query failed.");
-				return Task.FromResult((T)(object)new QueryDataSourceResponse { Results = _rows.Select(page => (IQueryDataSourceResponseObject)Clone(page)).ToList(), HasMore = false });
+				return Task.FromResult((T)(object)new QueryDataSourceResponse {
+					Results = _rows.Select(page => (IQueryDataSourceResponseObject)Clone(page)).ToList(),
+					HasMore = false
+				});
 			}
 			_otherRequests.Add("POST " + uri);
 			throw new InvalidOperationException("Unexpected fixture request: " + uri);
 		}
 
-		public Task<T> PostAsync<T>(string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException("No upload expected.");
-		public Task<T> PatchAsync<T>(string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException("No PATCH expected.");
-		public Task<T> DeleteAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException("No DELETE expected.");
+		public Task<T> PostAsync<T>(
+			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
+			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
+			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
+		) => throw new InvalidOperationException("No upload expected.");
 
-		public Task DeleteAsync(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException("No DELETE expected.");
+		public Task<T> PatchAsync<T>(
+			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
+		) => throw new InvalidOperationException("No PATCH expected.");
+
+		public Task<T> DeleteAsync<T>(
+			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
+		) => throw new InvalidOperationException("No DELETE expected.");
+
+		public Task DeleteAsync(
+			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
+		) => throw new InvalidOperationException("No DELETE expected.");
 	}
 }

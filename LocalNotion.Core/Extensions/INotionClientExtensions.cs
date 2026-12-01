@@ -21,11 +21,14 @@ public static class INotionClientExtensions {
 
 	public record NotionObjectQualification(LocalNotionResourceType? ResourceType, DateTime? LastEditedTime, bool InTrash);
 
+	/// <summary>Asks Notion whether an identifier names a page or a database, when that object was last edited and whether it is in the trash.</summary>
+	/// <returns>A qualification without a resource type when the identifier is not a Notion one or names neither a page nor a database.</returns>
 	public static async Task<NotionObjectQualification> QualifyObjectAsync(this INotionClient client, string objectID, CancellationToken cancellationToken = default) {
+		// An identifier that is not a Notion one names nothing.
 		if (!LocalNotionHelper.TryCovertObjectIdToGuid(objectID, out _))
 			return new NotionObjectQualification(default, default, false);
 
-		// Primary: Use GET /v1/blocks/{id} — Notion's universal retrieve-by-ID endpoint.
+		// Primary: Use GET /v1/blocks/{id}, which is Notion's universal retrieve-by-ID endpoint.
 		// Pages return as ChildPageBlock, databases as ChildDatabaseBlock.
 		try {
 			var block = await client.Blocks.RetrieveAsync(objectID, cancellationToken);
@@ -36,7 +39,7 @@ public static class INotionClientExtensions {
 					return new NotionObjectQualification(LocalNotionResourceType.Database, block.LastEditedTime, block.InTrash);
 			}
 		} catch (NotionApiException error) when (!IsUnavailable(error)) {
-			// Not a block — fall through to other object types
+			// Not a block, so fall through to the other object types.
 		}
 
 		// Fallback: Try as a DataSource
@@ -45,9 +48,10 @@ public static class INotionClientExtensions {
 			if (dataSource != null)
 				return new NotionObjectQualification(LocalNotionResourceType.Database, dataSource.LastEditedTime, false);
 		} catch (NotionApiException error) when (!IsUnavailable(error)) {
-			// Not a datasource — fall through
+			// Not a data source, so fall through.
 		}
 
+		// Neither a page nor a database.
 		return new NotionObjectQualification(default, default, false);
 	}
 
@@ -61,7 +65,11 @@ public static class INotionClientExtensions {
 	/// With <paramref name="editedOnOrAfter"/>, Search returns the most recently edited objects first and the enumeration stops at the
 	/// first one edited before it, so a sync poll reads what changed since the previous poll instead of the whole workspace.
 	/// </remarks>
-	public static async IAsyncEnumerable<IObject> EnumerateAllWorkspaceObjectsAsync(this INotionClient client, SearchRequest request = null, DateTime? editedOnOrAfter = null, [EnumeratorCancellation] CancellationToken cancellationToken = default) {
+	public static async IAsyncEnumerable<IObject> EnumerateAllWorkspaceObjectsAsync(
+		this INotionClient client, SearchRequest request = null, DateTime? editedOnOrAfter = null,
+		[EnumeratorCancellation] CancellationToken cancellationToken = default
+	) {
+		// A cutoff needs the most recently edited objects first, so that the enumeration can stop at the first older one.
 		var seenDatabases = new HashSet<string>();
 		if (editedOnOrAfter.HasValue) {
 			request ??= new SearchRequest();
@@ -70,6 +78,7 @@ public static class INotionClientExtensions {
 
 		// Step 1: Enumerate all Pages and DataSources from Search
 		await foreach (var obj in client.Search.EnumerateAsync(request, cancellationToken)) {  // Use 'request' parameter
+			// Everything from the first object edited before the cutoff onward is older still.
 			if (editedOnOrAfter.HasValue && obj.GetLastEditedDate() < editedOnOrAfter)
 				yield break;
 
@@ -80,13 +89,11 @@ public static class INotionClientExtensions {
 					DatasourceParent dsParent => dsParent.DatabaseId,  // Nested DataSources also have DatabaseId
 					_ => null
 				};
-
 				if (databaseId != null && seenDatabases.Add(databaseId)) {
 					// Fetch the Database header
 					var database = await client.Databases.RetrieveAsync(databaseId, cancellationToken);
 					yield return database;
 				}
-
 				yield return dataSource;
 			} else {
 				yield return obj; // Page or other object
@@ -94,4 +101,3 @@ public static class INotionClientExtensions {
 		}
 	}
 }
-

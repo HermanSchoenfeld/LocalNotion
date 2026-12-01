@@ -25,30 +25,27 @@ public class LocalNotionRenderLink {
 		=> new LocalNotionRenderLink { ResourceID = resourceID, RenderType = renderType }.ToString();
 
 	public static bool TryParse(string url, out LocalNotionRenderLink link) {
+		// A render link begins with its scheme.
 		link = default;
-
 		if (!url.StartsWith("resource://"))
 			return false;
 
+		// The rest names the resource and the type of its render, separated by a colon.
 		url = url.TrimStart("resource://");
 		var splits = url.Split(':');
 		if (splits.Length != 2)
 			return false;
-
 		if (!LocalNotionHelper.IsValidObjectID(splits[0]))
 			return false;
-
 		if (!Tools.Enums.TryParseEnum<RenderType>(splits[1], out var renderType))
 			return false;
-
 		link = new LocalNotionRenderLink {
 			ResourceID = splits[0],
 			RenderType = renderType
 		};
-
 		return true;
 	}
-		
+
 	public static LocalNotionRenderLink ParseLocalNotionResourceUrl(string url) 
 		=> TryParse(url, out var link) ? link : throw new FormatException($"Url is not a validly formatted {nameof(LocalNotionRenderLink)}: {url}");
 

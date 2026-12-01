@@ -41,14 +41,20 @@ public class LocalNotionSentry : ProcessSentry {
 		return await RunAsync($"status -p {path}", cancellationToken);
 	}
 
-	public Task List(string[] objectIDs = null, bool includeChild = false, string filter = null, string notionApiKey = null, string repoPath = null, bool verbose = false,  CancellationToken cancellationToken = default) {
+	public Task List(
+		string[] objectIDs = null, bool includeChild = false, string filter = null, string notionApiKey = null, string repoPath = null, bool verbose = false,
+		CancellationToken cancellationToken = default
+	) {
 		var objIdsArgs = $" -o {objectIDs?.ToDelimittedString(", ")}".AsAmendmentIf(objectIDs is { Length: > 0 });
 		var includeChildArgs = $" -a".AsAmendmentIf(includeChild);
 		var filterArgs = $" -f \"{filter}\"".AsAmendmentIf(!string.IsNullOrWhiteSpace(filter));
 		var notionApiKeyArgs = $" -k {notionApiKey}".AsAmendmentIf(!string.IsNullOrWhiteSpace(notionApiKey));
 		var pathArgs = $" -p {repoPath}".AsAmendmentIf(!string.IsNullOrEmpty(repoPath));
 		var verboseArgs = $" -v".AsAmendmentIf(verbose);
-		return RunWithErrorCodeCheckAsync($"list{objIdsArgs}{includeChildArgs}{filterArgs}{notionApiKeyArgs}{pathArgs}{verboseArgs}", cancellationToken:cancellationToken);
+		return RunWithErrorCodeCheckAsync(
+			$"list{objIdsArgs}{includeChildArgs}{filterArgs}{notionApiKeyArgs}{pathArgs}{verboseArgs}",
+			cancellationToken:cancellationToken
+		);
 	}
 
 	public override async Task<int> RunAsync(string arguments = null, CancellationToken cancellationToken = default) {

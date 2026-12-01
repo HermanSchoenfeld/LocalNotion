@@ -29,8 +29,10 @@ public class NginxMappingsGeneratorTests {
 	private CMSLocalNotionRepository _repository;
 	private NginxMappingsGenerator _generator;
 
+	/// <summary>Creates a repository that publishes a website, and the generator of its Nginx files.</summary>
 	[SetUp]
 	public async Task SetUp() {
+		// Each test gets a repository in a temporary folder of its own, with the database of the website as its only resource.
 		_fixtureRoot = Path.Combine(Path.GetTempPath(), "localnotion-nginx-cleanup-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
@@ -286,13 +288,23 @@ public class NginxMappingsGeneratorTests {
 		Assert.That(await File.ReadAllTextAsync(path), Is.EqualTo("previous protected mappings"));
 	}
 
+	/// <summary>
+	/// The file of a page under a protected parent gets a location of its own, which asks for the parent's credential as the address of the page does.
+	/// </summary>
 	[Test]
 	public async Task MappingProtectsRawChildPagePhysicalUrlWithInheritedAuthentication() {
+		// A page without authentication of its own lies under a parent that has it.
 		var root = Path.Combine(_fixtureRoot, "online");
 		Directory.CreateDirectory(root);
-		using var repository = await LocalNotionRepository.CreateNew(root, pathProfile: new LocalNotionPathProfile { Mode = LocalNotionMode.Online }, logger: new NoOpLogger());
-		var parent = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "parent", CMSProperties = new CMSProperties { Authentication = "fixture-user:fixture-password" } };
-		var child = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "child", ParentResourceID = parent.ID };
+		using var repository = await LocalNotionRepository.CreateNew(
+			root, pathProfile: new LocalNotionPathProfile { Mode = LocalNotionMode.Online }, logger: new NoOpLogger()
+		);
+		var parent = new LocalNotionPage {
+			ID = Guid.NewGuid().ToString(),
+			Name = "parent",
+			CMSProperties = new CMSProperties { Authentication = "fixture-user:fixture-password" }
+		};
+		var child =new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "child", ParentResourceID = parent.ID };
 		child.Renders[RenderType.HTML] = new RenderEntry { Slug = "pages/child", LocalPath = "pages/child.html" };
 		repository.Resources.Create(parent);
 		repository.Resources.Create(child);
@@ -305,13 +317,23 @@ public class NginxMappingsGeneratorTests {
 		Assert.That(Locations(mappings, "/pages/child.html")[0], Does.Contain("$http_authorization"));
 	}
 
+	/// <summary>
+	/// The stored file of an attachment under a protected parent gets the same location as the address of the attachment, which states its MIME type.
+	/// </summary>
 	[Test]
 	public async Task MappingProtectsRawAttachmentWithInheritedAuthenticationAndMimeType() {
+		// An attachment lies under a parent that asks for a credential, and its stored file has another name than its address.
 		var root = Path.Combine(_fixtureRoot, "online");
 		Directory.CreateDirectory(root);
-		using var repository = await LocalNotionRepository.CreateNew(root, pathProfile: new LocalNotionPathProfile { Mode = LocalNotionMode.Online }, logger: new NoOpLogger());
-		var parent = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "parent", CMSProperties = new CMSProperties { Authentication = "fixture-user:fixture-password" } };
-		var file = new LocalNotionFile { ID = Guid.NewGuid().ToString(), Title = "attachment", ParentResourceID = parent.ID, MimeType = "application/pdf" };
+		using var repository = await LocalNotionRepository.CreateNew(
+			root, pathProfile: new LocalNotionPathProfile { Mode = LocalNotionMode.Online }, logger: new NoOpLogger()
+		);
+		var parent = new LocalNotionPage {
+			ID = Guid.NewGuid().ToString(),
+			Name = "parent",
+			CMSProperties = new CMSProperties { Authentication = "fixture-user:fixture-password" }
+		};
+		var file =new LocalNotionFile { ID = Guid.NewGuid().ToString(), Title = "attachment", ParentResourceID = parent.ID, MimeType = "application/pdf" };
 		file.Renders[RenderType.File] = new RenderEntry { Slug = "files/private-document", LocalPath = "files/Private Document.pdf" };
 		repository.Resources.Create(parent);
 		repository.Resources.Create(file);
@@ -347,7 +369,9 @@ public class NginxMappingsGeneratorTests {
 		page.Renders[RenderType.HTML] = new RenderEntry { Slug = "pages/raw", LocalPath = "pages/raw.html" };
 		repository.Resources.Create(page);
 		repository.AddOrUpdateCMSItem(new CMSItem { Slug = "website", RenderPath = "cms/website.html", Auth = authentication });
-		repository.AddOrUpdateCMSItem(new CMSItem { Slug = "listing", RenderPath = "cms/1.html", ListingRenderPaths = ["cms/1.html", "cms/2.html"], Auth = authentication });
+		repository.AddOrUpdateCMSItem(
+			new CMSItem { Slug = "listing", RenderPath = "cms/1.html", ListingRenderPaths = ["cms/1.html", "cms/2.html"], Auth = authentication }
+		);
 		var generator = new NginxMappingsGenerator(repository);
 		await generator.GenerateNGinxFolder();
 		await generator.GenerateUrlMappingsFile();
@@ -543,8 +567,10 @@ public class NginxMappingsGeneratorTests {
 		await Assert.ThatAsync(async () => await GenerateMappings(), Throws.TypeOf<InvalidOperationException>());
 	}
 
+	/// <summary>A page whose own address equals the address of a listing makes the mappings fail, so the two never share a route.</summary>
 	[Test]
 	public async Task ListingMappingRejectsDuplicateFriendlyRouteFromRawPage() {
+		// A listing and the render of a page claim the same address.
 		var root = Path.Combine(_fixtureRoot, "online-collision");
 		Directory.CreateDirectory(root);
 		using var repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(root, cmsDatabaseID: Guid.NewGuid().ToString(),
@@ -673,8 +699,12 @@ public class NginxMappingsGeneratorTests {
 		return await File.ReadAllTextAsync(Path.Combine(_generator.CalculateNGinxFolderPath(), "conf", NginxMappingsGenerator.MappingFileName));
 	}
 
-	private static string[] Locations(string mappings, string uri) => Regex.Matches(mappings, "^location = (?:\"(?<uri>[^\"]+)\"|(?<uri>[^ \\r\\n]+)) \\{(?<body>.*?)(?=^location |\\z)", RegexOptions.Multiline | RegexOptions.Singleline)
-		.Where(match => match.Groups["uri"].Value == uri).Select(match => match.Groups["body"].Value.Trim()).ToArray();
+	private static string[] Locations(string mappings, string uri)
+		=> Regex.Matches(
+			mappings,
+			"^location = (?:\"(?<uri>[^\"]+)\"|(?<uri>[^ \\r\\n]+)) \\{(?<body>.*?)(?=^location |\\z)",
+			RegexOptions.Multiline | RegexOptions.Singleline
+		).Where(match => match.Groups["uri"].Value == uri).Select(match => match.Groups["body"].Value.Trim()).ToArray();
 
 	private string CreateRender(string fileName, string content = "render") {
 		Directory.CreateDirectory(_cmsPath);

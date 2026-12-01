@@ -26,8 +26,10 @@ public class CmsGalleryLifecycleTests {
 	private string _fixtureRoot;
 	private CMSLocalNotionRepository _repository;
 
+	/// <summary>Creates a repository that publishes a website whose CMS database has no page yet.</summary>
 	[SetUp]
 	public async Task SetUp() {
+		// The repository holds the database of its website as a pull stores it, in a folder of its own.
 		_fixtureRoot = Path.Combine(Path.GetTempPath(), "localnotion-cms-gallery-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
@@ -49,6 +51,10 @@ public class CmsGalleryLifecycleTests {
 		Directory.Delete(_fixtureRoot, recursive: true);
 	}
 
+	/// <summary>
+	/// Removing one of two cards keeps the gallery with the other card, its framing and its published file, and marks the gallery dirty. The other card is
+	/// left as it was.
+	/// </summary>
 	[Test]
 	public void RemovingOneCardRetainsGalleryAndOtherCard([Values] bool removeFirst) {
 		// A published collection has two cards and its own inherited framing.
@@ -67,6 +73,7 @@ public class CmsGalleryLifecycleTests {
 		var retainedPath = Publish(retainedItem.Slug, "retained.html");
 		original.Dirty = retainedItem.Dirty = false;
 
+		// One of the two cards is removed.
 		Assert.That(() => _repository.Resources.Delete(removed.ID, false), Throws.Nothing);
 
 		// The remaining collection stays routable until its dirty output is regenerated.
@@ -86,14 +93,18 @@ public class CmsGalleryLifecycleTests {
 		Assert.That(File.ReadAllText(retainedPath), Is.EqualTo("published " + retainedItem.Slug));
 	}
 
+	/// <summary>Removing the only card of a gallery removes the gallery as well, with the published files of both.</summary>
 	[Test]
 	public void RemovingLastCardRemovesEmptyGalleryAndItsOutputs() {
+		// A gallery with one card, both published.
 		var card = AddPage(CMSPageType.Gallery, "catalogue/only", "Only");
 		var galleryPath = Publish("catalogue", "gallery.html");
 		var cardPath = Publish(card.CMSProperties.CustomSlug, "card.html");
 
+		// The card is removed.
 		Assert.That(() => _repository.Resources.Delete(card.ID, false), Throws.Nothing);
 
+		// The card and the gallery are gone from the website, and so are their files.
 		Assert.That(_repository.Resources.Contains(card.ID), Is.False);
 		Assert.That(_repository.ContainsCmsItem(card.CMSProperties.CustomSlug), Is.False);
 		Assert.That(_repository.ContainsCmsItem("catalogue"), Is.False);
@@ -101,6 +112,10 @@ public class CmsGalleryLifecycleTests {
 		Assert.That(File.Exists(galleryPath), Is.False);
 	}
 
+	/// <summary>
+	/// Removing a card of a gallery inside a category recalculates the category and the gallery, removes the gallery when the card was its last one, and
+	/// leaves another gallery of the category alone.
+	/// </summary>
 	[Test]
 	public void RemovingNestedCardRefreshesCategoryAndPreservesOtherGallery([Values] bool lastCard) {
 		// The category contains this gallery and another independent collection.
@@ -116,12 +131,16 @@ public class CmsGalleryLifecycleTests {
 		var unrelatedPath = Publish(unrelatedItem.Slug, "other.html");
 		category.Dirty = unrelatedItem.Dirty = false;
 
+		// The card is removed, which is the only card of its gallery or one of two.
 		Assert.That(() => _repository.Resources.Delete(removed.ID, false), Throws.Nothing);
 
 		// Container metadata is recalculated from the remaining native resources.
 		var updatedCategory = _repository.GetCMSItem("products");
 		Assert.That(updatedCategory.Parts, Is.EqualTo(expectedParts));
-		Assert.That(updatedCategory.Keywords, Is.EqualTo(new[] { "overview" }), "Category metadata retains its authored overview instead of absorbing nested gallery cards.");
+		Assert.That(
+			updatedCategory.Keywords, Is.EqualTo(new[] { "overview" }),
+			"Category metadata retains its authored overview instead of absorbing nested gallery cards."
+		);
 		Assert.That(updatedCategory.Dirty, Is.True);
 		Assert.That(File.ReadAllText(categoryPath), Is.EqualTo("published products"));
 		Assert.That(_repository.ContainsCmsItem("products/tools"), Is.EqualTo(!lastCard));
@@ -137,7 +156,9 @@ public class CmsGalleryLifecycleTests {
 		Assert.That(File.ReadAllText(unrelatedPath), Is.EqualTo("published products/other"));
 	}
 
+	/// <summary>Adds a published page of the website with its Notion object, under the database.</summary>
 	private LocalNotionPage AddPage(CMSPageType type, string slug, string title, string[] tags = null) {
+		// The Notion object and its graph are stored before the resource, as a pull stores them.
 		var id = Guid.NewGuid().ToString();
 		_repository.Objects.Create(new Page {
 			Id = id,

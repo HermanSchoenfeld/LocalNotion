@@ -218,7 +218,8 @@ public class OfflineWebsiteTests {
 			var html = File.ReadAllText(path);
 			var left = html.IndexOf("/files/", StringComparison.Ordinal) is var at and >= 0 && html[at - 1] is '"' or '(' or ';' ? html.Substring(at - 1, 90) : null;
 			Assert.That(left, Is.Null, Path.GetFileName(path));
-			var addresses = Addresses(new HtmlParser().ParseDocument(html)).Where(address => !address.StartsWith("https://example.invalid/") && address != "/nowhere/else");
+			var addresses = Addresses(new HtmlParser().ParseDocument(html))
+				.Where(address => !address.StartsWith("https://example.invalid/") && address != "/nowhere/else");
 			foreach (var address in addresses)
 				Assert.That(Exists(Path.GetDirectoryName(path), address), Is.True, $"'{address}' in {Path.GetFileName(path)}");
 		}

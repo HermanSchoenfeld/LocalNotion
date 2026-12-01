@@ -68,10 +68,8 @@ internal class CleanHtmlFormatter : HtmlMarkupFormatter {
 	/// <inheritdoc />
 	public override String Doctype(IDocumentType doctype) {
 		var before = String.Empty;
-
 		if (doctype.ParentElement != null)
 			before = IndentBefore(doctype);
-
 		return before + base.Doctype(doctype) + NewLine;
 	}
 
@@ -115,9 +113,13 @@ internal class CleanHtmlFormatter : HtmlMarkupFormatter {
 		return element != null;
 	}
 
-	private static bool IsStructural(string name) => name is "HTML" or "HEAD" or "BODY" or "DIV" or "SECTION" or "ARTICLE" or "NAV" or "MAIN" or "HEADER" or "FOOTER" or "UL" or "OL" or "DL" or "TABLE" or "THEAD" or "TBODY" or "TFOOT" or "TR" or "COLGROUP";
+	private static bool IsStructural(string name)
+		=> name is "HTML" or "HEAD" or "BODY" or "DIV" or "SECTION" or "ARTICLE" or "NAV" or "MAIN" or "HEADER" or "FOOTER" or "UL" or "OL" or "DL" or "TABLE"
+			or "THEAD" or "TBODY" or "TFOOT" or "TR" or "COLGROUP";
 
-	private static bool IsInline(string name) => name is "A" or "SPAN" or "CODE" or "STRONG" or "EM" or "B" or "I" or "SMALL" or "BR" or "WBR" or "IMG" or "INPUT" or "LABEL" or "BUTTON" or "SVG" or "SUP" or "SUB";
+	private static bool IsInline(string name)
+		=> name is "A" or "SPAN" or "CODE" or "STRONG" or "EM" or "B" or "I" or "SMALL" or "BR" or "WBR" or "IMG" or "INPUT" or "LABEL" or "BUTTON"
+			or "SVG" or "SUP" or "SUB";
 
 	private String IndentBefore(INode node) {
 		var depth = 0;

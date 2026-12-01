@@ -27,8 +27,10 @@ namespace LocalNotion.Core.Tests;
 [Parallelizable(ParallelScope.Children)]
 public class CliCommandLineTests {
 
+	/// <summary>An ID of a Notion object that a line names.</summary>
 	private const string First = "b237ceef-1796-40ec-ac03-ad71cbe954c6";
 
+	/// <summary>Another ID, for the lines that name two objects.</summary>
 	private const string Second = "0f5e3c1a-2d4b-4c6d-8e9f-a1b2c3d4e5f6";
 
 	/// <summary>Every command reads into its own arguments.</summary>
@@ -47,6 +49,7 @@ public class CliCommandLineTests {
 	[TestCase(typeof(Program.RenderCommandArguments), "render")]
 	[TestCase(typeof(Program.PruneCommandArguments), "prune")]
 	public void EveryCommandReadsIntoItsArguments(Type expected, params string[] line) {
+		// The line is read without an error and leaves no text to print.
 		var request = Parse(line);
 		Assert.That(request.IsParsed, Is.True, string.Join(" ", request.Errors));
 		Assert.That(request.Arguments, Is.TypeOf(expected));
@@ -122,7 +125,8 @@ public class CliCommandLineTests {
 			Is.EqualTo(new[] { Sphere10.Framework.Web.VisualRenderer.ThemeHosting.Local }));
 
 		// Earlier releases also took the number of a member, so that stays.
-		Assert.That(((Program.InitRepositoryCommandArguments)Parse("init", "--profile", "1").Arguments).Profile, Is.EqualTo(Program.LocalNotionProfileDescriptor.Offline));
+		Assert.That(((Program.InitRepositoryCommandArguments)Parse("init", "--profile", "1").Arguments).Profile,
+			Is.EqualTo(Program.LocalNotionProfileDescriptor.Offline));
 
 		// Another word, another case and a number that no member has are refused, with the option named.
 		foreach (var value in new[] { "nonsense", "WEBSITE", "99", "-1" }) {
@@ -204,7 +208,9 @@ public class CliCommandLineTests {
 	[Test]
 	public void HelpAndVersionAreAnsweredForTheOptionAndTheWord() {
 		// The program's help lists every command, with the two words.
-		string[] commands = ["status", "init", "git", "themes", "redirects", "cms", "create-cms", "clean", "remove", "list", "pull", "sync", "render", "prune", "help", "version"];
+		string[] commands = [
+			"status", "init", "git", "themes", "redirects", "cms", "create-cms", "clean", "remove", "list", "pull", "sync", "render", "prune", "help", "version"
+		];
 		foreach (var line in new[] { new[] { "--help" }, ["help"], ["-h"] }) {
 			var request = Parse(line);
 			Assert.That(request.Type, Is.EqualTo(CommandLineRequestType.Help));
@@ -259,5 +265,6 @@ public class CliCommandLineTests {
 			new[] { string.Join(Environment.NewLine, Parse(line).Errors), Parse(line).Text }.Where(part => part.Length > 0))));
 	}
 
+	/// <summary>Reads a command line as the program reads it.</summary>
 	private static CommandLineRequest Parse(params string[] line) => Program.ParseCommandLineArguments(line);
 }

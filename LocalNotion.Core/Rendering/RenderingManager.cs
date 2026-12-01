@@ -42,9 +42,12 @@ public class RenderingManager {
 
 	private HashSet<string> _publishedAssets;
 
+	// Created on first use, because only a repository that is rendered for viewing from disk needs it.
 	private OfflineAddressResolver _offlineAddresses;
 
+	/// <summary>Creates a manager that renders the resources of a repository with the themes that the repository holds.</summary>
 	public RenderingManager(ILocalNotionRepository repository, ILogger logger = null) {
+		// Outside a batch the repository itself is the source of what is rendered.
 		this.Repository = repository ?? throw new ArgumentNullException(nameof(repository));
 		this.Logger = logger ?? new NoOpLogger();
 		_sources = repository;
@@ -62,6 +65,8 @@ public class RenderingManager {
 
 	/// <summary>Uses one theme and source snapshot and verifies each asset once for a render batch.</summary>
 	public ActionScope BeginBatch() {
+		// The outermost batch forgets the reservations of the batch before it and reads its sources through one snapshot. Ending a batch restores
+		// the renderer, the verified assets and the sources that were in use when it began.
 		var renderer = new HtmlRenderer(_themes.CreateSnapshot());
 		var previousRenderer = _html;
 		var previousAssets = _publishedAssets;
@@ -83,7 +88,11 @@ public class RenderingManager {
 	}
 
 	/// <summary>Reserve the whole render batch before projection so forward links use final filenames.</summary>
-	public void PrepareRenderPaths(IEnumerable<string> resourceIDs, RenderType renderTypeValue = RenderType.HTML, IEnumerable<CMSItem> cmsItems = null, bool faultTolerant = false, CancellationToken cancellationTokenValue = default) {
+	public void PrepareRenderPaths(
+		IEnumerable<string> resourceIDs, RenderType renderTypeValue = RenderType.HTML, IEnumerable<CMSItem> cmsItems = null, bool faultTolerant = false,
+		CancellationToken cancellationTokenValue = default
+	) {
+		// The files of the resources are reserved first, and then the files of the website's pages.
 		EnsureSupported(renderTypeValue);
 		cancellationTokenValue.ThrowIfCancellationRequested();
 		foreach (var resourceID in resourceIDs.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -99,13 +108,25 @@ public class RenderingManager {
 			foreach (var item in items.Where(item => item.IsListing))
 				Reserve(() => ReserveLibraryIndexPath(item));
 		}
+
+		// Reserves one destination. A fault-tolerant batch logs a failure and goes on, because rendering reports the affected resource.
 		void Reserve(Action actionValue) {
 			cancellationTokenValue.ThrowIfCancellationRequested();
-			try { actionValue(); } catch (OperationCanceledException) { throw; } catch (Exception error) when (faultTolerant) { Logger.Warning("Failed to reserve a render destination; rendering will report the affected resource."); Logger.Exception(error); }
+			try {
+				actionValue();
+			} catch (OperationCanceledException) {
+				throw;
+			} catch (Exception error) when (faultTolerant) {
+				Logger.Warning("Failed to reserve a render destination; rendering will report the affected resource.");
+				Logger.Exception(error);
+			}
 		}
 	}
 
+	/// <summary>Renders a page or a database of the repository as HTML and stores the result as the render of that resource.</summary>
+	/// <returns>Where the repository keeps the render.</returns>
 	public string RenderLocalResource(string resourceID, RenderType renderTypeValue, RenderMode renderModeValue) {
+		// The page is rendered to a temporary file, which the repository imports. A page that fails gets its diagnostics as the render.
 		EnsureSupported(renderTypeValue);
 		ArgumentNullException.ThrowIfNull(resourceID);
 		var resource = GetEditableResource(resourceID);
@@ -132,7 +153,12 @@ public class RenderingManager {
 		}
 	}
 
+	/// <summary>
+	/// Renders a page of the website to its file, and a listing to all of its files. The files replace the previous ones together, and the item keeps
+	/// the state it had when any of them fails.
+	/// </summary>
 	public void RenderCMSItem(CMSItem item) {
+		// The state of the item is kept first, so that a failure can restore it.
 		if (Repository is not CMSLocalNotionRepository cmsRepository)
 			throw new InvalidOperationException("CMS rendering requires a CMS repository.");
 		ArgumentNullException.ThrowIfNull(item);
@@ -187,16 +213,19 @@ public class RenderingManager {
 		}
 	}
 
+	// The page or database that an identifier names.
 	private LocalNotionEditableResource GetEditableResource(string resourceID) {
-		if (!Repository.Resources.TryGet(resourceID, out var resource) && Guid.TryParse(resourceID, out var guidValue)) {
+		// An identifier that is not found as it is given is tried in the other forms that it can be written in.
+		if (!Repository.Resources.TryGet(resourceID, out var resource) && Guid.TryParse(resourceID, out var guidValue))
 			if (!Repository.Resources.TryGet(LocalNotionHelper.ObjectGuidToId(guidValue), out resource))
 				Repository.Resources.TryGet(guidValue.ToString("N"), out resource);
-		}
 		return resource as LocalNotionEditableResource
 			?? throw new InvalidOperationException($"Resource '{resourceID}' is not a page or database.");
 	}
 
+	// The file that the HTML render of a resource is written to.
 	private string ReserveResourcePath(string resourceID) {
+		// A resource that has no render yet gets a blank one, which settles the name of its file.
 		var resource = GetEditableResource(resourceID);
 		if (!resource.Renders.TryGetValue(RenderType.HTML, out var entry)) {
 			Repository.Resources.ImportBlankRender(resource.ID, RenderType.HTML);
@@ -259,6 +288,7 @@ public class RenderingManager {
 
 	// The index of a library has one name beside the library's first page, because every page of the library names it. A topic has none.
 	private string ReserveLibraryIndexPath(CMSItem item) {
+		// Only the page that a library starts at has an index.
 		if (Repository is not CMSLocalNotionRepository cmsRepository)
 			throw new InvalidOperationException("CMS rendering requires a CMS repository.");
 		var primary = ReserveCmsPath(item);
@@ -285,12 +315,16 @@ public class RenderingManager {
 		return "(window.localNotionLibraries = window.localNotionLibraries || {})[" + JsonConvert.ToString(key) + "] = " + JsonConvert.ToString(markup) + ";\n";
 	}
 
+	// Keeps the paths and the dirty flag that an item had before this batch touched it.
 	private void CaptureCmsState(CMSItem item) {
+		// Only the first capture counts, because a later one would hold what the batch has already changed.
 		if (!_previousCmsStates.ContainsKey(item.Slug))
 			_previousCmsStates[item.Slug] = new CmsRenderState(item.RenderPath, item.ListingRenderPaths?.ToArray() ?? [], item.LibraryIndexPath, item.Dirty);
 	}
 
+	// Puts an item back to the state it had before the batch, and removes the placeholder files that were reserved for it.
 	private void RestoreCmsState(CMSItem item) {
+		// An item that was not captured has nothing to restore.
 		if (!_previousCmsStates.Remove(item.Slug, out var state))
 			return;
 		item.RenderPath = state.RenderPath;
@@ -310,12 +344,17 @@ public class RenderingManager {
 	// A page for viewing from disk cannot use an address that begins with a slash, so each one that names something in the repository is
 	// replaced by the path to it. An online page keeps its addresses.
 	private string ResolveOfflineAddresses(string html, string directoryValue)
-		=> Repository.Paths.Mode == LocalNotionMode.Offline ? (_offlineAddresses ??= new OfflineAddressResolver(Repository)).Resolve(html, directoryValue) : html;
+		=> Repository.Paths.Mode == LocalNotionMode.Offline
+			? (_offlineAddresses ??= new OfflineAddressResolver(Repository)).Resolve(html, directoryValue)
+			: html;
 
+	// The options of one render, which name the themes, the mode and the place that a page in the given folder loads its assets from.
 	private RenderOptions Options(string directoryValue, RenderMode mode) {
+		// An online page loads its assets from the hosted site, and a page for viewing from disk by the path from its folder.
 		var assetRelativePath = Path.GetRelativePath(directoryValue, AssetsDirectory).Replace('\\', '/');
 		var assetBase = Repository.Paths.Mode == LocalNotionMode.Online
-			? Repository.Paths.GetRemoteHostedBaseUrl().TrimEnd('/') + "/" + Path.GetRelativePath(Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute), AssetsDirectory).Replace('\\', '/')
+			? Repository.Paths.GetRemoteHostedBaseUrl().TrimEnd('/') + "/"
+				+ Path.GetRelativePath(Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute), AssetsDirectory).Replace('\\', '/')
 			: assetRelativePath;
 		return new RenderOptions {
 			Themes = Repository.DefaultThemes,
@@ -345,7 +384,10 @@ public class RenderingManager {
 				File.WriteAllBytes(temporary, asset.Content.ToArray());
 				File.Move(temporary, pathValue, overwrite: true);
 				_publishedAssets?.Add(pathValue);
-			} finally { if (File.Exists(temporary)) File.Delete(temporary); }
+			} finally {
+				if (File.Exists(temporary))
+					File.Delete(temporary);
+			}
 		}
 	}
 
@@ -395,10 +437,14 @@ public class RenderingManager {
 
 	private sealed record CmsOutput(string Destination, string Html);
 
+	/// <summary>What a page of the website had before a batch touched it, with the files that the batch created for it.</summary>
 	private sealed class CmsRenderState(string renderPath, string[] listingRenderPaths, string libraryIndexPath, bool dirty) {
 		public string RenderPath { get; } = renderPath;
 		public string[] ListingRenderPaths { get; } = listingRenderPaths;
+
+		/// <summary>The path of the index file that the item had as a library, or null when it had none.</summary>
 		public string LibraryIndexPath { get; } = libraryIndexPath;
+
 		public bool Dirty { get; } = dirty;
 		public List<string> NewOutputs { get; } = new();
 	}

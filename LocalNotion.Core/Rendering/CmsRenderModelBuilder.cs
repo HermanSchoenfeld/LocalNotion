@@ -43,12 +43,21 @@ public sealed partial class CmsRenderModelBuilder {
 		_pages = new NotionRenderModelBuilder(_sources, logger);
 	}
 
+	/// <summary>Builds the document that the renderer draws for a page of the website.</summary>
+	/// <param name="pageNumber">The file of a listing to build. Any other page has only the first.</param>
 	public DocumentBlock Build(CMSItem item, int pageNumber = 1) => Build(item, pageNumber, null);
 
+	/// <summary>
+	/// Builds the document that the renderer draws for a page of the website. A listing that the caller has already read is used as it is, and one that
+	/// is not given is read when the item needs it.
+	/// </summary>
 	internal DocumentBlock Build(CMSItem item, int pageNumber, CmsArticleListing listing) {
+		// Only a listing has more than one file.
 		ArgumentNullException.ThrowIfNull(item);
 		if (pageNumber < 1 || (!item.IsListing && pageNumber != 1))
 			throw new ArgumentOutOfRangeException(nameof(pageNumber));
+
+		// The type of the item decides what its content is built from.
 		DocumentBlock document = item.ItemType switch {
 			CMSItemType.Page when item.Parts.Length == 1 => BuildPart(item.Parts[0], CMSPageType.Page),
 			CMSItemType.Page => throw new InvalidOperationException("Page-based CMS items must have exactly one part."),
@@ -57,13 +66,17 @@ public sealed partial class CmsRenderModelBuilder {
 			CMSItemType.GalleryPage => BuildGallery(item),
 			_ => throw new NotSupportedException($"Unsupported CMS item type '{item.ItemType}'.")
 		};
+
 		// Empty parts remain empty without loading inherited framing.
 		if (document.Themes.Contains("empty", StringComparer.OrdinalIgnoreCase))
 			return document with { RenderFrame = false, ShowPageHeader = false, Children = [] };
+
+		// A page that a listing holds is an article and gets the navigation of one. Every page gets the framing of the site.
 		if (item.ItemType == CMSItemType.Page && _repository.CMSItems.Any(listingItem =>
 			listingItem.IsListing && listingItem.Parts.Contains(item.Parts[0], StringComparer.OrdinalIgnoreCase)))
 			document = AddArticleNavigation(item, document);
 		var (tokens, slots) = BuildFraming(item);
+
 		// Standalone native child pages can opt into modifiers without inheriting section layout themes.
 		if (item.ItemType == CMSItemType.Page) {
 			var page = _repository.Resources.GetPage(item.Parts[0]);
@@ -77,16 +90,21 @@ public sealed partial class CmsRenderModelBuilder {
 						.Distinct(StringComparer.Ordinal).ToArray() };
 			}
 		}
+
 		// Empty parts remain empty, including framing, as with the existing empty theme.
 		if (document.Themes.Contains("empty", StringComparer.OrdinalIgnoreCase))
 			return document with { RenderFrame = false, ShowPageHeader = false, Children = [] };
+
 		// A page of a library stands inside the library's frame.
 		if (item.ItemType == CMSItemType.Page && TryFindLibrary(item, out var library))
 			document = BuildLibraryArticle(item, document, library);
 		return document with { Tokens = tokens, Slots = slots, Author = string.IsNullOrWhiteSpace(item.Author) ? "Local Notion" : item.Author };
 	}
 
+	// Gives an article the breadcrumb and the table of contents that its author left out.
 	private DocumentBlock AddArticleNavigation(CMSItem item, DocumentBlock document) {
+		// A breadcrumb is added unless the article has one. A table of contents is added when the article has none and has a heading of the first
+		// three levels with text.
 		var nodes = document.Children.SelectMany(Descendants).ToArray();
 		var navigation = new List<VisualNode>();
 		if (!nodes.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Any())
@@ -98,13 +116,17 @@ public sealed partial class CmsRenderModelBuilder {
 				_ => inline.PlainTextOverride
 			}))))
 			navigation.Add(new Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock { PlainTextOverride = "Table of Contents" + Environment.NewLine });
+
 		// A generated TOC follows the authored breadcrumb's owner without moving native content.
 		if (navigation.Count == 1 && navigation[0] is Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock) {
 			var breadcrumbIndex = Array.FindIndex(document.Children, child => Descendants(child).OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Any());
-			return document with { Children = document.Children.Take(breadcrumbIndex + 1).Concat(navigation).Concat(document.Children.Skip(breadcrumbIndex + 1)).ToArray() };
+			return document with {
+				Children = document.Children.Take(breadcrumbIndex + 1).Concat(navigation).Concat(document.Children.Skip(breadcrumbIndex + 1)).ToArray()
+			};
 		}
 		return navigation.Count == 0 ? document : document with { Children = navigation.Concat(document.Children).ToArray() };
 
+		// A node and everything beneath it that belongs to the same document.
 		IEnumerable<VisualNode> Descendants(VisualNode node) {
 			// Embedded documents have their own navigation and heading scope.
 			if (node is DocumentBlock)
@@ -120,7 +142,9 @@ public sealed partial class CmsRenderModelBuilder {
 		}
 	}
 
+	// The document of a page that is made of sections, which are the parts of the item in their order.
 	private DocumentBlock BuildSections(CMSItem item) {
+		// The page is titled by the last category of its first section, or by the title of that section.
 		var pages = item.Parts.Select(_repository.Resources.GetPage).ToArray();
 		var first = pages.FirstOrDefault();
 		var title = first?.CMSProperties?.Categories.LastOrDefault() ?? first?.Title ?? Constants.DefaultResourceTitle;
@@ -128,14 +152,16 @@ public sealed partial class CmsRenderModelBuilder {
 			pages.Select(page => (VisualNode)BuildPart(page.ID, CMSPageType.Section)).ToArray());
 	}
 
-	// A listing is drawn as what its branch is now: a library when every page beneath it is a Library page, and an article collection otherwise.
-	// The stored item keeps its type until a page beneath it changes, which the removal of the last ordinary page does not do.
+	// A listing is drawn as what its branch is now, which is a library when every page beneath it is a Library page and an article collection
+	// otherwise. The stored item keeps its type until a page beneath it changes, which the removal of the last ordinary page does not do.
 	private DocumentBlock BuildListing(CMSItem item, int pageNumber, CmsArticleListing listing)
 		=> _repository.CMSDatabase.TryGetContent(item.Slug, out var content) && content.Type == CMSContentType.Library
 			? BuildLibraryListing(item, pageNumber, listing)
 			: BuildArticles(item, pageNumber, listing);
 
+	// The document of one file of an article listing, which shows the categories of the site beside the summaries of its articles.
 	private DocumentBlock BuildArticles(CMSItem item, int pageNumber, CmsArticleListing listing) {
+		// The listing supplies the articles of this file, and the logical root of the content supplies the categories.
 		var content = _repository.CMSDatabase.GetContent(item.Slug);
 		listing ??= new CmsArticleListing(_repository, item);
 		var articles = listing.Articles;
@@ -165,7 +191,7 @@ public sealed partial class CmsRenderModelBuilder {
 				return Template(node.Slug.Equals(content.Slug, StringComparison.OrdinalIgnoreCase) ? "articles_category_active" : "articles_category",
 					new() {
 						["indent_level"] = indent.ToString(CultureInfo.InvariantCulture),
-						// Existing theme overrides prepend '/' to the slug; resolved destinations use the separate url token.
+						// Existing theme overrides prepend '/' to the slug, and resolved destinations use the separate url token.
 						["slug"] = LocalNotionHelper.SanitizeSlug(node.Slug),
 						["url"] = ResolveCmsUrl(source, node.Slug),
 						["title"] = node.Title
@@ -186,12 +212,14 @@ public sealed partial class CmsRenderModelBuilder {
 
 	// The links to the other files of a listing, bounded for a large one.
 	private IEnumerable<VisualNode> ListingPageLinks(CMSItem item, CmsArticleListing listing, int pageNumber, LocalNotionEditableResource source) {
+		// A listing of one file has no links, and its first file has no link back.
 		if (listing.PageCount == 1)
 			yield break;
 		if (pageNumber > 1)
 			yield return PageLink(pageNumber - 1, "Previous");
-		var previous = 0;
+
 		// Keep the control bounded even for large publications, with the first and last page always reachable.
+		var previous = 0;
 		foreach (var number in Enumerable.Range(Math.Max(1, pageNumber - 2), Math.Min(listing.PageCount, pageNumber + 2) - Math.Max(1, pageNumber - 2) + 1)
 			.Prepend(1).Append(listing.PageCount).Distinct()) {
 			if (previous != 0 && number > previous + 1)
@@ -204,6 +232,8 @@ public sealed partial class CmsRenderModelBuilder {
 		if (pageNumber < listing.PageCount)
 			yield return PageLink(pageNumber + 1, "Next");
 
+		// The link to one file of the listing. Online the files share the address of the listing and differ by a query, and for viewing from disk
+		// each file has the path that was reserved for it.
 		VisualNode PageLink(int number, string label) {
 			string url;
 			if (_repository.Paths.Mode == LocalNotionMode.Online) {
@@ -222,6 +252,8 @@ public sealed partial class CmsRenderModelBuilder {
 
 	// One article of a listing: its title, date, feature and summary, as one link to the article.
 	private VisualNode Summary(CMSContentNode node, bool alternate) {
+		// The feature must not repeat the thumbnail. When both name the same file the cover is tried instead, and no feature is shown when that
+		// leads to the same file again.
 		var primary = node.Content.FirstOrDefault();
 		var image = primary == null ? "" : Feature(primary);
 		var thumbnail = node.Thumbnail;
@@ -237,7 +269,8 @@ public sealed partial class CmsRenderModelBuilder {
 			_ => new GroupBlock()
 		};
 		var feature = Template("articles_summary_feature", new() { ["url"] = CssUrl(image) }, new() { ["thumbnail"] = thumbnailNode });
-		// Only the cover-fit modifier belongs on the feature; page layout Themes must not enter the collection.
+
+		// Only the cover-fit modifier belongs on the feature. Page layout Themes must not enter the collection.
 		if (primary?.CMSProperties?.Themes?.Contains("header_cover_contain", StringComparer.Ordinal) == true)
 			feature = feature with { Themes = ["cms_articles", "header_cover_contain"] };
 		return Template(alternate ? "articles_summary_alt" : "articles_summary", new() {
@@ -252,7 +285,9 @@ public sealed partial class CmsRenderModelBuilder {
 		});
 	}
 
+	// The document of a gallery, which shows a card for every public page beneath it and a badge for every category of those pages.
 	private DocumentBlock BuildGallery(CMSItem item) {
+		// The gallery is titled by the root of its first page, and the identifier made from that title prefixes the names of its badges.
 		var content = _repository.CMSDatabase.GetContent(item.Slug);
 		var pages = content.Children.SelectMany(node => node.Content).Where(CMSHelper.IsPublicContent).ToArray();
 		var title = pages.FirstOrDefault()?.CMSProperties?.Root ?? pages.FirstOrDefault()?.Title ?? Constants.DefaultResourceTitle;
@@ -267,16 +302,17 @@ public sealed partial class CmsRenderModelBuilder {
 		});
 		return Shell(item, "cms_gallery", "cms-gallery", title, pages, [body]);
 
+		// The badges of a page, one for each category that it has.
 		IEnumerable<(string Title, string Name)> Badges(LocalNotionPage page) {
 			var properties = page.CMSProperties;
 			if (properties == null)
 				yield break;
-			foreach (var category in new[] { properties.Category1, properties.Category2, properties.Category3, properties.Category4, properties.Category5 }) {
+			foreach (var category in new[] { properties.Category1, properties.Category2, properties.Category3, properties.Category4, properties.Category5 })
 				if (!string.IsNullOrWhiteSpace(category))
 					yield return (category, galleryId + "-" + Tools.Text.ToCasing(TextCasing.KebabCase, category, FirstCharacterPolicy.HtmlDomObj));
-			}
 		}
 
+		// The card of a page, which links the page, names its badges and shows its feature as the cover.
 		VisualNode Card(LocalNotionPage page) {
 			var image = Feature(page);
 			return Template("gallery_card", new() {
@@ -291,6 +327,7 @@ public sealed partial class CmsRenderModelBuilder {
 		}
 	}
 
+	// The document of a page that the website composes from several pages of the database, which carries their combined keywords, dates and identifiers.
 	private DocumentBlock Shell(CMSItem item, string theme, string type, string title, LocalNotionPage[] pages, VisualNode[] children) => new() {
 		Title = title ?? Constants.DefaultResourceTitle,
 		Description = item.Description ?? "",
@@ -304,7 +341,10 @@ public sealed partial class CmsRenderModelBuilder {
 		Children = children
 	};
 
+	// The document of one page of the database in the role that it plays on the website.
 	private DocumentBlock BuildPart(string pageId, CMSPageType type) {
+		// The role decides whether the part is a fragment and which theme it starts with. A page that lies inside another page also takes the themes
+		// of the pages above it, and the theme "empty" leaves the part without content.
 		var page = _repository.Resources.GetPage(pageId);
 		var (fragment, theme) = type switch {
 			CMSPageType.Header => (true, "cms_header"),
@@ -333,7 +373,10 @@ public sealed partial class CmsRenderModelBuilder {
 		return _pages.Build(page.ID, _outputDirectory) with { RenderFrame = !fragment, Themes = themes.ToArray() };
 	}
 
+	// The tokens and slots that frame a page of the website, which are the values that its Internal page sets, the icon of the site and its header, menu
+	// and footer.
 	private (IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, VisualNode>) BuildFraming(CMSItem item) {
+		// Every token has a default, and a code block of the Internal page sets the token that its caption names.
 		var tokens = new Dictionary<string, string> {
 			["html_body_start"] = "",
 			["html_body_end"] = "",
@@ -346,17 +389,20 @@ public sealed partial class CmsRenderModelBuilder {
 			["color"] = "default",
 			["site_icon_url"] = ""
 		};
-		if (!string.IsNullOrWhiteSpace(item.InternalID)) {
+		if (!string.IsNullOrWhiteSpace(item.InternalID))
 			foreach (var graphNode in EnumerateInternalNodes(_sources.Graphs.Get(item.InternalID))) {
-				if (string.IsNullOrWhiteSpace(graphNode.ObjectID) || !_sources.Objects.TryGet(graphNode.ObjectID, out var source) || source is not global::Notion.Client.CodeBlock block)
+				if (string.IsNullOrWhiteSpace(graphNode.ObjectID) || !_sources.Objects.TryGet(graphNode.ObjectID, out var source)
+					|| source is not global::Notion.Client.CodeBlock block)
 					continue;
 				var caption = block.Code.Caption.ToPlainText();
 				if (!string.IsNullOrWhiteSpace(caption))
 					tokens[caption.Trim()] = block.Code.RichText.ToPlainText();
 			}
-		}
-		if (_repository.Resources.TryGet(_repository.CMSDatabaseID, out var resource) && resource is LocalNotionEditableResource database && database.Thumbnail.Type == ThumbnailType.Image)
+		if (_repository.Resources.TryGet(_repository.CMSDatabaseID, out var resource) && resource is LocalNotionEditableResource database
+			&& database.Thumbnail.Type == ThumbnailType.Image)
 			tokens["site_icon_url"] = WebUtility.HtmlEncode(Resolve(database, database.Thumbnail.Data));
+
+		// The header, the menu and the footer are parts that the item names.
 		var slots = new Dictionary<string, VisualNode>();
 		if (!string.IsNullOrWhiteSpace(item.HeaderID))
 			slots["page_header"] = BuildPart(item.HeaderID, CMSPageType.Header);
@@ -381,7 +427,9 @@ public sealed partial class CmsRenderModelBuilder {
 		}
 	}
 
+	// The address of the image that stands for a page in a listing or a gallery, which is its first image, its cover or its thumbnail.
 	private string Feature(LocalNotionPage page, bool preferCover = false) {
+		// The candidates are tried in the order that the tags of the page ask for, and the first one that has an address is taken.
 		var tags = page.CMSProperties?.Tags ?? [];
 		string FirstImage() => !string.IsNullOrWhiteSpace(page.FeatureImageID) && _sources.Objects.TryGet(page.FeatureImageID, out var value) && value is ImageBlock image
 			? _pages.ResolveMediaUrl(page, image.Image, _outputDirectory) : "";
@@ -395,7 +443,8 @@ public sealed partial class CmsRenderModelBuilder {
 		return candidates.Select(candidate => candidate()).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value)) ?? "";
 	}
 
-	private string Resolve(LocalNotionEditableResource source, string urlValue) => string.IsNullOrWhiteSpace(urlValue) ? "" : source == null ? urlValue : _pages.ResolveUrl(source, urlValue, _outputDirectory);
+	private string Resolve(LocalNotionEditableResource source, string urlValue)
+		=> string.IsNullOrWhiteSpace(urlValue) ? "" : source == null ? urlValue : _pages.ResolveUrl(source, urlValue, _outputDirectory);
 
 	private string ResolveCmsUrl(LocalNotionEditableResource source, string slug) {
 		if (string.IsNullOrWhiteSpace(slug))
@@ -407,21 +456,29 @@ public sealed partial class CmsRenderModelBuilder {
 		var targetSlug = anchorIndex >= 0 ? slug[..anchorIndex] : slug;
 		if (_repository.Paths.Mode == LocalNotionMode.Online)
 			return _repository.Paths.GetRemoteHostedBaseUrl().TrimEnd('/') + "/" + LocalNotionHelper.SanitizeSlug(targetSlug).TrimStart('/') + anchor;
-		var target = _repository.CMSItems.FirstOrDefault(candidate => string.Equals(Tools.Url.StripAnchorTag(candidate.Slug ?? ""), targetSlug, StringComparison.OrdinalIgnoreCase));
+		var target = _repository.CMSItems.FirstOrDefault(
+			candidate => string.Equals(Tools.Url.StripAnchorTag(candidate.Slug ?? ""), targetSlug, StringComparison.OrdinalIgnoreCase)
+		);
 		if (!string.IsNullOrWhiteSpace(target?.RenderPath))
-			return Path.GetRelativePath(_outputDirectory, Path.GetFullPath(target.RenderPath, _repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute))).Replace('\\', '/') + anchor;
+			return Path.GetRelativePath(_outputDirectory, Path.GetFullPath(target.RenderPath, _repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute)))
+				.Replace('\\', '/') + anchor;
 		return Resolve(source, slug);
 	}
 
-	private static DateTimeOffset? Timestamp(DateTime value) => value == default ? null : new DateTimeOffset(value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value);
+	private static DateTimeOffset? Timestamp(DateTime value)
+		=> value == default ? null : new DateTimeOffset(value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value);
 
 	// This value is embedded in a quoted CSS url() before the enclosing HTML attribute is encoded.
 	private static string CssUrl(string urlValue) => (urlValue ?? "").Replace("'", "%27").Replace("\\", "%5C")
 		.Replace("\r", "%0D").Replace("\n", "%0A").Replace("\f", "%0C");
 
+	// Several nodes as the one node that a slot takes.
 	private static GroupBlock Group(IEnumerable<VisualNode> nodes) => new() { Children = nodes.ToArray() };
 
-	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock Template(string name, Dictionary<string, string> tokens = null, Dictionary<string, VisualNode> slots = null) => new() {
+	// A block that the template of that name draws, with the values of its tokens encoded for HTML.
+	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock Template(
+		string name, Dictionary<string, string> tokens = null, Dictionary<string, VisualNode> slots = null
+	) => new() {
 		Template = name,
 		Tokens = (tokens ?? new()).ToDictionary(token => token.Key, token => WebUtility.HtmlEncode(token.Value ?? "")),
 		Slots = slots ?? new()

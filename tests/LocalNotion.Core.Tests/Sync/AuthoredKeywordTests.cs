@@ -37,16 +37,22 @@ public class AuthoredKeywordTests {
 	private HeadingOneBlock _heading;
 	private NotionObjectGraph _graph;
 
+	/// <summary>Creates a repository with the database of a website, and prepares the paragraph and heading that make up the body of the page under test.</summary>
 	[SetUp]
 	public async Task SetUp() {
+		// The blocks and the graph of the page are only prepared here. A test stores them when it caches the page.
 		_root = Path.Combine(Path.GetTempPath(), "localnotion-authored-keywords-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_root);
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: _databaseID);
 		_repository.Objects.Create(new Database { Id = _databaseID });
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = _databaseID });
 		_repository.Resources.Create(new LocalNotionDatabase { ID = _databaseID, PrimaryDataSourceID = _sourceID, Name = "cms", Title = "CMS", Keywords = [] });
-		_paragraph = new Notion.Client.ParagraphBlock { Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Paragraph = new() { RichText = [Text("Warehouse inventory indexing.")] } };
-		_heading = new HeadingOneBlock { Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Heading_1 = new() { RichText = [Text("Technical workflow")] } };
+		_paragraph = new Notion.Client.ParagraphBlock {
+			Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Paragraph = new() { RichText = [Text("Warehouse inventory indexing.")] }
+		};
+		_heading = new HeadingOneBlock {
+			Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Heading_1 = new() { RichText = [Text("Technical workflow")] }
+		};
 		_graph = new NotionObjectGraph { ObjectID = _pageID, Children = [new() { ObjectID = _paragraph.Id }, new() { ObjectID = _heading.Id }] };
 	}
 
@@ -59,6 +65,10 @@ public class AuthoredKeywordTests {
 		Directory.Delete(path, true);
 	}
 
+	/// <summary>
+	/// A page whose authored keywords are missing or blank gets its automatic keywords when its body is pulled, and keeps the ones it had when only its
+	/// properties are.
+	/// </summary>
 	[TestCase(null, false)]
 	[TestCase("", false)]
 	[TestCase("  , \t, ", false)]
@@ -66,6 +76,7 @@ public class AuthoredKeywordTests {
 	[TestCase("", true)]
 	[TestCase("  , \t, ", true)]
 	public async Task MissingOrBlankKeywordsPreserveExistingAutomaticAndCachePaths(string value, bool bodyPull) {
+		// The cached page has automatic keywords, and the pull brings a new summary beside keywords that are missing or blank.
 		await Cache(null, ["previous automatic metadata"]);
 		var expected = bodyPull ? AutomaticKeywords() : new[] { "previous automatic metadata" };
 		var transport = await Pull(value, bodyPull);
@@ -74,11 +85,15 @@ public class AuthoredKeywordTests {
 		Assert.That(_repository.Resources.GetPage(_pageID).CMSProperties.Summary, Is.EqualTo("Updated summary."));
 	}
 
+	/// <summary>
+	/// Authored keywords replace the automatic ones whether the body is pulled or only the properties, and they reach the keywords of the published page.
+	/// </summary>
 	[TestCase(CMSPageType.Page, false)]
 	[TestCase(CMSPageType.Page, true)]
 	[TestCase(CMSPageType.Gallery, false)]
 	[TestCase(CMSPageType.Gallery, true)]
 	public async Task AuthoredKeywordsOverrideBodyAndMetadataPullsAndReachPublishedMetadata(CMSPageType type, bool bodyPull) {
+		// The pull brings authored keywords with blanks around and between them, which are stored trimmed and in their order.
 		await Cache(null, ["previous automatic metadata"], type);
 		var transport = await Pull(" Sphere10 Framework, C#, , ObjectSpaces ", bodyPull, type);
 		var expected = new[] { "Sphere10 Framework", "C#", "ObjectSpaces" };
@@ -93,7 +108,7 @@ public class AuthoredKeywordTests {
 		var builder = new CmsRenderModelBuilder(_repository, Path.Combine(_root, "cms"));
 		foreach (var item in new[] { pageItem, collection }) {
 			var document = builder.Build(item);
-			// The article index retains its own existing overview metadata policy;
+			// The article index retains its own existing overview metadata policy.
 			// Gallery shells aggregate their cards, while article pages own their terms.
 			var effective = type == CMSPageType.Page && item == collection ? Array.Empty<string>() : expected;
 			Assert.That(document.Keywords, Is.EqualTo(effective));
@@ -108,10 +123,14 @@ public class AuthoredKeywordTests {
 		}
 	}
 
+	/// <summary>
+	/// Clearing the authored keywords restores the automatic ones from the body that the repository already holds, without reading the body again.
+	/// </summary>
 	[TestCase(null)]
 	[TestCase("")]
 	[TestCase(" , \t , ")]
 	public async Task ClearingAuthoredKeywordsOnMetadataOnlyPullRestoresAutomaticBodyKeywords(string value) {
+		// The cached page has authored keywords, and a pull of its properties alone brings none.
 		await Cache("Sphere10 Framework, Old override", ["Sphere10 Framework", "Old override"]);
 		var expected = AutomaticKeywords();
 		var transport = await Pull(value, false);
@@ -121,8 +140,12 @@ public class AuthoredKeywordTests {
 		Assert.That(transport.BodyReads, Is.Zero, "Clearing the override uses the already cached native body.");
 	}
 
+	/// <summary>
+	/// Clearing the authored keywords of a page whose graph the repository no longer holds reads the body once and takes the automatic keywords from it.
+	/// </summary>
 	[Test]
 	public async Task ClearingAuthoredKeywordsWithoutCachedGraphUsesTheNormalBodyRefresh() {
+		// The cached page has authored keywords, and its graph is deleted before the pull.
 		await Cache("Sphere10 Framework, Old override", ["Sphere10 Framework", "Old override"]);
 		var expected = AutomaticKeywords();
 		_repository.Graphs.Delete(_pageID);
@@ -131,8 +154,10 @@ public class AuthoredKeywordTests {
 		Assert.That(_repository.Resources.GetPage(_pageID).Keywords, Is.EqualTo(expected));
 	}
 
+	/// <summary>All twelve authored keywords are kept, beyond the ten phrases that automatic keywords are limited to.</summary>
 	[Test]
 	public async Task AuthoredKeywordsRetainMoreThanTheAutomaticTenPhraseLimit() {
+		// Twelve authored terms arrive with a pull of the body.
 		await Cache(null, []);
 		var expected = Enumerable.Range(1, 12).Select(index => "Authored term " + index).ToArray();
 		await Pull(string.Join(", ", expected), true);
@@ -148,7 +173,9 @@ public class AuthoredKeywordTests {
 		Assert.That(CMSHelper.ParseCMSProperties("article", page).Keywords, Is.Null, "An unrelated older non-text property does not become a new pull failure.");
 	}
 
+	/// <summary>Stores the page as an earlier pull left it, with its body, the keywords it was authored with and the keywords in effect.</summary>
 	private async Task Cache(string authored, string[] effective, CMSPageType type = CMSPageType.Page) {
+		// The page is stored with the objects and the graph of its body, and counts as synced after its last edit.
 		var native = Native(authored, type);
 		_repository.Objects.Create(native);
 		_repository.Objects.Create(_paragraph);
@@ -204,7 +231,10 @@ public class AuthoredKeywordTests {
 		};
 		if (keywords != null)
 			values[Constants.KeywordsPropertyName] = Rich(keywords);
-		return new Page { Id = _pageID, Parent = new DatasourceParent { DataSourceId = _sourceID, DatabaseId = _databaseID }, CreatedTime = _edited.AddDays(-1), LastEditedTime = _edited, Properties = values };
+		return new Page {
+			Id = _pageID, Parent = new DatasourceParent { DataSourceId = _sourceID, DatabaseId = _databaseID },
+			CreatedTime = _edited.AddDays(-1), LastEditedTime = _edited, Properties = values
+		};
 	}
 
 	private static RichTextText Text(string value) {
@@ -231,7 +261,10 @@ public class AuthoredKeywordTests {
 		public INotionClient CreateClient() {
 			return new NotionClient(this, null, null, new PagesClient(this), null, null, new BlocksClient(this), null, null, null, null, null);
 		}
-		public Task<T> GetAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default) {
+		public Task<T> GetAsync<T>(
+			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
+		) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (uri == "/v1/pages/" + _page.Id)
 				return Task.FromResult((T)(object)Clone(_page));
@@ -241,21 +274,37 @@ public class AuthoredKeywordTests {
 			}
 			throw new InvalidOperationException("Unexpected fixture request: " + uri);
 		}
-		public Task<T> PostAsync<T>(string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default) {
+		public Task<T> PostAsync<T>(
+			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
+			CancellationToken cancellationToken = default
+		) {
 			throw new InvalidOperationException("No POST expected.");
 		}
 
-		public Task<T> PostAsync<T>(string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default) {
+		public Task<T> PostAsync<T>(
+			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
+			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
+			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
+		) {
 			throw new InvalidOperationException("No upload expected.");
 		}
 
-		public Task<T> PatchAsync<T>(string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default) {
+		public Task<T> PatchAsync<T>(
+			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
+		) {
 			throw new InvalidOperationException("No PATCH expected.");
 		}
 
-		public Task<T> DeleteAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException("No DELETE expected.");
+		public Task<T> DeleteAsync<T>(
+			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
+			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
+		) => throw new InvalidOperationException("No DELETE expected.");
 
-		public Task DeleteAsync(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default) {
+		public Task DeleteAsync(
+			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
+		) {
 			throw new InvalidOperationException("No DELETE expected.");
 		}
 	}

@@ -25,8 +25,10 @@ public class CmsFramingLifecycleTests {
 	private string _fixtureRoot;
 	private CMSLocalNotionRepository _repository;
 
+	/// <summary>Creates a repository that publishes a website whose CMS database has no page yet.</summary>
 	[SetUp]
 	public async Task SetUp() {
+		// The repository holds the database of its website as a pull stores it, in a folder of its own.
 		_fixtureRoot = Path.Combine(Path.GetTempPath(), "localnotion-cms-framing-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
@@ -51,6 +53,7 @@ public class CmsFramingLifecycleTests {
 
 	[Test]
 	public void GalleryInternalTagsRestoreParentHeaderRegardlessOfDownloadOrder([Values] bool internalFirst) {
+		// A header at the root, and a gallery of two cards whose internal page asks for the header of its parent and arrives before or after the cards.
 		var header = AddPage(CMSPageType.Header, "");
 		if (internalFirst)
 			AddPage(CMSPageType.Internal, "catalogue", tags: [Constants.TagUseParentHeader]);
@@ -59,18 +62,28 @@ public class CmsFramingLifecycleTests {
 		if (!internalFirst)
 			AddPage(CMSPageType.Internal, "catalogue", tags: [Constants.TagUseParentHeader]);
 
+		// The gallery has the header in either order, and its tag gives the header to none of its cards.
 		var gallery = _repository.CMSDatabase.GetContent("catalogue");
 		Assert.That(gallery.Type, Is.EqualTo(CMSContentType.Gallery));
 		Assert.That(gallery.Header, Is.SameAs(header));
 		Assert.That(_repository.GetCMSItem("catalogue").HeaderID, Is.EqualTo(header.ID));
-		Assert.That(_repository.GetCMSItem(firstCard.CMSProperties.CustomSlug).HeaderID, Is.Null, "A container's own control tag must not change an untagged card's framing.");
+		Assert.That(
+			_repository.GetCMSItem(firstCard.CMSProperties.CustomSlug).HeaderID, Is.Null,
+			"A container's own control tag must not change an untagged card's framing."
+		);
 	}
 
+	/// <summary>
+	/// Removing a framing page clears it from every item that names it and marks those items dirty. That includes an item whose content the website no
+	/// longer has, which keeps its part and its rendered file.
+	/// </summary>
 	[Test]
 	public void RemovingFramingClearsReferencesWhenCmsContentIsMissing(
 		[Values(CMSPageType.Header, CMSPageType.NavBar, CMSPageType.Footer, CMSPageType.Internal)] CMSPageType framingType,
 		[Values] bool hiddenContent
 	) {
+		// An article with a framing page at its address, an unrelated article, and an item that names the framing page although the website has no
+		// content for it.
 		var article = AddPage(CMSPageType.Page, "docs/article");
 		AddPage(CMSPageType.Page, "other/article");
 		var framing = AddPage(framingType, "docs/article");
@@ -82,8 +95,10 @@ public class CmsFramingLifecycleTests {
 		Assert.That(articleItem.ReferencesResource(framing.ID), Is.True);
 		Assert.That(_repository.CMSDatabase.GetContent(staleItem.Slug), Is.Null);
 
+		// The framing page is removed.
 		Assert.That(() => _repository.Resources.Delete(framing.ID, false), Throws.Nothing);
 
+		// Both items that named it are cleared and dirty, the item without content keeps its part and its file, and the unrelated item stays clean.
 		Assert.That(_repository.Resources.Contains(framing.ID), Is.False);
 		Assert.That(articleItem.ReferencesResource(framing.ID), Is.False);
 		Assert.That(articleItem.Dirty, Is.True);
@@ -100,6 +115,7 @@ public class CmsFramingLifecycleTests {
 		[Values(CMSPageType.Header, CMSPageType.NavBar, CMSPageType.Footer, CMSPageType.Internal)] CMSPageType framingType,
 		[Values] bool hiddenContent
 	) {
+		// An article, an unrelated article, and an item without content that names a framing page which the repository does not hold.
 		var article = AddPage(CMSPageType.Page, "docs/article");
 		AddPage(CMSPageType.Page, "other/article");
 		var staleReference = Guid.NewGuid().ToString();
@@ -110,8 +126,10 @@ public class CmsFramingLifecycleTests {
 		unrelatedItem.Dirty = false;
 		LocalNotionPage framing = null;
 
+		// A framing page is added at the address of the article.
 		Assert.That(() => framing = AddPage(framingType, "docs/article"), Throws.Nothing);
 
+		// The article names the new page and is dirty, the item without content lost its reference and kept its file, and the unrelated item stays clean.
 		Assert.That(articleItem.ReferencesResource(framing.ID), Is.True);
 		Assert.That(articleItem.Dirty, Is.True);
 		Assert.That(staleItem.ReferencesResource(staleReference), Is.False);
@@ -121,10 +139,15 @@ public class CmsFramingLifecycleTests {
 		Assert.That(unrelatedItem.Dirty, Is.False);
 	}
 
+	/// <summary>
+	/// A page under a framing page keeps its item of the website and its rendered file while the framing page is removed and added again, and names the
+	/// framing page again afterwards.
+	/// </summary>
 	[Test]
 	public void RefreshingFramingPreservesDescendantCmsItemWhileItsAncestryIsTemporarilyMissing(
 		[Values(CMSPageType.Header, CMSPageType.NavBar, CMSPageType.Footer, CMSPageType.Internal)] CMSPageType framingType
 	) {
+		// A framing page with a page under it, whose item has a rendered file and names the framing page.
 		var framing = AddPage(framingType, "home");
 		var child = AddPage(CMSPageType.Page, "home/website-terms-of-use", parentId: framing.ID, tags: [Constants.TagUseParentHeader]);
 		var item = _repository.GetCMSItem(child.CMSProperties.CustomSlug);
@@ -133,8 +156,10 @@ public class CmsFramingLifecycleTests {
 		File.WriteAllText(Path.Combine(_fixtureRoot, item.RenderPath), "existing child output");
 		Assert.That(item.ReferencesResource(framing.ID), Is.True);
 
+		// The framing page is removed.
 		Assert.That(() => _repository.Resources.Delete(framing.ID, false), Throws.Nothing);
 
+		// The page under it keeps its item, its part and its file, although the website has no content for it and it no longer names the framing page.
 		Assert.That(_repository.Resources.Contains(child.ID), Is.True);
 		Assert.That(_repository.CMSDatabase.GetContent(item.Slug), Is.Null, "Removing the parent temporarily detaches its descendant from the CMS database.");
 		Assert.That(_repository.GetCMSItem(item.Slug), Is.SameAs(item));
@@ -143,8 +168,10 @@ public class CmsFramingLifecycleTests {
 		Assert.That(File.ReadAllText(Path.Combine(_fixtureRoot, item.RenderPath)), Is.EqualTo("existing child output"));
 		item.Dirty = false;
 
+		// The framing page is added again.
 		Assert.That(() => _repository.Resources.Create(framing), Throws.Nothing);
 
+		// The website has the content again, and the same item names the framing page, is dirty and still has its file.
 		Assert.That(_repository.CMSDatabase.GetContent(item.Slug), Is.Not.Null);
 		Assert.That(_repository.GetCMSItem(item.Slug), Is.SameAs(item));
 		Assert.That(item.ReferencesResource(framing.ID), Is.True, "Refreshing the parent must restore framing before its descendant is rendered.");
@@ -152,7 +179,9 @@ public class CmsFramingLifecycleTests {
 		Assert.That(File.ReadAllText(Path.Combine(_fixtureRoot, item.RenderPath)), Is.EqualTo("existing child output"));
 	}
 
+	/// <summary>Adds a page of the website with its Notion object, under the database or under another page.</summary>
 	private LocalNotionPage AddPage(CMSPageType pageType, string slug, CMSPageStatus status = CMSPageStatus.Published, string parentId = null, string[] tags = null) {
+		// The Notion object and its graph are stored before the resource, as a pull stores them.
 		parentId ??= _repository.CMSDatabaseID;
 		var pageId = Guid.NewGuid().ToString();
 		_repository.Objects.Create(new Page {

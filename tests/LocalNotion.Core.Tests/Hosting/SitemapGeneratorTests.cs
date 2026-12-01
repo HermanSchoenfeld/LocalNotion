@@ -77,11 +77,18 @@ public class SitemapGeneratorTests {
 		Assert.That(sitemap.Nodes[0].LastModified, Is.EqualTo(second.LastEditedOn));
 	}
 
+	/// <summary>Creates a repository that publishes a website under a base address, with the database of the website titled as given.</summary>
 	private async Task CreateRepository(string baseUrl = "/", string title = "example.invalid") {
+		// The repository gets a temporary folder of its own, and the database of the website is its only resource.
 		_root = Path.Combine(Path.GetTempPath(), "localnotion-sitemap-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_root);
 		var databaseID = Guid.NewGuid().ToString();
-		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: databaseID, pathProfile: new LocalNotionPathProfile { BaseUrl = baseUrl }, logger: new NoOpLogger());
+		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(
+			_root,
+			cmsDatabaseID: databaseID,
+			pathProfile: new LocalNotionPathProfile { BaseUrl = baseUrl },
+			logger: new NoOpLogger()
+		);
 		_repository.Resources.Create(new LocalNotionDatabase {
 			ID = databaseID, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "example-invalid", Title = title
 		});
@@ -90,7 +97,9 @@ public class SitemapGeneratorTests {
 	private void AddItem(string slug, params string[] parts)
 		=> _repository.AddOrUpdateCMSItem(new CMSItem { Slug = slug, Parts = parts });
 
+	/// <summary>Adds a published page of the website's database, with the slug, the time of its last edit and the tags given.</summary>
 	private LocalNotionPage AddPage(string slug, DateTime lastEdited, params string[] tags) {
+		// The page is stored first and gets its website properties afterwards.
 		var page = new LocalNotionPage {
 			ID = Guid.NewGuid().ToString(), ParentResourceID = _repository.CMSDatabaseID, Name = Guid.NewGuid().ToString(), Title = slug, LastEditedOn = lastEdited
 		};

@@ -216,7 +216,9 @@ public sealed partial class CmsRenderModelBuilder {
 	}
 
 	// The way from the library down to one of its topics, as the breadcrumb of a page draws the way to the page.
-	private Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock LibraryBreadcrumb(CmsLibrary library, CMSContentNode topic, LocalNotionEditableResource source) => new() {
+	private Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock LibraryBreadcrumb(
+		CmsLibrary library, CMSContentNode topic, LocalNotionEditableResource source
+	) => new() {
 		Items = library.GetTrail(topic).Select(step => new BreadcrumbItem {
 			IsCurrent = ReferenceEquals(step, topic),
 			Reference = new Sphere10.Framework.Web.VisualRenderer.Reference { Label = step.Title ?? "", Url = ResolveCmsUrl(source, step.Slug) }

@@ -47,8 +47,10 @@ public class CmsRenderModelBuilderTests {
 		}
 	}
 
+	/// <summary>Of an article's themes, a listing gives only the cover fit modifier to the feature of that article's summary, and to nothing else.</summary>
 	[Test]
 	public async Task ArticleFeatureProjectsOnlyTheExplicitCoverFitModifier([Values(false, true)] bool selected) {
+		// The first of the two listed articles selects the modifier among its other themes, or leaves it out.
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var item = _repository.GetCMSItem("docs");
 		var first = _repository.Resources.GetPage(item.Parts[0]);
@@ -72,7 +74,10 @@ public class CmsRenderModelBuilderTests {
 		var modifierDirectory = Path.Combine(themesDirectory, "header_cover_contain");
 		Directory.CreateDirectory(modifierDirectory);
 		await File.WriteAllTextAsync(Path.Combine(modifierDirectory, ".config.json"), "{\"type\":\"html\"}");
-		await File.WriteAllTextAsync(Path.Combine(modifierDirectory, "articles_summary_feature.html"), "<div data-test-feature-fit=\"contain\" data-feature-url=\"{url}\">{thumbnail}</div>");
+		await File.WriteAllTextAsync(
+			Path.Combine(modifierDirectory, "articles_summary_feature.html"),
+			"<div data-test-feature-fit=\"contain\" data-feature-url=\"{url}\">{thumbnail}</div>"
+		);
 		var renderer = new HtmlRenderer(new ThemeCatalog(new ThemeOptions { ThemesDirectory = themesDirectory }));
 		var html = renderer.Render(document, new RenderOptions { Environment = RenderEnvironment.Online }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
@@ -83,6 +88,10 @@ public class CmsRenderModelBuilderTests {
 				"Installing the modifier must leave an unselected collection's full HTML unchanged.");
 	}
 
+	/// <summary>
+	/// A page inside a section takes the themes that the Internal page names for embedded pages, once each, and none of the section's own themes. A page
+	/// outside a section takes neither.
+	/// </summary>
 	[Test]
 	public async Task NativeChildModifiersComeFromInternalWithoutInheritingSectionLayout([Values(false, true)] bool nativeChild) {
 		// Use real repository graphs so the inherited Internal token and native parent are projected together.
@@ -97,7 +106,10 @@ public class CmsRenderModelBuilderTests {
 		if (nativeChild)
 			page.ParentResourceID = parent.ID;
 		var source = new Page { Id = page.ID };
-		var paragraph = new global::Notion.Client.ParagraphBlock { Id = Guid.NewGuid().ToString(), Paragraph = new() { RichText = [Run("Independent destination body")] } };
+		var paragraph = new global::Notion.Client.ParagraphBlock {
+			Id = Guid.NewGuid().ToString(),
+			Paragraph = new() { RichText = [Run("Independent destination body")] }
+		};
 		_repository.Objects.Create(source);
 		_repository.Objects.Create(paragraph);
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = source.Id, Children = [new() { ObjectID = paragraph.Id }] });
@@ -118,8 +130,13 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(document.Tokens["embedded_page_themes"], Is.EqualTo("h3_typed, h3_color_aux, h3_typed,,"), "Source settings remain intact.");
 	}
 
+	/// <summary>
+	/// Themes that the Internal page names for one page by its identifier reach that page only when it is inside a section, and never another page that
+	/// shares the Internal page.
+	/// </summary>
 	[Test]
 	public async Task PageScopedInternalModifiersDoNotLeakToOtherPagesOrDatasourceRows([Values(false, true)] bool nativeChild) {
+		// Two pages share one Internal page, which names themes for the first of them only.
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var firstItem = _repository.GetCMSItem("docs/first");
 		var secondItem = _repository.GetCMSItem("docs/second");
@@ -160,10 +177,15 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(document.Tokens[caption], Is.EqualTo("h3_color_aux, link_button, h3_typed,,link_button"));
 	}
 
+	/// <summary>
+	/// Only the tag as it is spelled, with its at sign, hides the embedded pages of a section, and the section itself is still projected inside its page
+	/// without a frame of its own.
+	/// </summary>
 	[TestCase("@HideEmbeddedPages", true)]
 	[TestCase("HideEmbeddedPages", false)]
 	[TestCase("hide_embedded_pages", false)]
 	public async Task HideEmbeddedPagesTagAppliesToSectionWithoutHidingSectionContent(string tagName, bool hidesEmbeddedPages) {
+		// A section that carries the tag is the only part of its page.
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var item = _repository.GetCMSItem("docs/first");
 		var page = _repository.Resources.GetPage(item.Parts[0]);
@@ -182,10 +204,12 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(document.RenderFrame, Is.True);
 	}
 
+	/// <summary>A theme that is named like the tag that hides embedded pages stays a theme of the page and hides nothing.</summary>
 	[TestCase("@HideEmbeddedPages")]
 	[TestCase("HideEmbeddedPages")]
 	[TestCase("hide_embedded_pages")]
 	public async Task ThemeSelectionDoesNotActAsAControlTag(string themeName) {
+		// The page selects the name as a theme and carries no tag.
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var item = _repository.GetCMSItem("docs/first");
 		var page = _repository.Resources.GetPage(item.Parts[0]);
@@ -210,11 +234,16 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(template.Tokens["url"], Is.EqualTo(baseUrl.TrimEnd('/') + "/" + expectedSlug), "Resolved URLs retain the configured hosting prefix.");
 	}
 
+	/// <summary>
+	/// An override of an article template that puts a slash before the slug, as the older themes did, still links the article from the root of the site,
+	/// and its file is left as it was.
+	/// </summary>
 	[Test]
 	public async Task LegacyArticleOverridesKeepRootRelativeSlugLinks(
 		[Values("articles_category", "articles_category_active", "articles_summary", "articles_summary_alt")] string templateName,
 		[Values("/", "https://example.test/content/")] string baseUrl
 	) {
+		// One article template of the listing is rendered alone, with an override from a themes folder of the test.
 		var document = await CreateDocument(LocalNotionMode.Online, baseUrl);
 		var template = Templates(document).Single(block => block.Template == templateName);
 		var themesDirectory = Path.Combine(_fixtureRoot, "overrides");
@@ -232,6 +261,7 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(await File.ReadAllTextAsync(templatePath), Is.EqualTo(legacyTemplate), "Existing template files must remain unchanged.");
 	}
 
+	/// <summary>A listing without an author, or with a blank one, is rendered with the default author, and the stored author is left as it was.</summary>
 	[TestCase(null, "Local Notion")]
 	[TestCase("", "Local Notion")]
 	[TestCase(" ", "Local Notion")]
@@ -239,6 +269,7 @@ public class CmsRenderModelBuilderTests {
 	[TestCase("Sphere10", "Sphere10")]
 	[TestCase("  Named & Co.  ", "  Named & Co.  ")]
 	public async Task AuthorUsesLegacyDefaultOnlyWhenMissing(string author, string expectedAuthor) {
+		// The projected document and the meta tag of its page have the expected author, and the stored item keeps the one it was given.
 		var document = await CreateDocument(LocalNotionMode.Online, "/", author);
 		Assert.That(document.Author, Is.EqualTo(expectedAuthor));
 		var html = new HtmlRenderer().Render(document, new RenderOptions { Environment = RenderEnvironment.Online }).Html;
@@ -247,8 +278,10 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(_repository.GetCMSItem("docs").Author, Is.EqualTo(author), "Rendering defaults must not mutate the stored author.");
 	}
 
+	/// <summary>Each article template of a listing links the address that the mode and the base address of the repository resolve to.</summary>
 	[TestCaseSource(nameof(EmbeddedLinkCases))]
 	public async Task EmbeddedArticleTemplatesUseResolvedUrls(string templateName, LocalNotionMode mode, string baseUrl, string expectedUrl) {
+		// The template is rendered alone, for the environment that matches the mode of the repository.
 		var document = await CreateDocument(mode, baseUrl);
 		var template = Templates(document).Single(block => block.Template == templateName);
 		var options = new RenderOptions {
@@ -260,7 +293,9 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(links.Select(link => link.GetAttribute("href")), Is.All.EqualTo(expectedUrl));
 	}
 
+	/// <summary>Creates a website of two articles with its listing pages, and projects the listing at "docs", which gets the author given.</summary>
 	private async Task<DocumentBlock> CreateDocument(LocalNotionMode mode, string baseUrl, string author = null) {
+		// The database of the website comes first, then the articles and the pages that the website publishes.
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(
 			_fixtureRoot, cmsDatabaseID: databaseId,
@@ -283,12 +318,16 @@ public class CmsRenderModelBuilderTests {
 		return new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(items[1]);
 	}
 
+	/// <summary>Gives a page its Notion object and a graph without blocks.</summary>
 	private void AddSourcePage(LocalNotionPage page) {
+		// The graph names the page alone, so the page has no blocks.
 		_repository.Objects.Create(new Page { Id = page.ID });
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID });
 	}
 
+	/// <summary>Gives an item an Internal page that holds one captioned code block for each setting.</summary>
 	private void SetInternal(CMSItem item, params (string Caption, string Themes)[] settings) {
+		// The caption of a block names the setting and its text lists the themes.
 		var internalId = Guid.NewGuid().ToString("D");
 		var blocks = settings.Select(setting => new global::Notion.Client.CodeBlock {
 			Id = Guid.NewGuid().ToString("D"),
@@ -296,11 +335,16 @@ public class CmsRenderModelBuilderTests {
 		}).ToArray();
 		foreach (var block in blocks)
 			_repository.Objects.Create(block);
-		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = internalId, Children = blocks.Select(block => new NotionObjectGraph { ObjectID = block.Id }).ToArray() });
+		_repository.Graphs.Create(new NotionObjectGraph {
+			ObjectID = internalId,
+			Children = blocks.Select(block => new NotionObjectGraph { ObjectID = block.Id }).ToArray()
+		});
 		item.InternalID = internalId;
 	}
 
+	/// <summary>Adds a published article under a parent, with the slug and sequence given and an identifier in the format given.</summary>
 	private LocalNotionPage AddArticle(string databaseId, string title, string slug, int sequence, string idFormat = "D") {
+		// The page is stored first and gets its website properties afterwards.
 		var pageId = Guid.NewGuid().ToString(idFormat);
 		var page = new LocalNotionPage {
 			ID = pageId, Name = title, Title = title, ParentResourceID = databaseId, Keywords = [],
@@ -314,13 +358,16 @@ public class CmsRenderModelBuilderTests {
 		return page;
 	}
 
+	/// <summary>Wraps a template in a document of the articles theme without a frame or a page header, so that the template can be rendered alone.</summary>
 	private static DocumentBlock Fragment(Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) => new() {
 		RenderFrame = false, ShowPageHeader = false, Themes = ["cms_articles"], Children = [template]
 	};
 
 	private static RichTextText Run(string text) => new() { Text = new() { Content = text }, PlainText = text };
 
+	/// <summary>Lists every template of a node, including those in the slots of a template and those among the children of a document or a group.</summary>
 	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
+		// A template comes before the templates in its slots, and the children of a document or a group follow.
 		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
 			yield return template;
 			foreach (var nested in template.Slots.Values.SelectMany(Templates))

@@ -25,9 +25,8 @@ public static partial class Program {
 	/// cannot be read, and carries the command's arguments or the reasons.
 	/// </summary>
 	public static CommandLineRequest ParseCommandLineArguments(string[] args) {
-		ArgumentNullException.ThrowIfNull(args);
-
 		// An argument that starts with @ stays what it is. It names no file of further arguments.
+		ArgumentNullException.ThrowIfNull(args);
 		var commandLine = CreateCommandLine();
 		var configuration = new ParserConfiguration { ResponseFileTokenReplacer = null };
 		var parse = commandLine.Root.Parse(args, configuration);
@@ -74,6 +73,7 @@ public static partial class Program {
 	/// error stream, as every release has done, and help and a mistaken line both end with the command-line error code.
 	/// </summary>
 	public static async Task<int> ProcessCommandLineAsync(string[] args, Func<string, INotionClient> cmsClientFactory = null) {
+		// A line that names a command runs it.
 		var request = ParseCommandLineArguments(args);
 		if (request.Type == CommandLineRequestType.Command)
 			return await request.Execute(cmsClientFactory);
@@ -113,7 +113,9 @@ public static partial class Program {
 
 	#region Commands
 
+	// The command that reports the status of a repository.
 	private static CommandLineVerb CreateStatusVerb() {
+		// The command takes the repository's folder and nothing else of its own.
 		var path = RepositoryPath("Path to Local Notion repository");
 		var verbose = Verbose();
 		return Verb(new Command("status", "Provides status of the Local Notion repository") { path, verbose },
@@ -121,7 +123,9 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteStatusCommandAsync));
 	}
 
+	// The command that creates a repository, with an option for every setting that a new repository has.
 	private static CommandLineVerb CreateInitVerb() {
+		// The settings of the repository come first, then the overrides of its folders, its link mode and its base address.
 		var path = RepositoryPath("Path to Local Notion repository");
 		var key = Text("--key", "Notion API key to use when contacting notion (do not pass in low security environment)", "-k");
 		var cms = Text("--cms", "Specifies that this repo will mirror Notion CMS database", "-c");
@@ -189,7 +193,9 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteInitCommandAsync));
 	}
 
+	// The command that shows or changes whether later commands commit and push with Git.
 	private static CommandLineVerb CreateGitVerb() {
+		// A setting changes only when the line names its option, so neither option has a default.
 		var path = RepositoryPath("Path to an existing Local Notion repository (default is current directory)");
 		var enabled = Text("--enabled", "Set automatic Git staging/commits for later commands: true or false");
 		var push = Text("--push", "Set automatic push after later commits: true or false (requires enabled=true to take effect)");
@@ -198,6 +204,7 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteGitCommandAsync));
 	}
 
+	// The command that shows or changes where a repository's online pages load their theme files from.
 	private static CommandLineVerb CreateThemesVerb() {
 		var path = RepositoryPath("Path to an existing Local Notion repository (default is current directory)");
 		// Without the option the command only displays the setting, so the option has no default.
@@ -212,7 +219,9 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteThemesCommandAsync));
 	}
 
+	// The command that lists, adds or removes the redirects of a repository.
 	private static CommandLineVerb CreateRedirectsVerb() {
+		// Adding takes the old and the new address as the two values of one option.
 		var path = RepositoryPath("Path to an existing Local Notion repository (default is current directory)");
 		var add = new Option<string[]>("--add") {
 			Description = "Add a redirect: the old address, then the new address, both site-relative",
@@ -232,7 +241,9 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteRedirectsCommandAsync));
 	}
 
+	// The command that shows the CMS database of a website, or adds, registers, unregisters, removes or fixes one.
 	private static CommandLineVerb CreateCMSVerb() {
+		// Every action is an option of its own, and the other options say what the action works on.
 		var add = Switch("--add", "Create a blank CMS database in Notion beneath --parent (like create-cms)");
 		var parent = Text("--parent", "With --add, ID of the Notion parent page shared with your integration");
 		var title = Text("--title", "With --add, title of the new CMS database (default: My Website)");
@@ -262,7 +273,9 @@ public static partial class Program {
 			(arguments, factory) => ExecuteCommandAsync(arguments, (commandArguments, token) => ExecuteCMSCommandAsync(commandArguments, token, factory)));
 	}
 
+	// The command that creates a blank CMS database in Notion beneath a parent page.
 	private static CommandLineVerb CreateCreateCMSVerb() {
+		// The parent page is the one option that a line must give.
 		var parent = new Option<string>("--parent") { Description = "ID of the Notion parent page shared with your integration", Required = true };
 		var title = new Option<string>("--title") { Description = "Title of the new CMS database", DefaultValueFactory = _ => "My Website" };
 		var key = Text("--key", "Notion API key (prefer NOTION_API_KEY_FILE to keep it out of shell history)", "-k");
@@ -281,7 +294,9 @@ public static partial class Program {
 				(commandArguments, token) => ExecuteCreateCMSCommandAsync(commandArguments, token, factory ?? CreateNotionClient)));
 	}
 
+	// The command that removes dangling pages, files and databases from a repository.
 	private static CommandLineVerb CreateCleanVerb() {
+		// The command takes the repository's folder and nothing else of its own.
 		var path = RepositoryPath("Path to Local Notion repository");
 		var verbose = Verbose();
 		var description = "Cleans your local Notion repository by removing dangling pages, files and databases";
@@ -290,7 +305,9 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteCleanCommandAsync));
 	}
 
+	// The command that removes resources, or everything, from a repository.
 	private static CommandLineVerb CreateRemoveVerb() {
+		// The objects to remove are named one by one, and one switch stands for the whole repository.
 		var path = RepositoryPath("Path to Local Notion repository (default is current working dir)");
 		var all = Switch("--all", "Removes entire repository");
 		var objects = Objects("List of Notion objects to remove (i.e. pages, databases, workspaces)");
@@ -305,7 +322,9 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteRemoveCommandAsync));
 	}
 
+	// The command that lists the objects of Notion that can be pulled.
 	private static CommandLineVerb CreateListVerb() {
+		// The list can be narrowed to named objects and to the titles that match a filter.
 		var objects = Objects("List only these objects");
 		var all = Switch("--all", "Lists all objects your integration has access to (in CMS mode lists only CMS items)", "-a");
 		var filter = Text("--filter", "Filter by object title", "-f");
@@ -325,13 +344,18 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteListCommand));
 	}
 
+	// The command that pulls objects from Notion into a repository.
 	private static CommandLineVerb CreatePullVerb() {
+		// A pull has the options that it shares with a sync and no others.
 		var options = new PullOptions();
 		var command = new Command("pull", "Pulls Notion objects into a Local Notion repository");
 		options.AddTo(command);
-		return Verb(command, parse => options.Bind(parse, new PullRepositoryCommandArguments()), (arguments, _) => ExecuteCommandAsync(arguments, ExecutePullCommandAsync));
+		return Verb(command,
+			parse => options.Bind(parse, new PullRepositoryCommandArguments()),
+			(arguments, _) => ExecuteCommandAsync(arguments, ExecutePullCommandAsync));
 	}
 
+	// The command that keeps a repository in step with Notion until the process is ended.
 	private static CommandLineVerb CreateSyncVerb() {
 		// A sync is a pull that repeats, so it takes every option of a pull.
 		var options = new PullOptions();
@@ -344,7 +368,9 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteSyncCommandAsync));
 	}
 
+	// The command that renders objects from what the repository already holds.
 	private static CommandLineVerb CreateRenderVerb() {
+		// A line names the objects to render or asks for all of them, and may choose the type and the mode of the rendering.
 		var path = RepositoryPath("Path to Local Notion repository (default is current working dir)");
 		var objects = Objects("List of object ID's to render (i.e. page(s), database(s), workspace)");
 		var all = Switch("--all", "Renders all objects in repository", "-a");
@@ -352,7 +378,9 @@ public static partial class Program {
 		var renderMode = Choice("--render-mode", "Rendering mode for objects (ReadOnly, Editable)", RenderMode.ReadOnly);
 		var faultTolerant = Toggle("--fault-tolerant", "Continues processing on failures: true or false (a bare option means true)");
 		var verbose = Verbose();
-		var command = new Command("render", "Renders a Local Notion object (using local state only)") { path, objects, all, renderType, renderMode, faultTolerant, verbose };
+		var command = new Command("render", "Renders a Local Notion object (using local state only)") {
+			path, objects, all, renderType, renderMode, faultTolerant, verbose
+		};
 		return Verb(command,
 			parse => new RenderCommandArguments {
 				Path = parse.GetValue(path),
@@ -366,6 +394,7 @@ public static partial class Program {
 			(arguments, _) => ExecuteCommandAsync(arguments, ExecuteRenderCommandAsync));
 	}
 
+	// The command that removes the objects from a repository that Notion no longer has.
 	private static CommandLineVerb CreatePruneVerb() {
 		// This command has always named its path with -r.
 		var path = RepositoryPath("Path to Local Notion repository (default current working dir)", "-r");
@@ -391,6 +420,7 @@ public static partial class Program {
 	private static Option<string> RepositoryPath(string description, string alias = "-p")
 		=> new("--path", alias) { Description = description, DefaultValueFactory = _ => GetDefaultRepoFolder() };
 
+	// The switch that shows debug information in the console output.
 	private static Option<bool> Verbose() => Switch("--verbose", "Display debug information in console output", "-v");
 
 	// Notion object IDs, separated by spaces after one --objects or given with several.
@@ -417,6 +447,7 @@ public static partial class Program {
 		Description = description,
 		Arity = ArgumentArity.ZeroOrOne,
 		CustomParser = result => {
+			// The option without a word after it means true.
 			if (result.Tokens.Count == 0)
 				return true;
 			if (bool.TryParse(result.Tokens[0].Value, out var value))
@@ -445,6 +476,7 @@ public static partial class Program {
 	// a member, and refused a number that no member has.
 	private static bool ParseChoice<TEnum>(ArgumentResult result, string name, out TEnum value)
 		where TEnum : struct, Enum {
+		// A number that no member has still parses, and it shows as a number again, which is how it is told apart and refused.
 		var text = result.Tokens.Count == 1 ? result.Tokens[0].Value : string.Empty;
 		if (Tools.Enums.TryParseEnum(typeof(TEnum), text, false, out var parsed) && !char.IsDigit(parsed.ToString()[0]) && parsed.ToString()[0] != '-') {
 			value = (TEnum)parsed;
@@ -468,6 +500,7 @@ public static partial class Program {
 
 	// The help of one command, as the parser writes it.
 	private static string DescribeCommand(RootCommand root, Command command, ParserConfiguration configuration) {
+		// Run the line that asks the parser for the command's help, and keep what it writes.
 		using var writer = new StringWriter();
 		string[] line = ReferenceEquals(command, root) ? ["--help"] : [command.Name, "--help"];
 		root.Parse(line, configuration).Invoke(new InvocationConfiguration { Output = writer, Error = writer });
@@ -476,11 +509,13 @@ public static partial class Program {
 
 	// The product's name with the informational version of this build.
 	private static string DescribeVersion() {
+		// Both come from the attributes of this assembly.
 		var assembly = typeof(Program).Assembly;
 		return (assembly.GetCustomAttribute<AssemblyTitleAttribute>()?.Title + " " +
 			assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion).Trim();
 	}
 
+	// Makes a verb of a command, from a binding and an execution that are typed to the command's own arguments.
 	private static CommandLineVerb Verb<TArguments>(Command command, Func<ParseResult, TArguments> bind, Func<TArguments, Func<string, INotionClient>, Task<int>> execute)
 		where TArguments : CommandArgumentsBase
 		=> new(command, bind, (arguments, factory) => execute((TArguments)arguments, factory));
@@ -493,7 +528,9 @@ public static partial class Program {
 	private sealed record CommandLine(RootCommand Root, CommandLineVerb[] Verbs, Option<string> CancelTrigger, Command Help, Argument<string> HelpTopic, Command Version);
 
 	// One command with the way to read its arguments from a line and the way to run it.
-	private sealed record CommandLineVerb(Command Command, Func<ParseResult, CommandArgumentsBase> Bind, Func<CommandArgumentsBase, Func<string, INotionClient>, Task<int>> Execute);
+	private sealed record CommandLineVerb(
+		Command Command, Func<ParseResult, CommandArgumentsBase> Bind, Func<CommandArgumentsBase, Func<string, INotionClient>, Task<int>> Execute
+	);
 
 	// The options that a pull and a sync share.
 	private sealed class PullOptions {
@@ -525,7 +562,9 @@ public static partial class Program {
 		/// <summary>Gives a command the options, and the rule that a pull needs something to pull.</summary>
 		public void AddTo(Command command) {
 			// The options in the order of the help.
-			foreach (var option in new Option[] { _objects, _all, _key, _path, _render, _renderType, _renderMode, _nginxReloadForce, _nginxReload, _faultTolerant, _force, _verbose })
+			foreach (var option in new Option[] {
+				_objects, _all, _key, _path, _render, _renderType, _renderMode, _nginxReloadForce, _nginxReload, _faultTolerant, _force, _verbose
+			})
 				command.Options.Add(option);
 
 			// A line names objects, or all of them.
@@ -537,6 +576,7 @@ public static partial class Program {
 
 		/// <summary>Reads the options of a line into the arguments of a pull or a sync.</summary>
 		public PullRepositoryCommandArguments Bind(ParseResult parse, PullRepositoryCommandArguments arguments) {
+			// The caller creates the arguments, so that a sync receives its own kind back.
 			arguments.Objects = Given(parse, _objects);
 			arguments.PullAll = parse.GetValue(_all);
 			arguments.APIKey = parse.GetValue(_key);
