@@ -29,6 +29,8 @@ internal static class RepositoryFileSystemPaths {
 			foreach (var item in registry.CMSItemsBySlug.Values)
 				item.RenderPath = NormalizeRelativePath(item.RenderPath);
 		}
+		foreach (var item in registry.UnregisteredCMS?.Items ?? [])
+			item.RenderPath = NormalizeRelativePath(item.RenderPath);
 	}
 
 	internal static void Normalize(LocalNotionPathProfile profile) {

@@ -45,35 +45,20 @@ public sealed class CMSDatabaseCreator {
 		var database = await _client.Databases.CreateAsync(request, cancellationToken);
 		var validDatabaseID = Guid.TryParse(database?.Id, out var databaseID) && databaseID != Guid.Empty;
 		Guard.Ensure(validDatabaseID, "Notion returned no usable database ID. Check the parent before retrying.");
-		var setupPageID = Guid.Empty;
 		string dataSourceID = null;
-		Exception setupError = null;
+		var seeding = new CMSPresetSeeding(Guid.Empty, false, null, null);
 
-		// Page selections add presets beyond Notion's 100-option schema limit. Keep the row ID before sending further requests.
+		// Page selections add presets beyond Notion's 100-option schema limit.
 		try {
 			dataSourceID = GetDataSourceID(database);
 			var batches = _template.CreateOverflowBatches();
-			if (batches.Length > 0) {
-				setupPageID = await CreateSetupPageAsync(dataSourceID, batches[0], cancellationToken);
-				await SeedPresetsAsync(setupPageID, batches.Skip(1), cancellationToken);
-			}
+			seeding = await new CMSPresetSeeder(_client, _requestInterval).SeedAsync(dataSourceID, Constants.TitlePropertyName, batches, cancellationToken);
 		} catch (Exception error) {
-			setupError = error;
+			seeding = seeding with { Error = error };
 		}
-
-		// Archival is an awaited Notion operation, including after cancellation. Preserve both setup and cleanup failures.
-		var setupPageArchived = false;
-		Exception cleanupError = null;
-		if (setupPageID != Guid.Empty) {
-			try {
-				await ArchiveSetupPageAsync(setupPageID);
-				setupPageArchived = true;
-			} catch (Exception error) {
-				cleanupError = error;
-			}
-		}
-		if (setupError != null || cleanupError != null)
-			throw new CMSDatabaseCreationException(databaseID, setupPageID, setupPageArchived, setupError, cleanupError);
+		var (setupPageID, setupPageArchived) = (seeding.SetupPageID, seeding.SetupPageArchived);
+		if (seeding.Error != null || seeding.CleanupError != null)
+			throw new CMSDatabaseCreationException(databaseID, setupPageID, setupPageArchived, seeding.Error, seeding.CleanupError);
 
 		// Report an incomplete database if readback fails; never retry creation or remove unrelated rows.
 		try {
@@ -89,39 +74,6 @@ public sealed class CMSDatabaseCreator {
 		Guard.Ensure(dataSources?.Length == 1 && Guid.TryParse(dataSources[0].DataSourceId, out var dataSourceID) && dataSourceID != Guid.Empty,
 			"Notion returned no unique initial data source.");
 		return dataSources[0].DataSourceId;
-	}
-
-	private async Task<Guid> CreateSetupPageAsync(string dataSourceID, Dictionary<string, PropertyValue> presetProperties, CancellationToken cancellationToken) {
-		var properties = new Dictionary<string, PropertyValue>(presetProperties) {
-			[Constants.TitlePropertyName] = new TitlePropertyValue {
-				Title = new List<RichTextBase> { new RichTextText { Text = new Text { Content = "Local Notion CMS setup (temporary)" } } }
-			},
-			[Constants.PageTypePropertyName] = new SelectPropertyValue { Select = new SelectOption { Name = "Page" } },
-			[Constants.StatusPropertyName] = new SelectPropertyValue { Select = new SelectOption { Name = "Hidden" } }
-		};
-		await Task.Delay(_requestInterval, cancellationToken);
-		var setupPage = await _client.Pages.CreateAsync(new PagesCreateParameters {
-			Parent = new DataSourceParentRequest { DataSourceId = dataSourceID },
-			Properties = properties
-		}, cancellationToken);
-		var validPageID = Guid.TryParse(setupPage?.Id, out var setupPageID) && setupPageID != Guid.Empty;
-		Guard.Ensure(validPageID, "Notion returned no usable setup row ID.");
-		return setupPageID;
-	}
-
-	private async Task SeedPresetsAsync(Guid setupPageID, IEnumerable<Dictionary<string, PropertyValue>> batches, CancellationToken cancellationToken) {
-		foreach (var batch in batches) {
-			await Task.Delay(_requestInterval, cancellationToken);
-			await _client.Pages.UpdateAsync(setupPageID.ToString("D"), new PagesUpdateParameters { Properties = batch }, cancellationToken);
-		}
-	}
-
-	private async Task ArchiveSetupPageAsync(Guid setupPageID) {
-		// Cleanup must outlive caller cancellation, but it must not wait indefinitely.
-		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-		await Task.Delay(_requestInterval, timeout.Token);
-		var archived = await _client.Pages.UpdateAsync(setupPageID.ToString("D"), new PagesUpdateParameters { InTrash = true }, timeout.Token);
-		Guard.Ensure(archived?.InTrash == true, "The temporary CMS setup row was not confirmed in the trash.");
 	}
 
 	private async Task VerifyDatabaseAsync(string dataSourceID, CancellationToken cancellationToken) {

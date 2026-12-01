@@ -43,6 +43,42 @@ It contains no copied rows, page blocks, media, credentials, routes or deploymen
 
 Each invocation creates another database; it is not an idempotent name lookup. After a timeout or cancellation, inspect the parent page before retrying. A request may have completed without a success message. On a partial failure, the command reports the created database and any known setup-row identifier for recovery. Inspect and resolve that partial result; do not rerun creation to repair it, because doing so creates a second database.
 
+## Manage the CMS database of a repository
+
+The `cms` command is in the current development build. Check `localnotion cms --help` in the selected executable. One call does one thing, and a repository publishes one CMS database.
+
+```text
+localnotion cms [--path REPOSITORY]
+localnotion cms --add --parent PARENT_PAGE_UUID [--title "My Website"]
+localnotion cms --register DATABASE_UUID
+localnotion cms --unregister
+localnotion cms --remove [--database DATABASE_UUID]
+localnotion cms --fix [--database DATABASE_UUID]
+```
+
+`--add` is `create-cms`. The other actions use the repository in the current directory or at `--path`. Without an action the command prints the registered database and one that was unregistered, if any.
+
+### Register and unregister
+
+`--register` publishes an existing CMS database from an existing repository, as `init --cms` does for a new one. It contacts nobody. Run `localnotion pull --all` next. If the database was pulled before as an ordinary one, pull it with `--force`, so that its pages get their CMS properties. A repository that has another CMS database, or keeps what was pulled from one, refuses until that is removed.
+
+`--unregister` stops publishing. The pages of the website are no longer rendered, and they are no longer hosted once the hosting files are generated again, which also deletes their files under `cms/`. Everything that was pulled stays, with the Authentication of each page, so its raw page and its files keep asking for it, and the rendered database keeps leaving that column out. Registering the same database again restores the website, and `localnotion render --all` renders it without a pull. While it is unregistered, a pull of the repository treats the database like any other. Pages that it downloads again become ordinary pages without their Authentication.
+
+### Remove
+
+`--remove` unregisters the database and deletes what was pulled from it: its pages, databases, Notion objects, renders, website pages and the files that no other page names. In a repository that holds nothing else, nothing is left. It then generates the hosting files and commits like `localnotion remove` does, so a repository with automatic push publishes the removal. Notion is not changed. Registering the database again and pulling restores it.
+
+### Fix
+
+`--fix` compares a database in Notion with the template and adds what is missing. `--database` fixes one that no repository has registered. Share the database with the integration and give it **read, insert-content and update-content** capabilities.
+
+- A missing property is added with its type and preset choices.
+- A missing Type or Status choice is added behind the existing ones, which keep their identity, name and color.
+- Missing Tags and Themes are selected on one temporary Hidden row, which the command moves to Trash, as `create-cms` does. The lists themselves are never rewritten, so your own choices, colors and order stay.
+- A property of another type, a title with another name than Item, a property or choice that is only spelled differently, another number format and a list without room are reported and left to you. The exit code is then -9, and 0 when the database is complete. Your own properties and choices are not reported.
+
+Running it again after an interruption adds the rest. If the temporary row could not be moved to Trash, the command prints its address.
+
 ## Initialize the local repository
 
 Create an empty local folder and use the returned **database ID**:

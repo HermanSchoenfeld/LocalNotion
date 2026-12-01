@@ -147,7 +147,19 @@ Available from Local Notion **1.7.0**, `create-cms` creates one empty Notion dat
 localnotion create-cms --parent <notion-page-id> --title "My Website"
 ```
 
-The command prints the new database ID and URL. It leaves zero active content rows; one temporary setup row is retained in Notion's Trash to work around its 100-option request limit. It does not copy existing website content, initialize a local repository, or publish a website. See [Create a CMS](docs/cms/create-a-cms.md) for credentials, required permissions, version availability, and the next steps. [Build your first website](docs/cms/first-website.md) provides a complete example.
+`localnotion cms --add` does the same. The `cms` command also manages the database that an existing repository publishes:
+
+| Command | Effect |
+|---------|--------|
+| `localnotion cms` | Displays the repository's CMS database. |
+| `localnotion cms --register <database-id>` | Publishes the database as the repository's website. |
+| `localnotion cms --unregister` | Stops publishing it and keeps what was pulled. |
+| `localnotion cms --remove` | Unregisters it and deletes what was pulled from it. Notion is not changed. |
+| `localnotion cms --fix` | Adds the properties and choices the database lacks in Notion, and reports what else differs. |
+
+See [managing the CMS database](docs/cms/create-a-cms.md#manage-the-cms-database-of-a-repository) for what each of them does to the repository and to Notion.
+
+The creation command prints the new database ID and URL. It leaves zero active content rows; one temporary setup row is retained in Notion's Trash to work around its 100-option request limit. It does not copy existing website content, initialize a local repository, or publish a website. See [Create a CMS](docs/cms/create-a-cms.md) for credentials, required permissions, version availability, and the next steps. [Build your first website](docs/cms/first-website.md) provides a complete example.
 
 Current development builds include refined and standard menu layouts, optional linked product cards, compact/wide modifiers and an auxiliary-colour menu surface. Creating or opening a local repository installs their matching templates and public assets while preserving existing overrides. Choose these options on the NavBar row's **Themes**, with the existing `color_aux_*` palette where needed. See [menu layout and colours](docs/cms/headers-and-navigation.md#choose-the-menu-layout-and-colours).
 
@@ -347,6 +359,7 @@ init       Creates a Local Notion repository
 git        Displays or changes repository Git settings
 themes     Displays or changes where online pages load their theme files from
 redirects  Lists, adds or removes the redirects kept for changed page and file addresses
+cms        Displays, adds, registers, unregisters, removes or fixes the CMS database of a website
 create-cms Creates an empty Notion website database with the canonical CMS schema
 clean      Cleans your local Notion repository by removing dangling pages, files and databases
 remove     Remove resources from a Local Notion repository

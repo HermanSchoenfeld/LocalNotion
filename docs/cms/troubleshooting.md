@@ -6,6 +6,7 @@ Find the first boundary missing expected evidence: Notion save, pull, render, tr
 
 | Symptom | Check |
 | --- | --- |
+| A CMS database lacks a property or a theme | Run `localnotion cms --fix`; see [managing the CMS database](create-a-cms.md#manage-the-cms-database-of-a-repository) |
 | Unknown create-cms command | Update to Local Notion 1.7.0 or later, then check `localnotion create-cms --help`. For Docker, update and select the image used by the launcher or service. |
 | Parent rejected | Supply a non-empty page UUID, not a database/data-source identifier. |
 | Missing key | Check explicit key, key-file variable, then optional repository credential source. |
