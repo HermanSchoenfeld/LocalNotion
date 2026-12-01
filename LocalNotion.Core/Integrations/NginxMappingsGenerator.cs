@@ -274,26 +274,26 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 	public async Task GenerateNGinxFolder(bool overwrite = false) {
 		var folderPath = CalculateNGinxFolderPath();
 		if (!Directory.Exists(folderPath))
-			await Tools.FileSystem.CreateDirectoryAsync(folderPath);
+			await Task.Run(() => Tools.FileSystem.CreateDirectory(folderPath));
 		else if (overwrite) {
-			await Tools.FileSystem.DeleteDirectoryAsync(folderPath);
-			await Tools.FileSystem.CreateDirectoryAsync(folderPath);
+			await Task.Run(() => Tools.FileSystem.DeleteDirectory(folderPath));
+			await Task.Run(() => Tools.FileSystem.CreateDirectory(folderPath));
 		}
 
 		// conf folder
 		var confPath = Path.Combine(folderPath, "conf");
 		if (!Directory.Exists(confPath))
-			await Tools.FileSystem.CreateDirectoryAsync(confPath);
+			await Task.Run(() => Tools.FileSystem.CreateDirectory(confPath));
 
 		// temp folder
 		var tempPath = Path.Combine(folderPath, "temp");
 		if (!Directory.Exists(tempPath))
-			await Tools.FileSystem.CreateDirectoryAsync(tempPath);
+			await Task.Run(() => Tools.FileSystem.CreateDirectory(tempPath));
 
 		// logs folder
 		var logsPath = Path.Combine(folderPath, "logs");
 		if (!Directory.Exists(logsPath))
-			await Tools.FileSystem.CreateDirectoryAsync(logsPath);
+			await Task.Run(() => Tools.FileSystem.CreateDirectory(logsPath));
 
 		// conf file
 		var confFile = Path.Combine(confPath, "nginx.conf");

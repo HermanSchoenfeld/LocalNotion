@@ -232,14 +232,14 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		foreach (var internalResourceType in Enum.GetValues<InternalResourceType>()) {
 			var internalResourceFolderPath = pathResolver.GetInternalResourceFolderPath(internalResourceType, FileSystemPathType.Absolute);	
 			if (!Directory.Exists(internalResourceFolderPath))
-				await Tools.FileSystem.CreateDirectoryAsync(internalResourceFolderPath);
+				await Task.Run(() => Tools.FileSystem.CreateDirectory(internalResourceFolderPath));
 		}
 
 		// resource paths
 		foreach (var resourceType in Enum.GetValues<LocalNotionResourceType>()) {
 			var resourceTypeFolderPath = pathResolver.GetResourceTypeFolderPath(resourceType, FileSystemPathType.Absolute);	
 			if (!Directory.Exists(resourceTypeFolderPath))
-				await Tools.FileSystem.CreateDirectoryAsync(resourceTypeFolderPath);
+				await Task.Run(() => Tools.FileSystem.CreateDirectory(resourceTypeFolderPath));
 		}
 
 		// create registry
@@ -263,7 +263,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 
 		var registryParentFolder = Tools.FileSystem.GetParentDirectoryPath(registryFilePath);
 		if (Directory.Exists(registryParentFolder) && registryParentFolder != repoPath) {
-			await Tools.FileSystem.DeleteDirectoryAsync(registryParentFolder); // this can happen if registry file is deleted but this folder was left
+			await Task.Run(() => Tools.FileSystem.DeleteDirectory(registryParentFolder)); // this can happen if registry file is deleted but this folder was left
 			removedSomething = true;
 		}
 		return removedSomething;
@@ -284,7 +284,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			if (File.Exists(fullRenderPath)) {
 				logger.Info($"Removing {fullRenderPath}");
 				try {
-					await Tools.FileSystem.DeleteFileAsync(fullRenderPath);
+					await Task.Run(() => Tools.FileSystem.DeleteFile(fullRenderPath));
 				} catch (Exception error) {
 					logger.Exception(error);
 				}
@@ -547,11 +547,11 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		}
 
 		foreach (var file in filesToRemove) {
-			await Tools.FileSystem.DeleteFileAsync(file);
+			await Task.Run(() => Tools.FileSystem.DeleteFile(file));
 		}
 
 		foreach (var folder in foldersToRemove) {
-			await Tools.FileSystem.DeleteDirectoryAsync(folder);
+			await Task.Run(() => Tools.FileSystem.DeleteDirectory(folder));
 		}
 
 		// A repository from before files were shared gets the content hash and the users of every file. The lookups still hold what was removed above.
@@ -693,10 +693,10 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		var persistFile = registryFile + ".persist";
 		var commitFile = registryFile + ".commit";
 		if (File.Exists(persistFile))
-			await Tools.FileSystem.DeleteFileAsync(persistFile);
+			await Task.Run(() => Tools.FileSystem.DeleteFile(persistFile));
 
 		if (File.Exists(commitFile))
-			await Tools.FileSystem.DeleteFileAsync(commitFile);
+			await Task.Run(() => Tools.FileSystem.DeleteFile(commitFile));
 	}
 
 	protected async Task SaveInternal_CompleteUnfinishedPhase(string registryFile) {
@@ -716,7 +716,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		var registryParentFolder = Tools.FileSystem.GetParentDirectoryPath(registryFile);
 		if (Directory.Exists(registryParentFolder) && !Tools.FileSystem.IsDirectoryEmpty(registryParentFolder)) {
 			logger.Info($"Removing {registryParentFolder}");
-			await Tools.FileSystem.DeleteDirectoryAsync(registryParentFolder);
+			await Task.Run(() => Tools.FileSystem.DeleteDirectory(registryParentFolder));
 		}
 		
 		// Remove resource paths if exists
@@ -725,7 +725,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			var resourceTypePath = pathResolver.GetResourceTypeFolderPath(resourceType, FileSystemPathType.Absolute);
 			if (Directory.Exists(resourceTypePath) && Tools.FileSystem.GetCaseCorrectDirectoryPath(resourceTypePath) != repoPath ) {
 				logger.Info($"Removing {resourceTypePath}");
-				await Tools.FileSystem.DeleteDirectoryAsync(resourceTypePath);
+				await Task.Run(() => Tools.FileSystem.DeleteDirectory(resourceTypePath));
 			}
 		}
 
@@ -734,7 +734,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			var resourceTypePath = pathResolver.GetInternalResourceFolderPath(internalResourceType, FileSystemPathType.Absolute);
 			if (Directory.Exists(resourceTypePath) && !Tools.FileSystem.IsDirectoryEmpty(resourceTypePath)) {
 				logger.Info($"Removing {resourceTypePath}");
-				await Tools.FileSystem.DeleteDirectoryAsync(resourceTypePath);
+				await Task.Run(() => Tools.FileSystem.DeleteDirectory(resourceTypePath));
 			}
 		}
 	}
