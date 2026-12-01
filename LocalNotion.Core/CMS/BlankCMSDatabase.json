@@ -92,7 +92,7 @@
     "multi_select": {
       "options": [
         {
-          "name": "header_no_pause",
+          "name": "carousel_no_pause",
           "color": "orange"
         },
         {
@@ -100,7 +100,7 @@
           "color": "default"
         },
         {
-          "name": "header_no_slide_controls",
+          "name": "carousel_no_slide_controls",
           "color": "blue"
         },
         {
@@ -964,11 +964,11 @@
           "color": "yellow"
         },
         {
-          "name": "header_particles",
+          "name": "carousel_particles",
           "color": "gray"
         },
         {
-          "name": "header_fade",
+          "name": "carousel_fade",
           "color": "red"
         },
         {

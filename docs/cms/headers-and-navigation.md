@@ -36,9 +36,9 @@ half below. Its lower half reserves space before the page title and content. A
 Page without a cover keeps its icon in the ordinary page flow. Cover sizing and
 artwork fit do not require changing the icon's dimensions or the page typography.
 
-Add `header_fade` to compare a fade transition between at least two slides. `header_no_slide_controls` removes previous/next controls and indicators; a one-slide header already has no need for them. `header_no_pause` changes the carousel's pause setting, so inspect its actual hover behavior before depending on it.
+Add `carousel_fade` to compare a fade transition between at least two slides. `carousel_no_slide_controls` removes previous/next controls and indicators; a one-slide header already has no need for them. `carousel_no_pause` changes the carousel's pause setting, so inspect its actual hover behavior before depending on it.
 
-`header_particles` adds a decorative animated layer and needs its external script. Use one particle header per route in this implementation because the layer uses a fixed identifier. For most documentation pages, a modest static header or no header leaves more room for the material readers came to use.
+`carousel_particles` adds a decorative animated layer and needs its external script. Use one particle header per route in this implementation because the layer uses a fixed identifier. For most documentation pages, a modest static header or no header leaves more room for the material readers came to use.
 
 See the [header lab](https://staging.sphere10.com/products/localnotion/cms/style-lab/headers) for the comparisons and [motion](motion-and-finishing.md) for interaction checks.
 

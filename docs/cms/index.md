@@ -850,12 +850,12 @@ Select these on a Header row resolved by the content page. Native Notion Toggles
 
 | Theme | Intended result and required content |
 | --- | --- |
-| `header_no_pause` | **Header.** Changes the Header carousel's pause setting. Test actual hover behavior with the installed carousel script; the flag alone is not proof. |
-| `header_no_slide_controls` | **Header.** Removes previous/next buttons and slide indicators. Test with at least two slides; one-slide headers already omit controls. |
+| `carousel_no_pause` | **Header.** Changes the Header carousel's pause setting. Test actual hover behavior with the installed carousel script; the flag alone is not proof. |
+| `carousel_no_slide_controls` | **Header.** Removes previous/next buttons and slide indicators. Test with at least two slides; one-slide headers already omit controls. |
 | `header_small` | **Header.** Requests a 25% header height treatment; actual height depends on its containing layout. Needs a resolved Header with slides. |
 | `header_tiny` | **Header.** Requests a 15% header height treatment; actual height depends on its containing layout. Needs a resolved Header with slides. |
-| `header_particles` | **Header.** Adds an animated particle layer. Needs the external particle script; use only one such Header per route because the installed layer has a fixed identifier. |
-| `header_fade` | **Header.** Requests a fade instead of the ordinary slide transition. Needs at least two Header slides and a live transition check. |
+| `carousel_particles` | **Header.** Adds an animated particle layer. Needs the external particle script; use only one such Header per route because the installed layer has a fixed identifier. |
+| `carousel_fade` | **Header.** Requests a fade instead of the ordinary slide transition. Needs at least two Header slides and a live transition check. |
 | `header_large` | **Header.** Requests a 75% header height treatment; actual height depends on its containing layout. Needs a resolved Header with slides. |
 | `header_full` | **Header.** Requests a 100% header height treatment, not an unconditional screen-height promise. Needs a resolved Header with slides. |
 
