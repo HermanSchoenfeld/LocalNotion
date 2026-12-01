@@ -36,7 +36,7 @@ The build system lives in this repository. It does not require `Y:\builds`, the 
 Every build, including CI, Docker and the local packaging scripts, restores the
 public Sphere10 Framework packages from NuGet.org at the exact
 `Sphere10FrameworkVersion` in [Directory.Build.props](../Directory.Build.props),
-currently `3.2.0`. No Framework checkout, private feed or Enterprise package is
+currently `3.2.1`. No Framework checkout, private feed or Enterprise package is
 needed. To move Local Notion to a newer Framework release, change that version,
 run the build and tests, and commit it with the release; the release metadata job
 rejects a missing, inexact or source-mode default. A master or pull-request build may
@@ -57,7 +57,7 @@ The native Windows archive installer is a separate end-user script compatible wi
 
 ## Version and build number
 
-[Version.props](../Version.props) is the shared source for the CLI and Core release version, currently `1.7.0`. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value. The vendored `Notion.Client` keeps its upstream package version.
+[Version.props](../Version.props) is the shared source for the CLI and Core release version, currently `1.8.0`. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value. The vendored `Notion.Client` keeps its upstream package version.
 
 For version `1.7.0`, build number `17`, and commit `<commit>`:
 

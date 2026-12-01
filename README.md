@@ -46,7 +46,7 @@ Download a native archive to run Local Notion directly on Windows, Linux, or mac
 
 Each unified release includes release notes, [SHA-256 checksums](https://github.com/Sphere10/LocalNotion/releases/latest/download/SHA256SUMS.txt), and [release metadata](https://github.com/Sphere10/LocalNotion/releases/latest/download/release.json). Browse [all releases](https://github.com/Sphere10/LocalNotion/releases) for earlier versions.
 
-See the [changelog](CHANGELOG.md) for command, CMS and packaging changes in version 1.7.0.
+See the [changelog](CHANGELOG.md) for command, CMS and packaging changes in version 1.8.0.
 
 To run Local Notion in a container instead, see [Get started with Docker](#get-started-with-docker).
 
@@ -93,7 +93,7 @@ docker pull ghcr.io/sphere10/local-notion:latest
 docker run --rm ghcr.io/sphere10/local-notion:latest --version
 ```
 
-For repeatable deployments, select an explicit published image version such as `ghcr.io/sphere10/local-notion:1.7.0`, or the immutable image digest recorded in that release's metadata.
+For repeatable deployments, select an explicit published image version such as `ghcr.io/sphere10/local-notion:1.8.0`, or the immutable image digest recorded in that release's metadata.
 
 ### Install the Windows `localnotion` command
 
@@ -182,7 +182,7 @@ MIT Sphere10.Framework.Web.VisualRenderer library.
 By default every build restores the public Sphere10 Framework packages from
 [NuGet.org](https://www.nuget.org/packages/Sphere10.Framework) at the one exact
 version that [Directory.Build.props](Directory.Build.props) selects in
-`Sphere10FrameworkVersion` (currently **3.2.0**). `Sphere10.Framework`,
+`Sphere10FrameworkVersion` (currently **3.2.1**). `Sphere10.Framework`,
 `Sphere10.Framework.Data`, `Sphere10.Framework.Application` and
 `Sphere10.Framework.Web.VisualRenderer` always use that same version.
 [NuGet.Config](NuGet.Config) restores every package from NuGet.org, so no Framework

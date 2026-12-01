@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.8.0
 
 - Fix `clean` ending with "Could not find a part of the path '...\workspaces'" on a repository that has no folder for a kind of resource. Git keeps no empty folder, so every cloned website repository without a workspace resource failed that way.
 - Keep trying for almost eight seconds, instead of under one, when Windows denies git the finishing of an object while changes are added (a virus scanner or the search indexer holds the file). On a busy machine `init --git` and the commit after a pull failed with "unable to write file .git/objects/...: Permission denied".
@@ -19,7 +19,7 @@
 - Add the `cms` command. It displays the CMS database of a repository, creates one in Notion (`--add`, like `create-cms`, which stays), publishes one from an existing repository (`--register`), stops publishing it and keeps what was pulled (`--unregister`), deletes what was pulled from it without changing Notion (`--remove`), and adds the properties and choices an existing database lacks in Notion (`--fix`). A fix never changes or removes what the database has, and returns -9 when something is left that only its owner can change.
 - Ask for the credential of a protected page also for the files it names, which were hosted for everyone. A file that a public page shows stays public, and a file of several protected pages accepts the credential of each. Generating the hosting files again protects the files that earlier releases pulled.
 - Read the Authentication of a page the same way at every address. The website address of a page whose value is one word asked for something that no browser sends, and raw pages misread a password with a colon. One word is now both the user name and the password, and the first colon separates them.
-- Let a website host its theme files. `init --theme-hosting local` and the new `themes --hosting local` command make online pages load the stylesheets, scripts and fonts of their themes from the repository's `render-assets` folder instead of the CDN, and the generated NGINX mappings serve that folder. The default stays `cdn`. This needs the Framework release after 3.2.0.
+- Let a website host its theme files. `init --theme-hosting local` and the new `themes --hosting local` command make online pages load the stylesheets, scripts and fonts of their themes from the repository's `render-assets` folder instead of the CDN, and the generated NGINX mappings serve that folder. The default stays `cdn`. This needs Framework 3.2.1.
 - Show page covers undivided in offline pages. The text colors of the built-in stylesheet reset the size and position of the cover image, which the copy on the CDN no longer did. Extracted copies of `ln.css` keep the fault until they are refreshed.
 - Load the preloader image, the particles of a carousel and the store icons of a product page from their theme in every mode. They came from jsDelivr also in offline pages. Extracted copies of these themes keep their old addresses until they are refreshed.
 - Apply `init --override-mode`, which was accepted and ignored.
