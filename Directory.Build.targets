@@ -2,7 +2,8 @@
   <Import Project="build/Sphere10.Framework.References.targets" />
 
   <!-- Publish profiles have been imported before this file; keep CLI publish defaults
-       shared by profiles, packaging, Docker and local deployment. Reflection needs IL. -->
+       shared by profiles, packaging, Docker and local deployment. Reflection needs IL.
+       The opt-in -p:LocalNotionNativeAot=true sets its own values in LocalNotion.CLI.csproj, which these defaults then leave alone. -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'LocalNotion.CLI' And '$(Configuration)' == 'Release' And '$(RuntimeIdentifier)' != ''">
     <PublishReadyToRun Condition="'$(PublishReadyToRun)' == ''">true</PublishReadyToRun>
     <PublishReadyToRunComposite Condition="'$(PublishReadyToRunComposite)' == ''">false</PublishReadyToRunComposite>

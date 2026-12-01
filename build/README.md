@@ -133,8 +133,9 @@ extraction follows that setting unless separately specified, matching the SDK's
 required all-content behavior. Both extraction defaults remain false.
 
 This uses ordinary ReadyToRun compilation while retaining IL and runtime JIT
-support. Native AOT and trimming remain disabled because Local Notion and its
-dependencies use reflection for Notion JSON, templates and type discovery.
+support. Native AOT and trimming remain disabled by default because Local Notion
+and its dependencies use reflection for Notion JSON, templates and type discovery.
+A native build is available as an [opt-in](#native-aot-opt-in) for evaluation.
 Native libraries remain beside the executable; deploy the complete publish
 directory or archive rather than copying only the executable.
 
@@ -187,6 +188,63 @@ Building an artifact does not prove that it runs on its target. Execute archive
 smoke tests on a compatible host, as the release matrix does; ARM32 uses QEMU.
 Docker restores the same Framework packages from NuGet.org.
 
+### Native AOT (opt-in)
+
+`-p:LocalNotionNativeAot=true` publishes the CLI with .NET Native AOT instead of
+ReadyToRun. It exists for evaluation. The eight archives, the Docker image and
+CI do not use it, and without the switch every publish setting is as described
+above.
+
+```powershell
+dotnet publish LocalNotion.CLI/LocalNotion.CLI.csproj -c Release -r win-x64 --self-contained true -p:BuildNumber=0 -p:LocalNotionNativeAot=true -o ./publish/native/win-x64
+```
+
+[LocalNotion.CLI.csproj](../LocalNotion.CLI/LocalNotion.CLI.csproj) reads the
+switch and sets these values before the ReadyToRun defaults apply:
+
+| Setting | Value under the switch |
+| --- | --- |
+| `PublishAot` | `true` |
+| `PublishTrimmed` | `true` |
+| `PublishReadyToRun` | `false` |
+| `EnableCompressionInSingleFile` | `false` |
+| `TrimmerSingleWarn` | `false` |
+| `TrimmerRootAssembly` | `LocalNotion.Core`, `Notion.Client` |
+
+Pass the switch and not `-p:PublishAot=true`. A command-line property reaches
+every referenced project, and the SDK rejects Native AOT for the `netstandard2.0`
+target of `Notion.Client` (NETSDK1207).
+
+Local Notion stores its registry and the Notion objects with Newtonsoft.Json,
+which reads the models by reflection. A native build removes what no code
+references, so the switch keeps `LocalNotion.Core` and `Notion.Client` whole, and
+[AOTFixes.cs](../LocalNotion.CLI/AOTFixes.cs) declares the converters and closed
+generic types that Newtonsoft.Json constructs by name. Without them `init` writes
+an empty registry (`{}`) and every later command fails, while `--version` and
+`--help` still answer. The [archive smoke test](#validate-an-archive) therefore
+creates, reads and renders a repository.
+
+Limits of the opt-in:
+
+- The native compiler cannot check Newtonsoft.Json's reflection. The publish
+  reports about ninety trim and AOT warnings (`IL2026`, `IL3050` and the related
+  data-flow codes), most of them for calls into Newtonsoft.Json, and they stay
+  for as long as Newtonsoft.Json is used. A model or
+  converter that is added later can fail only when the native executable runs,
+  so run the commands you rely on with it before trusting a build.
+- It was built and run on Windows x64 only (1 December 2026). Compared with the
+  ReadyToRun executable of the same source, the commands that need no network
+  gave the same exit codes, console output, registry bytes and rendered files,
+  and so did a forced `pull` of one page followed by `render --all` on a copy
+  of a CMS website of 393 pages. `sync`, `list`, `create-cms`, `cms --fix`,
+  `remove`, Git commits and a pull of a whole site were not run natively.
+  The native executable was 26.7 MB against 52.7 MB.
+- Native AOT does not compile across operating systems. A Windows host builds
+  only the Windows targets, and every target needs its native toolchain (the
+  Visual C++ build tools on Windows, `clang` and `zlib1g-dev` on Linux, the Xcode
+  command-line tools on macOS). `build/package.ps1`, the publish profiles, the
+  Dockerfile and the workflows are unchanged and build ReadyToRun.
+
 ### Renderer package dependency
 
 The renderer is the `Sphere10.Framework.Web.VisualRenderer` package, restored at the
@@ -201,7 +259,7 @@ $commit = (git rev-parse HEAD).Trim()
 ./build/test-package.ps1 -ArchivePath ./publish/1.7.0/artifacts/localnotion-win-x64.zip -Runtime win-x64 -Version 1.7.0 -BuildNumber 0 -SourceRevisionId $commit
 ```
 
-The helper validates the extracted metadata and executable, then checks the CLI version and help output. Default extraction uses a unique directory under `publish/.smoke` and is cleaned afterward. `-SkipExecution` checks archive structure and identity when the local host cannot execute its RID. `-ExtractDirectory` requires a new directory and keeps the extraction for external checks. Neither option installs the application.
+The helper validates the extracted metadata and executable, then checks the CLI version and help output. It then runs `init` on a new folder under the runner's temporary directory, followed by `status` and `render --all` there, offline and without an API key, and fails when a command returns a non-zero exit code or the registry it wrote is smaller than 100 bytes. Version and help alone pass on an executable that cannot write its registry. Default extraction uses a unique directory under `publish/.smoke` and is cleaned afterward. `-SkipExecution` checks archive structure and identity when the local host cannot execute its RID, and runs none of these commands. The release uses it for the ARM32 archive, which it then starts under QEMU for `--version` only. `-ExtractDirectory` requires a new directory and keeps the extraction for external checks. Neither option installs the application.
 
 To retain an existing Windows command bootstrap while using an installed native executable, configure `docker/install-cli.ps1 -NativeExecutable <absolute-executable-path> -NoPath`. The native package must already be deployed. The bootstrap preserves its Docker configuration and supports `LOCALNOTION_BACKEND=docker` for comparison tests; see [native bootstrap setup](../docker/README.md#use-the-existing-command-bootstrap-with-a-native-windows-executable).
 

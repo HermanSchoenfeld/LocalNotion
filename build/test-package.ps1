@@ -5,6 +5,9 @@ Extracts a release archive, checks its identity, and smoke-tests the packaged ex
 .DESCRIPTION
 Default extraction uses a unique ignored publish/.smoke directory and is cleaned afterwards.
 -ExtractDirectory requires a new directory and keeps it for external checks such as ARM32 QEMU.
+Unless -SkipExecution is given, the executable answers --version and --help and then creates, reads and renders
+a new repository under the runner's temporary folder (init, status, render --all), offline and without an API key.
+--version and --help alone pass on a build that cannot write its registry, such as a native build that lost its models.
 #>
 [CmdletBinding()]
 param(
@@ -48,9 +51,11 @@ if (Test-Path -LiteralPath $extractionDirectory) {
 }
 $null = New-Item -ItemType Directory -Path $extractionDirectory
 
-function Invoke-SmokeCommand([string] $Executable, [string] $Argument, [string] $WorkingDirectory) {
+function Invoke-SmokeCommand([string] $Executable, [string[]] $Arguments, [string] $WorkingDirectory) {
     $startInfo = [Diagnostics.ProcessStartInfo]::new($Executable)
-    $startInfo.ArgumentList.Add($Argument)
+    foreach ($argument in $Arguments) { $startInfo.ArgumentList.Add($argument) }
+    # No smoke command contacts Notion, and none may pick up a key file of the machine it runs on.
+    $null = $startInfo.Environment.Remove('NOTION_API_KEY_FILE')
     $startInfo.WorkingDirectory = $WorkingDirectory
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
@@ -65,7 +70,7 @@ function Invoke-SmokeCommand([string] $Executable, [string] $Argument, [string] 
         if (-not $process.WaitForExit(60000)) {
             $process.Kill($true)
             $process.WaitForExit()
-            throw "Timed out running $Argument."
+            throw "Timed out running $($Arguments -join ' ')."
         }
         $output = $stdout.GetAwaiter().GetResult() + $stderr.GetAwaiter().GetResult()
         Write-Host $output.TrimEnd()
@@ -153,14 +158,46 @@ try {
         $executable = Join-Path $extractionDirectory $executableName
         $workingDirectory = Join-Path $extractionDirectory '.smoke-work'
         $null = New-Item -ItemType Directory -Path $workingDirectory
-        $versionResult = Invoke-SmokeCommand -Executable $executable -Argument '--version' -WorkingDirectory $workingDirectory
+        $versionResult = Invoke-SmokeCommand -Executable $executable -Arguments '--version' -WorkingDirectory $workingDirectory
         if ($versionResult.ExitCode -ne 0 -or -not $versionResult.Output.Contains($expectedInformationalVersion)) {
             throw "The packaged --version failed or did not report $expectedInformationalVersion (exit $($versionResult.ExitCode))."
         }
-        $helpResult = Invoke-SmokeCommand -Executable $executable -Argument '--help' -WorkingDirectory $workingDirectory
+        $helpResult = Invoke-SmokeCommand -Executable $executable -Arguments '--help' -WorkingDirectory $workingDirectory
         # CommandLineParser reports help using the existing -2 application code (254 on Unix).
         if ($helpResult.ExitCode -notin @(0, -2, 254) -or $helpResult.Output -notmatch '\b(init|pull|status)\b') {
             throw "The packaged --help failed or did not contain CLI commands (exit $($helpResult.ExitCode))."
+        }
+
+        # Neither answer above touches a repository. Create one in the runner's temporary folder, read it back and render it,
+        # so that an executable which cannot write or read its registry fails here. Nothing contacts Notion and no API key is used.
+        $temporaryRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
+        $repositoryDirectory = Join-Path $temporaryRoot ('localnotion-smoke-' + [guid]::NewGuid().ToString('N'))
+        $null = New-Item -ItemType Directory -Path $repositoryDirectory
+        try {
+            $repositoryCommands = @(
+                @('init', '--path', $repositoryDirectory),
+                @('status', '--path', $repositoryDirectory),
+                @('render', '--all', '--path', $repositoryDirectory)
+            )
+            foreach ($repositoryCommand in $repositoryCommands) {
+                $commandResult = Invoke-SmokeCommand -Executable $executable -Arguments $repositoryCommand -WorkingDirectory $repositoryDirectory
+                if ($commandResult.ExitCode -ne 0) {
+                    throw "The packaged '$($repositoryCommand[0])' failed on a new repository (exit $($commandResult.ExitCode))."
+                }
+                if ($repositoryCommand[0] -cne 'init') { continue }
+                # A registry without its properties is a few bytes long ("{}"). A complete one is close to a thousand bytes.
+                $registryPath = Join-Path $repositoryDirectory '.localnotion/registry.json'
+                if (-not (Test-Path -LiteralPath $registryPath -PathType Leaf) -or (Get-Item -LiteralPath $registryPath).Length -lt 100) {
+                    throw 'The packaged init did not write a complete registry (.localnotion/registry.json is missing or smaller than 100 bytes).'
+                }
+            }
+        } finally {
+            # A leftover folder in the temporary directory must not fail or mask the result of the smoke test.
+            try {
+                Remove-SmokeExtraction -ExtractionDirectory $repositoryDirectory -SmokeRoot $temporaryRoot
+            } catch {
+                Write-Warning "Could not remove the smoke repository ${repositoryDirectory}: $($_.Exception.Message)"
+            }
         }
     }
     Write-Host "Validated $Runtime $Version build $BuildNumber from $archive"

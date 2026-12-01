@@ -11,6 +11,25 @@
 		<ApplicationIcon>../assets/branding/local-notion.ico</ApplicationIcon>
 	</PropertyGroup>
 
+	<!-- Opt-in Native AOT publish with -p:LocalNotionNativeAot=true (build/README.md, "Native AOT (opt-in)"). The values are set here,
+	     before Directory.Build.targets supplies the ReadyToRun defaults, and not as PublishAot on the command line, because a
+	     command-line property also reaches Notion.Client, whose netstandard2.0 target the SDK rejects for Native AOT (NETSDK1207). -->
+	<PropertyGroup Condition="'$(LocalNotionNativeAot)' == 'true'">
+		<PublishAot>true</PublishAot>
+		<PublishTrimmed>true</PublishTrimmed>
+		<PublishReadyToRun>false</PublishReadyToRun>
+		<EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
+		<!-- List each trim and AOT warning instead of one line per assembly. -->
+		<TrimmerSingleWarn>false</TrimmerSingleWarn>
+	</PropertyGroup>
+
+	<!-- Newtonsoft.Json reads the registry models and the Notion models by reflection, so the native build keeps every type and member
+	     of their two assemblies. AOTFixes.cs declares the converters and closed generic types that it needs besides. -->
+	<ItemGroup Condition="'$(LocalNotionNativeAot)' == 'true'">
+		<TrimmerRootAssembly Include="LocalNotion.Core" />
+		<TrimmerRootAssembly Include="Notion.Client" />
+	</ItemGroup>
+
 	<ItemGroup>
 	  <Sphere10Library Include="Sphere10.Framework" />
 	  <Sphere10Library Include="Sphere10.Framework.Application" />

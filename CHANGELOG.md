@@ -24,6 +24,7 @@
 - Load the preloader image, the particles of a carousel and the store icons of a product page from their theme in every mode. They came from jsDelivr also in offline pages. Extracted copies of these themes keep their old addresses until they are refreshed.
 - Apply `init --override-mode`, which was accepted and ignored.
 - Report the 21 properties of a new CMS database instead of 20.
+- Add an opt-in Native AOT publish of the command line for evaluation, `-p:LocalNotionNativeAot=true`. The archives, the Docker image and CI still build ReadyToRun, and without the switch every publish setting is unchanged. The native build keeps the models that Newtonsoft.Json reads by reflection and the converters it constructs by name (`LocalNotion.CLI/AOTFixes.cs`), and on Windows x64 its executable is about half the size of the ReadyToRun one. The archive smoke test (`build/test-package.ps1`) now also creates, reads and renders a new repository, because `--version` and `--help` pass on an executable that cannot write its registry. See "Native AOT (opt-in)" in `build/README.md` for the limits.
 
 ## 1.7.0
 

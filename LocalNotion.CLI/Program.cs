@@ -1075,6 +1075,10 @@ $@"Local Notion Status:
 	/// </summary>
 	[STAThread]
 	public static async Task<int> Main(string[] args) {
+		// Keep what Newtonsoft.Json reaches by reflection in a native build. An ordinary build is not affected.
+		AOTFixes.Retain();
+
+		// Start the Framework, process the command line and end the Framework whatever the command did.
 		try {
 			var frameworkOptions = Sphere10FrameworkOptions.Default;
 			Sphere10Framework.Instance.Build()

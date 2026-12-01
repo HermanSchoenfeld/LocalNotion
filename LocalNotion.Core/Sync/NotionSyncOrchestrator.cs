@@ -888,24 +888,20 @@ public class NotionSyncOrchestrator {
 			|| extension.Equals(".xhtml", StringComparison.OrdinalIgnoreCase));
 	}
 
-	private bool ShouldDownloadFile(string url)
-		// We only download user files uploaded to notion (or everything is force download is on).
-		// A blank or relative url is never downloadable: under the offline/website profiles the
-		// force-download clause would otherwise return true for the empty string, and for the
-		// relative paths Notion uses for its built-in app-package icons
-		// (e.g. '/images/app-packages/projects-icon.svg'), both of which fail deeper in.
-		// Note the scheme test: on Unix, Uri.TryCreate(UriKind.Absolute) accepts a leading-slash
-		// path as a 'file:' uri, so an absolute-uri check alone does not reject these.
-		=> !string.IsNullOrWhiteSpace(url) &&
-		   Uri.TryCreate(url, UriKind.Absolute, out var parsedUrl) &&
-		   (parsedUrl.Scheme == Uri.UriSchemeHttp || parsedUrl.Scheme == Uri.UriSchemeHttps) &&
-		   ((Repository.Paths.ForceDownloadExternalContent && !Tools.Url.IsVideoSharingUrl(url)) ||
-		    LocalNotionHelper.TryParseNotionFileUrl(url, out _, out _));
-
-	private static JToken PageMetadata(Page page) {
+	/// <summary>The parts of a page that a pull compares to notice a move or an edit that kept the page's edit time.</summary>
+	/// <param name="page">The page as Notion returned it, or as the repository stored it.</param>
+	/// <returns>The parent, properties, icon, cover and trash flag of the page, with each signed or local file address reduced to its file.</returns>
+	/// <remarks>The members are named one by one, in this order, because a native build cannot read an anonymous type by reflection.</remarks>
+	public static JToken PageMetadata(Page page) {
 		// Ignore signed-file transport renewal and the equivalent localized file link.
 		// Parent and authored properties still detect moves and edits with an unchanged timestamp.
-		var metadata = JObject.FromObject(new { page.Parent, page.Properties, page.Icon, page.Cover, page.InTrash });
+		var metadata = new JObject {
+			["Parent"] = MetadataToken(page.Parent),
+			["Properties"] = MetadataToken(page.Properties),
+			["Icon"] = MetadataToken(page.Icon),
+			["Cover"] = MetadataToken(page.Cover),
+			["InTrash"] = page.InTrash
+		};
 		foreach (var property in metadata.Descendants().OfType<JProperty>().ToArray()) {
 			if (property.Name == "expiry_time") {
 				property.Remove();
@@ -920,7 +916,24 @@ public class NotionSyncOrchestrator {
 				property.Value = "notion-file:" + fileID.ToLowerInvariant();
 		}
 		return metadata;
+
+		// A member without a value stays in the text as null, as it did when an anonymous type carried the members.
+		static JToken MetadataToken(object value) => value is null ? JValue.CreateNull() : JToken.FromObject(value);
 	}
+
+	private bool ShouldDownloadFile(string url)
+		// We only download user files uploaded to notion (or everything is force download is on).
+		// A blank or relative url is never downloadable: under the offline/website profiles the
+		// force-download clause would otherwise return true for the empty string, and for the
+		// relative paths Notion uses for its built-in app-package icons
+		// (e.g. '/images/app-packages/projects-icon.svg'), both of which fail deeper in.
+		// Note the scheme test: on Unix, Uri.TryCreate(UriKind.Absolute) accepts a leading-slash
+		// path as a 'file:' uri, so an absolute-uri check alone does not reject these.
+		=> !string.IsNullOrWhiteSpace(url) &&
+		   Uri.TryCreate(url, UriKind.Absolute, out var parsedUrl) &&
+		   (parsedUrl.Scheme == Uri.UriSchemeHttp || parsedUrl.Scheme == Uri.UriSchemeHttps) &&
+		   ((Repository.Paths.ForceDownloadExternalContent && !Tools.Url.IsVideoSharingUrl(url)) ||
+		    LocalNotionHelper.TryParseNotionFileUrl(url, out _, out _));
 
 	/// <summary>
 	/// This calculates a notion-like FileID for a file which is not part of notion but downloaded to Local Notion.
