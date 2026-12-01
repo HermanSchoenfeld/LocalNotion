@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Build on the Framework 3.2.2 packages. Their library code is that of 3.2.1.
+
 ## 1.8.1
 
 - Fix `clean` ending with "Could not find a part of the path '...\workspaces'" on a repository that has no folder for a kind of resource. Git keeps no empty folder, so every cloned website repository without a workspace resource failed that way.
