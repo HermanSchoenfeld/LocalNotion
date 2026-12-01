@@ -559,7 +559,7 @@ Choose one feature-source Tag; if several are present, the current preference is
 
 The lookup describes stock modifiers, not a requirement to select every option or a catalogue of separately installed design packages. A preset name in Notion does not implement a missing template. Follow the selected package's compatible modifier list and overlay order.
 
-The following tables describe the original **228 stock Theme preset names**, their intended effects, required content and known limits. The blank CMS also includes `header_cover` and the six [menu layout and colour presets](headers-and-navigation.md#choose-the-menu-layout-and-colours), for **235 Theme choices**. Bold Type names identify the recommended owning row. Select exact names in that row’s Themes property. Compatible inherited templates can also affect a Gallery detail page; verify that output before using a modifier more broadly.
+The following tables describe the original **228 stock Theme preset names**, their intended effects, required content and known limits. The blank CMS also includes `header_cover`, the six [menu layout and colour presets](headers-and-navigation.md#choose-the-menu-layout-and-colours) and `shadows_all`, for **236 Theme choices**. Bold Type names identify the recommended owning row. Select exact names in that row’s Themes property. Compatible inherited templates can also affect a Gallery detail page; verify that output before using a modifier more broadly.
 
 Descriptions are grounded in inspected templates and styles. They describe intended mechanisms, not a claim that every option or combination has passed a visual test. Some compatibility notes describe the legacy 1.5.0.12 website renderer and its theme definitions. An installed package can override those definitions, and source changes can precede a released binary. Check the actual executable and theme package rather than treating every historical limitation as universal. Compatibility notes identify known gaps rather than silently substituting a similarly named option.
 
@@ -597,6 +597,7 @@ Create real Heading 1, 2 or 3 blocks in a Page, Section or compatible Header, th
 | `h2_shadow` | **Page, Section or Header.** Adds the shared text shadow to Heading 2. Optionally choose a shared shadow strength. |
 | `h1_shadow` | **Page, Section or Header.** Adds the shared text shadow to Heading 1. Optionally choose a shared shadow strength. |
 | `h123_shadow` | **Page, Section or Header.** Adds the shared text shadow to Heading 1, 2 and 3. Optionally choose a shared shadow strength. |
+| `shadows_all` | **Page or Section.** Adds the shared shadow to Heading 1, 2 and 3, Image blocks, Callouts and button-styled links together. Optionally choose a shared shadow strength. |
 | `h1_align_left` | **Page, Section or Header.** Aligns Heading 1 left. Compatibility gap: its left-align rule is absent from the inspected legacy definition; ordinary left appearance is not proof of a working reset. |
 | `h1_align_center` | **Page, Section or Header.** Aligns Heading 1 center. Body text and images have separate alignment controls. |
 | `h1_align_right` | **Page, Section or Header.** Aligns Heading 1 right. Body text and images have separate alignment controls. |

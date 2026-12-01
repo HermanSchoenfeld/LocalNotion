@@ -48,7 +48,7 @@ public class CMSDatabaseCreationTests {
 		Assert.That(transport.SetupPageArchived, Is.True);
 		Assert.That(transport.SchemaReadCount, Is.EqualTo(1));
 		Assert.That(transport.QueryCount, Is.EqualTo(1));
-		Assert.That(transport.PageBodies.SelectMany(x => x.SelectTokens("$.properties.*.multi_select")).OfType<JArray>().Select(x => x.Count), Is.EqualTo(new[] { 100, 35 }));
+		Assert.That(transport.PageBodies.SelectMany(x => x.SelectTokens("$.properties.*.multi_select")).OfType<JArray>().Select(x => x.Count), Is.EqualTo(new[] { 100, 36 }));
 	}
 
 	[Test]
@@ -74,6 +74,20 @@ public class CMSDatabaseCreationTests {
 		var menuThemes = new[] { "navbar_refined", "navbar_refined_product_cards", "navbar_refined_compact", "navbar_refined_wide", "navbar_standard", "navbar_bg_aux" };
 		foreach (var theme in menuThemes)
 			((JArray)expected["Themes"]["multi_select"]["options"]).Add(new JObject { ["name"] = theme, ["color"] = "default" });
+		// The Theme that shadows headings, images, callouts and buttons together was added after the menu Themes.
+		((JArray)expected["Themes"]["multi_select"]["options"]).Add(new JObject { ["name"] = "shadows_all", ["color"] = "default" });
+		// The four carousel-only Header themes were renamed from header_* to carousel_* after the snapshot; position and color are unchanged.
+		foreach (var option in expected["Themes"]["multi_select"]["options"])
+			option["name"] = (string)option["name"] switch {
+				"header_fade" => "carousel_fade",
+				"header_no_slide_controls" => "carousel_no_slide_controls",
+				"header_no_pause" => "carousel_no_pause",
+				"header_particles" => "carousel_particles",
+				var name => name
+			};
+		// The Library type was added after the snapshot, beside the other collection type.
+		var types = (JArray)expected["Type"]["select"]["options"];
+		types.Insert(types.IndexOf(types.Single(option => (string)option["name"] == "Gallery")) + 1, new JObject { ["name"] = "Library", ["color"] = "orange" });
 		Assert.That(JToken.DeepEquals(actual, expected), Is.True, "Names, property types, option order and colors must match the dated staging snapshot plus explicit behavior and presentation presets.");
 		Assert.That(actual["Themes"]["multi_select"]["options"].Select(option => (string)option["name"]), Does.Not.Contain("@HideEmbeddedPages").And.Not.Contain("HideEmbeddedPages").And.Not.Contain("hide_embedded_pages"));
 		Assert.That(actual["Themes"]["multi_select"]["options"].Select(option => (string)option["name"]), Does.Contain("header_cover"));
@@ -84,12 +98,17 @@ public class CMSDatabaseCreationTests {
 		Assert.That(tagNames.Intersect(menuThemes), Is.Empty, "Menu presentation presets belong to Themes; existing behavior Tags such as @HideNavBar remain valid.");
 		Assert.That(() => new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog().CreateSession(["default", "header_cover", "header_large"],
 			Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online, Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly), Throws.Nothing);
+		Assert.That(() => new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog().CreateSession(["cms", "shadows_all", "shadow_md"],
+			Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online, Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly), Throws.Nothing);
+		Assert.That(() => new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog().CreateSession(["default", "carousel_fade", "carousel_no_slide_controls", "carousel_no_pause", "carousel_particles"],
+			Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online, Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly), Throws.Nothing,
+			"The renderer must supply every carousel theme the template offers; the header_* names exist only before Framework 3.2.1.");
 	}
 
-	[TestCase("Type", "select", 8)]
+	[TestCase("Type", "select", 9)]
 	[TestCase("Status", "select", 4)]
 	[TestCase("Tags", "multi_select", 13)]
-	[TestCase("Themes", "multi_select", 235)]
+	[TestCase("Themes", "multi_select", 236)]
 	public async Task PresetsAreComplete(string name, string type, int count) {
 		var transport = new RecordingNotionTransport();
 		await new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero).CreateAsync(ParentPageID, "New website");

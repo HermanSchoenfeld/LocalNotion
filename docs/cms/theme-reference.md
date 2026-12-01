@@ -297,10 +297,11 @@ Create a labelled rich-text link and a real destination first. A button is a pre
 
 ## Shadows
 
-First enable the shadow on the intended image, callout, button or heading; then choose one shared strength here. A strength alone does not add shadows everywhere. The inspected Gallery card and badge shadows are independent of this shared setting.
+First enable the shadow on the intended image, callout, button or heading; then choose one shared strength here. A strength alone does not add shadows everywhere. The inspected Gallery card and badge shadows are independent of this shared setting. `shadows_all`, a later addition to the audited palette, enables the shadow on all of them with one choice.
 
 | Option | What changes and what it needs | Try example |
 | --- | --- | --- |
+| `shadows_all` (later addition; editor: default) | Adds the shared shadow to Heading 1, 2 and 3, Image blocks, Callouts and button-styled links together, in place of the six single choices. Optionally choose a shared shadow strength. | |
 | **13** `shadow_lg` (editor: red) | Chooses large shared shadow strength. Needs a shadow-enabled image, callout, button or heading; fixed Gallery/badge shadows are separate. | [Compare](https://staging.sphere10.com/products/localnotion/cms/style-lab/cards) |
 | **14** `shadow_md` (editor: pink) | Chooses medium shared shadow strength. Needs a shadow-enabled image, callout, button or heading; fixed Gallery/badge shadows are separate. | [Compare](https://staging.sphere10.com/products/localnotion/cms/style-lab/cards) |
 | **15** `shadow_sm` (editor: orange) | Chooses small shared shadow strength. Needs a shadow-enabled image, callout, button or heading; fixed Gallery/badge shadows are separate. | [Compare](https://staging.sphere10.com/products/localnotion/cms/style-lab/cards) |

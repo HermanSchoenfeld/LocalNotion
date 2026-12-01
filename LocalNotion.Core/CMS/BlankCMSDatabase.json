@@ -1034,6 +1034,10 @@
         {
           "name": "navbar_bg_aux",
           "color": "default"
+        },
+        {
+          "name": "shadows_all",
+          "color": "default"
         }
       ]
     }
