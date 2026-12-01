@@ -85,8 +85,13 @@ exercise_repository() {
     # as pull and sync, without contacting Notion.
     run_cli "$fixture/init-$suffix.log" init --path "$repository" --git --git-push
     first_commit=$(runuser --preserve-environment -u app -- git --git-dir="$bare" rev-parse refs/heads/main)
-    runuser --preserve-environment -u app -- git --git-dir="$bare" cat-file -e 'refs/heads/main:.localnotion/registry.json' ||
-        fail "Local Notion did not push the initialized registry."
+    runuser --preserve-environment -u app -- git --git-dir="$bare" cat-file -e 'refs/heads/main:.gitignore' ||
+        fail "Local Notion did not push the initialized repository."
+    # A new repository keeps its synced state, the registry with the API key included, out of Git.
+    [ -f "$repository/.localnotion/registry.json" ] || fail "Local Notion did not write the registry."
+    if runuser --preserve-environment -u app -- git --git-dir="$bare" cat-file -e 'refs/heads/main:.localnotion/registry.json' 2>/dev/null; then
+        fail "Local Notion pushed the registry of a new repository."
+    fi
 
     printf '%s\n' "local-only ownership regression: $suffix" >"$repository/ownership-regression.txt"
     run_cli "$fixture/clean-$suffix.log" clean --path "$repository"

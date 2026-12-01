@@ -57,7 +57,7 @@ The native Windows archive installer is a separate end-user script compatible wi
 
 ## Version and build number
 
-[Version.props](../Version.props) is the shared source for the CLI and Core release version, currently `1.8.0`. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value. The vendored `Notion.Client` keeps its upstream package version.
+[Version.props](../Version.props) is the shared source for the CLI and Core release version, currently `1.8.1`. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value. The vendored `Notion.Client` keeps its upstream package version.
 
 For version `1.7.0`, build number `17`, and commit `<commit>`:
 

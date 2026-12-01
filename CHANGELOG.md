@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.8.0
+## 1.8.1
 
 - Fix `clean` ending with "Could not find a part of the path '...\workspaces'" on a repository that has no folder for a kind of resource. Git keeps no empty folder, so every cloned website repository without a workspace resource failed that way.
 - Keep trying for almost eight seconds, instead of under one, when Windows denies git the finishing of an object while changes are added (a virus scanner or the search indexer holds the file). On a busy machine `init --git` and the commit after a pull failed with "unable to write file .git/objects/...: Permission denied".

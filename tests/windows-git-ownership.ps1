@@ -176,7 +176,12 @@ try {
     $headAfterInit = Invoke-FixtureGit @('-C', $repo, 'rev-parse', 'HEAD')
     $remoteAfterInit = Invoke-FixtureGit @('--git-dir', $remote, 'rev-parse', 'refs/heads/main')
     if ($headAfterInit -ne $remoteAfterInit) { throw 'The initialization commit was not pushed to the local remote.' }
-    [void](Invoke-FixtureGit @('--git-dir', $remote, 'cat-file', '-e', 'main:.localnotion/registry.json'))
+    [void](Invoke-FixtureGit @('--git-dir', $remote, 'cat-file', '-e', 'main:.gitignore'))
+    # A new repository keeps its synced state, the registry with the API key included, out of Git.
+    if (-not (Test-Path -LiteralPath (Join-Path $repo '.localnotion/registry.json') -PathType Leaf)) { throw 'Local Notion did not write the registry.' }
+    if (Invoke-FixtureGit @('--git-dir', $remote, 'ls-tree', '--name-only', 'main', '.localnotion/registry.json')) {
+        throw 'Local Notion pushed the registry of a new repository.'
+    }
     Write-Host 'PASS: Native Local Notion initializes, stages, commits, and pushes with the owner mismatch.'
 
     [IO.File]::WriteAllText((Join-Path $repo 'ownership-regression.txt'), 'change committed by clean', $utf8)
