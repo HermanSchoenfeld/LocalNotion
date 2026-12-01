@@ -7,6 +7,7 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using Sphere10.Framework;
+using Sphere10.Framework.Web.VisualRenderer;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
@@ -27,11 +28,20 @@ public class LocalNotionRegistry {
 	[JsonProperty("default_themes")]
 	public string[] DefaultThemes { get; set; } = { "default" };
 
+	/// <summary>Where online pages load their theme files from. A registry of a repository that uses the CDN keeps its existing shape.</summary>
+	[JsonProperty("theme_hosting", NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+	[JsonConverter(typeof(StringEnumConverter))]
+	public ThemeHosting ThemeHosting { get; set; } = ThemeHosting.Cdn;
+
 	[JsonProperty("paths")]
 	public LocalNotionPathProfile Paths { get; set; } = LocalNotionPathProfile.Backup;
 
 	[JsonProperty("cms_database")]
 	public string CMSDatabase { get; set; } = null;
+
+	/// <summary>What the repository keeps of a CMS database that is not registered any more, or null.</summary>
+	[JsonProperty("unregistered_cms", NullValueHandling = NullValueHandling.Ignore)]
+	public UnregisteredCMS UnregisteredCMS { get; set; } = null;
 
 	//[JsonProperty("cms_primary_datasource")]
 	//public string CMSPrimaryDataSource { get; set; } = null;

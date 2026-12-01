@@ -32,7 +32,9 @@ public class RedirectMappingsTests {
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_fixtureRoot, cmsDatabaseID: databaseId, logger: new NoOpLogger());
-		_repository.AddResource(new LocalNotionDatabase { ID = databaseId, Name = "example.invalid", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString() });
+		_repository.Resources.Create(
+			new LocalNotionDatabase { ID = databaseId, Name = "example.invalid", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString() }
+		);
 		_generator = new NginxMappingsGenerator(_repository);
 		await _generator.GenerateNGinxFolder();
 	}

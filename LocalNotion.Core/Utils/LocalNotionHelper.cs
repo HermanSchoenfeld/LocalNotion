@@ -10,7 +10,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
-using CommandLine;
 using Sphere10.Framework;
 using Notion.Client;
 
@@ -287,25 +286,28 @@ public class LocalNotionHelper {
 	public static IEnumerable<LocalNotionEditableResource> FilterRenderableResources(IEnumerable<LocalNotionResource> resources)
 		=> resources.Where(x => x is LocalNotionEditableResource).Cast<LocalNotionEditableResource>().Distinct();
 
-	// make record for WebHostableResource with Slug, RelPath, MimeType
-	public record WebHostableResource(string Slug, string RelPath, string MimeType, string Authentication);
+	/// <summary>
+	/// An address that the host serves. A visitor needs one of the <paramref name="Credentials"/>, each a user name and a password, and none when there are none.
+	/// </summary>
+	public record WebHostableResource(string Slug, string RelPath, string MimeType, params string[] Credentials);
 
-	public static IEnumerable< WebHostableResource> EnumerateWebHostableResources(ILocalNotionRepository repo) {
+	/// <summary>The addresses that a host serves: the pages of the website and, of an online repository, its pages, databases and files.</summary>
+	public static IEnumerable<WebHostableResource> EnumerateWebHostableResources(ILocalNotionRepository repo) {
 
 		// All CMS items (note: @Private content is still hosted, it's only excluded from sitemap.xml)
 		foreach(var item in repo.CMSItems.Where(x => !string.IsNullOrWhiteSpace(x.RenderPath))) {
-			yield return new WebHostableResource(item.Slug, item.RenderPath, "text/html",  item.Auth);
+			yield return new WebHostableResource(item.Slug, item.RenderPath, "text/html", ToCredentials(NormalizeAuthentication(item.Auth)));
 		}
 
 		// All normally rendered resources if online
 		if (repo.Paths.Mode == LocalNotionMode.Online) {
+			var fileProtection = new HostedFileProtection(repo);
 			foreach (var resource in repo.Resources) {
-				// Gather ancestry for authentication inheritance
+				// Authentication is inherited from the ancestry
 				// (note: @Private ancestry does not exclude hosting, only sitemap inclusion)
-				var ancestry = repo.GetResourceAncestry(resource).ToArray();
+				var credentials = ToCredentials(CalculateAuthentication(repo, resource));
 
 				var slug = string.Empty;
-				var auth = string.Empty;
 				RenderEntry render;
 				string mimeType;
 				switch (resource) {
@@ -314,20 +316,11 @@ public class LocalNotionHelper {
 							continue;
 						slug = render.Slug;
 						mimeType = "text/html";
-						// Databases inherit auth from ancestor pages
-						auth = CombineMultiPageAuthentication(
-							ancestry.OfType<LocalNotionPage>()
-								.Select(x => x.CMSProperties?.Authentication)
-						);
 						break;
 					case LocalNotionPage page:
 						if (!page.TryGetRender(RenderType.HTML, out render))
 							continue;
 						slug = render.Slug ?? string.Empty;
-						// Combine page's own auth with any CMS ancestor auth
-						var pageAuthValues = new List<string> { page.CMSProperties?.Authentication };
-						pageAuthValues.AddRange(ancestry.OfType<LocalNotionPage>().Select(x => x.CMSProperties?.Authentication));
-						auth = CombineMultiPageAuthentication(pageAuthValues);
 						mimeType = "text/html";
 						break;
 					case LocalNotionFile file:
@@ -335,25 +328,30 @@ public class LocalNotionHelper {
 							continue;
 						slug = render.Slug;
 						mimeType = file.MimeType;
-						// Files inherit auth from ancestor pages
-						auth = CombineMultiPageAuthentication(
-							ancestry.OfType<LocalNotionPage>()
-								.Select(x => x.CMSProperties?.Authentication)
-						);
+						// A pulled file has no ancestry, so the pages that name it and show it decide
+						if (credentials.Length == 0)
+							credentials = fileProtection.GetCredentials(file);
 						break;
 					default:
 						throw new InternalErrorException("387FA12E-6E67-4C06-8ED2-DAFC83CCB161");
 				}
 				var repoPath = repo.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
 				var fullPath = Path.GetFullPath(render.LocalPath, repo.Paths.GetRepositoryPath(FileSystemPathType.Absolute));
-				yield return new WebHostableResource(slug, Path.GetRelativePath(repoPath, fullPath), mimeType, auth);
+				yield return new WebHostableResource(slug, Path.GetRelativePath(repoPath, fullPath), mimeType, credentials);
 
 			}
 		}
 	}
 
+	/// <summary>The credential that a resource asks for, combined from those of the pages it is part of, or an empty string when it is public.</summary>
+	public static string CalculateAuthentication(ILocalNotionRepository repo, LocalNotionResource resource)
+		=> CombineMultiPageAuthentication(repo.Resources.GetAncestry(resource).OfType<LocalNotionPage>().Select(page => page.CMSProperties?.Authentication));
+
 	public static IEnumerable<string> CombineMultiPageKeyWords(IEnumerable<IEnumerable<string>> pageKeyWords)
 		=> pageKeyWords.SelectMany(x => x).Distinct(StringComparer.InvariantCultureIgnoreCase).Take(50);
+
+	/// <summary>The credential that an Authentication value stands for, as a user name and a password, or an empty string when it is blank.</summary>
+	public static string NormalizeAuthentication(string authentication) => CombineMultiPageAuthentication([authentication]);
 
 	public static string CombineMultiPageAuthentication(IEnumerable<string> enumerable) {
 
@@ -381,17 +379,16 @@ public class LocalNotionHelper {
 			username = password = string.Empty;
 			return false;
 		}
+
+		// The first colon separates them, as in HTTP Basic, so a password can contain others. One word is both.
 		auth = auth.Trim();
-		var parts = auth.Split(':', options: StringSplitOptions.RemoveEmptyEntries);
-		if (parts.Length != 2) {
-			username = auth;
-			password = auth;
-			return true;
-		}
-		username = parts[0].Trim();
-		password = parts[1].Trim();
+		var separator = auth.IndexOf(':');
+		username = separator < 0 ? auth : auth[..separator].Trim();
+		password = separator < 0 ? auth : auth[(separator + 1)..].Trim();
 		return true;
 	}
+
+	private static string[] ToCredentials(string authentication) => string.IsNullOrWhiteSpace(authentication) ? [] : [authentication];
 
 	private static string VisibleRichText(IEnumerable<RichTextBase> runs)
 		=> string.Concat((runs ?? []).Select(x => x switch {

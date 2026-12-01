@@ -94,16 +94,16 @@ public class ResourceNameTests {
 		});
 		page.ParentResourceID = database.ID;
 		using (var repository = await LocalNotionRepository.CreateNew(root)) {
-			repository.AddResource(database);
-			repository.AddResource(page);
+			repository.Resources.Create(database);
+			repository.Resources.Create(page);
 			await repository.SaveAsync();
 		}
 
 		using var reopened = await LocalNotionRepository.Open(root);
-		Assert.That(reopened.GetResource(database.ID).Title, Is.EqualTo("بريد صادر "));
-		Assert.That(reopened.GetResource(page.ID).Title, Is.EqualTo("توجيه"));
-		Assert.That(reopened.GetPage(page.ID).Name, Is.EqualTo(page.Name));
-		Assert.That(reopened.GetPage(page.ID).ParentResourceID, Is.EqualTo(database.ID));
+		Assert.That(reopened.Resources.Get(database.ID).Title, Is.EqualTo("بريد صادر "));
+		Assert.That(reopened.Resources.Get(page.ID).Title, Is.EqualTo("توجيه"));
+		Assert.That(reopened.Resources.GetPage(page.ID).Name, Is.EqualTo(page.Name));
+		Assert.That(reopened.Resources.GetPage(page.ID).ParentResourceID, Is.EqualTo(database.ID));
 	}
 
 	private static RichTextText Text(string value) => new() { PlainText = value, Text = new() { Content = value } };

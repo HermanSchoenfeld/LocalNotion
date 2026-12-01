@@ -32,12 +32,12 @@ public class OfflineLinkGenerator : LinkGeneratorBase {
 
 		var fromPath = Repository.Paths.GetResourceFolderPath(from.Type, from.ID, FileSystemPathType.Absolute);
 
-		if (!Repository.TryGetResource(toResourceID, out toResource)) {
-			if (!Repository.ContainsObject(toResourceID)) {
+		if (!Repository.Resources.TryGet(toResourceID, out toResource)) {
+			if (!Repository.Objects.Contains(toResourceID)) {
 				return false;
 			} 
 			// Try to link to an object, so link to it's parent resource and try to attach anchor
-			if (!Repository.TryGetParentResource(toResourceID, out var parentResource))
+			if (!Repository.Resources.TryGetParent(toResourceID, out var parentResource))
 				return false;
 			
 			if (!TryGenerate(from, parentResource.ID, renderType, out url, out toResource)) 
@@ -57,7 +57,7 @@ public class OfflineLinkGenerator : LinkGeneratorBase {
 				var expectedRenderPath = Repository.Paths.CalculateResourceFilePath(toResource.Type, toResourceID, toResource.Title, renderType.Value, FileSystemPathType.Relative);
 				render = new RenderEntry {
 					LocalPath = expectedRenderPath,
-					Slug = Repository.CalculateRenderSlug(toResource, renderType.Value, expectedRenderPath)
+					Slug = Repository.Resources.CalculateRenderSlug(toResource, renderType.Value, expectedRenderPath)
 				};
 			} else return false;
 

@@ -40,8 +40,8 @@ public class PageMetadataFreshnessTests {
 		_root = Path.Combine(Path.GetTempPath(), "localnotion-page-metadata-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_root);
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: _databaseID);
-		_repository.AddResource(new LocalNotionDatabase { ID = _databaseID, PrimaryDataSourceID = _dataSourceID, Name = "cms", Title = "CMS" });
-		_repository.AddResource(new LocalNotionPage {
+		_repository.Resources.Create(new LocalNotionDatabase { ID = _databaseID, PrimaryDataSourceID = _dataSourceID, Name = "cms", Title = "CMS" });
+		_repository.Resources.Create(new LocalNotionPage {
 			ID = _parentID, ParentResourceID = _databaseID, Name = "ai", Title = "AI overview", Keywords = [],
 			CMSProperties = new CMSProperties { PageType = CMSPageType.Section, Status = CMSPageStatus.Published, Root = "Services", CustomSlug = "services#ai", Tags = [Constants.TagHideEmbeddedPages], Themes = [] }
 		});
@@ -61,18 +61,18 @@ public class PageMetadataFreshnessTests {
 		var local = await AddCachedPage();
 		var body = BodyFiles();
 		var graph = GraphFiles();
-		var filePath = Path.GetFullPath(_repository.GetFile(_fileID).GetRender(RenderType.File).LocalPath, _root);
+		var filePath = Path.GetFullPath(_repository.Resources.GetFile(_fileID).GetRender(RenderType.File).LocalPath, _root);
 		var media = File.ReadAllBytes(filePath);
 		var oldRenderPath = local.GetRender(RenderType.HTML).LocalPath;
 		var observations = new List<string>();
-		_repository.ResourceUpdating += (_, id) => { if (id == _pageID) observations.Add(_repository.GetPage(id).ParentResourceID); };
-		_repository.ResourceUpdated += (_, resource) => { if (resource.ID == _pageID) observations.Add(resource.ParentResourceID); };
+		_repository.Resources.Updating += resource => { if (resource.ID == _pageID) observations.Add(_repository.Resources.GetPage(resource.ID).ParentResourceID); };
+		_repository.Resources.Updated += resource => { if (resource.ID == _pageID) observations.Add(resource.ParentResourceID); };
 		var fresh = Page(new PageParent { PageId = _parentID });
 		var transport = new PageOnlyTransport(fresh);
 		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
 			_pageID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
 		);
-		var saved = _repository.GetPage(_pageID);
+		var saved = _repository.Resources.GetPage(_pageID);
 		Assert.That(transport.PageReads, Is.EqualTo(1));
 		Assert.That(transport.OtherRequests, Is.Zero, "No block/body or file transport is needed for the unchanged body.");
 		Assert.That(changed.OfType<LocalNotionPage>().Select(page => page.ID), Is.EqualTo(new[] { _pageID }));
@@ -81,7 +81,7 @@ public class PageMetadataFreshnessTests {
 		Assert.That(saved.CMSProperties.CustomSlug, Is.EqualTo("services/ai-services"));
 		Assert.That(saved.CMSProperties.Tags, Is.EqualTo(new[] { Constants.TagHideEmbeddedPages }));
 		Assert.That(saved.CMSProperties.Themes, Is.Null);
-		Assert.That(((Page)_repository.GetObject(_pageID)).Properties.Keys, Is.EqualTo(new[] { "title" }));
+		Assert.That(((Page)_repository.Objects.Get(_pageID)).Properties.Keys, Is.EqualTo(new[] { "title" }));
 		Assert.That(observations, Is.EqualTo(new[] { _dataSourceID, _parentID }), "Before notification must still see the detached DTO's predecessor.");
 		Assert.That(saved.GetRender(RenderType.HTML).LocalPath, Is.EqualTo(oldRenderPath));
 		Assert.That(File.ReadAllBytes(filePath), Is.EqualTo(media));
@@ -93,11 +93,11 @@ public class PageMetadataFreshnessTests {
 	[Test]
 	public async Task UnchangedPageKeepsTheBodyAndResourceFastPath([Values(false, true)] bool suppliedTimestamp) {
 		await AddCachedPage();
-		var before = Tools.Json.WriteToString(_repository.GetPage(_pageID));
+		var before = Tools.Json.WriteToString(_repository.Resources.GetPage(_pageID));
 		var body = BodyFiles();
 		var graph = GraphFiles();
 		var notifications = 0;
-		_repository.ResourceUpdating += (_, id) => { if (id == _pageID) notifications++; };
+		_repository.Resources.Updating += resource => { if (resource.ID == _pageID) notifications++; };
 		var transport = new PageOnlyTransport(Clone(_cachedPage));
 		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
 			_pageID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
@@ -106,7 +106,7 @@ public class PageMetadataFreshnessTests {
 		Assert.That(transport.PageReads, Is.EqualTo(1));
 		Assert.That(transport.OtherRequests, Is.Zero);
 		Assert.That(notifications, Is.Zero);
-		Assert.That(Tools.Json.WriteToString(_repository.GetPage(_pageID)), Is.EqualTo(before));
+		Assert.That(Tools.Json.WriteToString(_repository.Resources.GetPage(_pageID)), Is.EqualTo(before));
 		AssertFilesUnchanged(body, BodyFiles());
 		AssertFilesUnchanged(graph, GraphFiles());
 	}
@@ -117,7 +117,7 @@ public class PageMetadataFreshnessTests {
 		var localUrl = LocalNotionRenderLink.GenerateUrl(_fileID, RenderType.File);
 		_cachedPage.Cover = new FilePageCover { File = new InternalFileInfo { Url = localUrl } };
 		_cachedPage.Icon = new FilePageIcon { File = new InternalFileInfo { Url = localUrl } };
-		_repository.UpdateObject(_cachedPage);
+		_repository.Objects.Update(_cachedPage);
 		var fresh = Clone(_cachedPage);
 		var signedUrl = "https://prod-files-secure.s3.us-west-2.amazonaws.com/bucket/" + _fileID + "/illustration.svg?renewed=1";
 		((FilePageCover)fresh.Cover).File.Url = signedUrl;
@@ -126,7 +126,7 @@ public class PageMetadataFreshnessTests {
 		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, options: new DownloadOptions { Render = false });
 		Assert.That(changed, Is.Empty);
 		Assert.That(transport.OtherRequests, Is.Zero);
-		Assert.That(((FilePageCover)((Page)_repository.GetObject(_pageID)).Cover).File.Url, Is.EqualTo(localUrl));
+		Assert.That(((FilePageCover)((Page)_repository.Objects.Get(_pageID)).Cover).File.Url, Is.EqualTo(localUrl));
 	}
 
 	[Test]
@@ -138,7 +138,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(fresh);
 		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, _edited, new DownloadOptions { Render = false });
 		Assert.That(changed.OfType<LocalNotionPage>().Select(page => page.ID), Is.EqualTo(new[] { _pageID }));
-		Assert.That(_repository.GetPage(_pageID).Thumbnail.Data, Is.EqualTo("🔧"));
+		Assert.That(_repository.Resources.GetPage(_pageID).Thumbnail.Data, Is.EqualTo("🔧"));
 		Assert.That(transport.OtherRequests, Is.Zero);
 		AssertFilesUnchanged(body, BodyFiles());
 	}
@@ -149,10 +149,10 @@ public class PageMetadataFreshnessTests {
 		var incoming = Clone(stored);
 		incoming.Name = "";
 		var notifications = 0;
-		_repository.ResourceUpdating += (_, _) => notifications++;
-		Assert.That(() => _repository.UpdateResource(incoming), Throws.InvalidOperationException);
+		_repository.Resources.Updating += _ => notifications++;
+		Assert.That(() => _repository.Resources.Update(incoming), Throws.InvalidOperationException);
 		Assert.That(notifications, Is.Zero);
-		Assert.That(_repository.GetPage(_pageID).Name, Is.EqualTo(stored.Name));
+		Assert.That(_repository.Resources.GetPage(_pageID).Name, Is.EqualTo(stored.Name));
 	}
 
 	[TestCase(false, false)]
@@ -165,7 +165,7 @@ public class PageMetadataFreshnessTests {
 		_repository.AddOrUpdateCMSItem(new CMSItem { Slug = unrelated, Parts = [_parentID], ItemType = CMSItemType.Page, Dirty = false });
 		var incoming = Clone(stored);
 		incoming.CMSProperties = hasCms ? new CMSProperties { PageType = CMSPageType.Page, Status = CMSPageStatus.Published, Root = "Services", CustomSlug = "services/refreshed", Tags = [], Themes = [] } : null;
-		_repository.UpdateResource(incoming);
+		_repository.Resources.Update(incoming);
 		Assert.That(_repository.ContainsCmsItem("services/refreshed"), Is.EqualTo(hasCms));
 		Assert.That(_repository.ContainsCmsItem("services/ai-services"), Is.False, "Only the old membership is retired when it changes or disappears.");
 		Assert.That(_repository.GetCMSItem(unrelated).Parts, Is.EqualTo(new[] { _parentID }));
@@ -178,10 +178,10 @@ public class PageMetadataFreshnessTests {
 	public async Task BookmarksRefreshEachPullAndPersistWithoutChangingTheNotionBody() {
 		await AddCachedPage();
 		var block = new BookmarkBlock { Id = Guid.NewGuid().ToString(), Bookmark = new() { Url = "https://example.test/preview" } };
-		_repository.AddObject(block);
-		var graph = _repository.GetEditableResourceGraph(_pageID);
+		_repository.Objects.Create(block);
+		var graph = _repository.Graphs.Get(_pageID);
 		graph.Children = graph.Children.Append(new NotionObjectGraph { ObjectID = block.Id }).ToArray();
-		_repository.UpdateResourceGraph(graph);
+		_repository.Graphs.Update(graph);
 		var builder = new PreviewBuilder();
 		var sync = new NotionSyncOrchestrator(new PageOnlyTransport(Clone(_cachedPage)).CreateClient(), _repository, builder);
 		var options = new DownloadOptions { Render = false, FaultTolerant = false };
@@ -192,13 +192,13 @@ public class PageMetadataFreshnessTests {
 		}
 		await sync.DownloadPageAsync(_pageID, options: options);
 		Assert.That(builder.Calls, Is.EqualTo(2));
-		Assert.That(_repository.GetPage(_pageID).Bookmarks.Single().Title, Is.EqualTo("Preview 2"));
+		Assert.That(_repository.Resources.GetPage(_pageID).Bookmarks.Single().Title, Is.EqualTo("Preview 2"));
 		await _repository.SaveAsync();
 		_repository.Dispose();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.Open(_root);
-		var page = _repository.GetPage(_pageID);
+		var page = _repository.Resources.GetPage(_pageID);
 		Assert.That(page.Bookmarks.Single().Summary, Is.EqualTo("Stored description"));
-		var model = new NotionRenderModelBuilder(_repository).Build(page, _repository.GetEditableResourceGraph(_pageID), _repository.LoadObjects(graph), _root);
+		var model = new NotionRenderModelBuilder(_repository).Build(page, _repository.Graphs.Get(_pageID), _repository.Objects.Load(graph), _root);
 		var bookmark = model.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BookmarkBlock>().Single();
 		Assert.That(bookmark.Title, Is.EqualTo("Preview 2"));
 		Assert.That(bookmark.Description, Is.EqualTo("Stored description"));
@@ -211,22 +211,22 @@ public class PageMetadataFreshnessTests {
 			_cachedPage.Properties["old datasource property"] = new RichTextPropertyValue { RichText = [Run("Old value")] };
 		var paragraph = new ParagraphBlock { Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Paragraph = new() { RichText = [Run("Preserve technical body.")] } };
 		var image = new ImageBlock { Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Image = new UploadedFile { File = new() { Url = LocalNotionRenderLink.GenerateUrl(_fileID, RenderType.File) } } };
-		_repository.AddObject(_cachedPage);
-		_repository.AddObject(paragraph);
-		_repository.AddObject(image);
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = _pageID, Children = [new() { ObjectID = paragraph.Id }, new() { ObjectID = image.Id }] });
+		_repository.Objects.Create(_cachedPage);
+		_repository.Objects.Create(paragraph);
+		_repository.Objects.Create(image);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = _pageID, Children = [new() { ObjectID = paragraph.Id }, new() { ObjectID = image.Id }] });
 		var local = LocalNotionHelper.ParsePage(_cachedPage);
 		local.ParentResourceID = nativeChild ? _parentID : _dataSourceID;
 		local.LastSyncedOn = _edited.AddMinutes(10);
 		local.Keywords = ["technical", "body"];
 		local.CMSProperties = !published ? null : new CMSProperties { PageType = CMSPageType.Page, Status = CMSPageStatus.Published, Root = "Services", CustomSlug = "services/ai-services", Tags = nativeChild ? [Constants.TagHideEmbeddedPages] : [Constants.TagHideHeader], Themes = nativeChild ? null : ["h3_typed", "h3_color_aux", "color_text_aux_primary", "cms_article_navigation"] };
-		_repository.AddResource(local);
-		_repository.AddResource(LocalNotionFile.Parse(_fileID, "illustration.svg", _pageID, "image/svg+xml"));
+		_repository.Resources.Create(local);
+		_repository.Resources.Create(LocalNotionFile.Parse(_fileID, "illustration.svg", _pageID, "image/svg+xml"));
 		var temporary = Path.Combine(_root, "fixture-body.tmp");
 		await File.WriteAllTextAsync(temporary, "Preserve cached file bytes.");
-		_repository.ImportResourceRender(_fileID, RenderType.File, temporary);
+		_repository.Resources.ImportRender(_fileID, RenderType.File, temporary);
 		await File.WriteAllTextAsync(temporary, "<main>Preserve previous render until normal generation.</main>");
-		_repository.ImportResourceRender(_pageID, RenderType.HTML, temporary);
+		_repository.Resources.ImportRender(_pageID, RenderType.HTML, temporary);
 		await _repository.SaveAsync();
 		return local;
 	}

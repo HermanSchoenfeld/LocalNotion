@@ -7,6 +7,7 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace LocalNotion.Core;
@@ -19,15 +20,14 @@ internal sealed class CmsArticleListing {
 	public CmsArticleListing(CMSLocalNotionRepository repository, CMSItem item) {
 		ArgumentNullException.ThrowIfNull(repository);
 		ArgumentNullException.ThrowIfNull(item);
-		if (item.ItemType != CMSItemType.CategoryPage)
-			throw new ArgumentException("Only category pages have article listings.", nameof(item));
-		Articles = item.Parts.Select(repository.GetPage)
+		if (!item.IsListing)
+			throw new ArgumentException("Only category pages and library pages have article listings.", nameof(item));
+		// A library also refers to the pages inside its pages, which are part of their article and no articles of their own.
+		Articles = Order(item.Parts.Select(repository.Resources.GetPage)
 			.Where(page => !CMSHelper.IsFramingContent(page.CMSProperties.PageType))
 			.GroupBy(page => Tools.Url.StripAnchorTag(page.CMSProperties.CustomSlug))
 			.Select(group => repository.CMSDatabase.GetContent(group.Key))
-			.OrderBy(node => node.Content.Select(page => page.CMSProperties.Sequence ?? int.MaxValue).DefaultIfEmpty(int.MaxValue).Min())
-			// Editing artwork or metadata must not reshuffle articles whose sequence and creation time match.
-			.ThenByDescending(node => node.CreatedOn).ThenBy(node => node.Slug, StringComparer.Ordinal).ToArray();
+			.Where(node => !node.IsInsidePage)).ToArray();
 	}
 
 	public CMSContentNode[] Articles { get; }
@@ -39,4 +39,11 @@ internal sealed class CmsArticleListing {
 			throw new ArgumentOutOfRangeException(nameof(pageNumber), pageNumber, $"Article page must be between 1 and {PageCount}.");
 		return Articles.Skip((pageNumber - 1) * PageSize).Take(PageSize).ToArray();
 	}
+
+	/// <summary>Puts articles in the order of every listing: explicit sequence, then newest creation time, then slug.</summary>
+	public static IEnumerable<CMSContentNode> Order(IEnumerable<CMSContentNode> articles)
+		=> articles
+			.OrderBy(node => node.Content.Select(page => page.CMSProperties.Sequence ?? int.MaxValue).DefaultIfEmpty(int.MaxValue).Min())
+			// Editing artwork or metadata must not reshuffle articles whose sequence and creation time match.
+			.ThenByDescending(node => node.CreatedOn).ThenBy(node => node.Slug, StringComparer.Ordinal);
 }

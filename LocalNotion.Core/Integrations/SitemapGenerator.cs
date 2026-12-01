@@ -13,7 +13,7 @@ namespace LocalNotion.Core;
 public class SitemapGenerator {
 	
 	public SitemapXml Generate(CMSLocalNotionRepository repo) {
-		var database = repo.GetDatabase(repo.CMSDatabaseID);
+		var database = repo.Resources.GetDatabase(repo.CMSDatabaseID);
 		var baseUrl = repo.Paths.GetRemoteHostedBaseUrl();
 		if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var rootUrl) || (rootUrl.Scheme != Uri.UriSchemeHttp && rootUrl.Scheme != Uri.UriSchemeHttps)) {
 			// Relative website links still require an absolute origin in the sitemap. The CMS
@@ -31,7 +31,7 @@ public class SitemapGenerator {
 			if (repo.CMSDatabase.TryGetContent(cmsItem.Slug, out var contentNode) && contentNode.IsPrivate)
 				continue;
 			var absUrl = new Uri(rootUrl, LocalNotionHelper.SanitizeSlug(cmsItem.Slug ?? string.Empty)).AbsoluteUri;
-			DateTime? lastModified = cmsItem.Parts.Any() ? cmsItem.Parts.Max(x => repo.GetPage(x).LastEditedOn) : null;
+			DateTime? lastModified = cmsItem.Parts.Any() ? cmsItem.Parts.Max(x => repo.Resources.GetPage(x).LastEditedOn) : null;
 			siteMapXml.Add(absUrl, lastModified);
 		}
 		

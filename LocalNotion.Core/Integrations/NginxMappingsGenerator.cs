@@ -13,6 +13,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Sphere10.Framework;
+using Sphere10.Framework.Web.VisualRenderer;
 using Notion.Client;
 
 namespace LocalNotion.Core;
@@ -243,7 +244,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		private const string ProtectedLocationTemplate =
 		"""
 		location = {slug} {
-			if ($http_authorization != "Basic {base64AuthCode}") {
+			if ($http_authorization {refusal}) {
 				return 401;
 			}
 
@@ -252,7 +253,18 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		}
 
 		""";
-	private static readonly string[] ExemptFiles = ["sitemap.xml"];
+	// The renderer names each folder below this one after the content of its files.
+	private const string ThemeFilesLocation =
+		$$"""
+		# Theme files this site hosts. A changed file has another address, so browsers may keep the ones they have
+		location ^~ /{{Constants.DefaultRenderAssetsFolderName}}/ {
+			try_files $uri =404;
+			expires max;
+		}
+
+		""";
+
+	private static readonly string[] ExemptFiles = [Constants.SitemapFileName];
 
 
 	public ILocalNotionRepository LocalNotionRepository { get; } = localNotionRepository;
@@ -299,7 +311,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		var listingRenderPaths = CalculateListingRenderPaths(hostableResources);
 		var listingTargets = listingRenderPaths.SelectMany(listing => {
 			var resource = hostableResources.Single(resource => resource.Slug == listing.Key);
-			return listing.Value.Skip(1).Select(path => new LocalNotionHelper.WebHostableResource(resource.Slug, path, resource.MimeType, resource.Authentication));
+			return listing.Value.Skip(1).Select(path => new LocalNotionHelper.WebHostableResource(resource.Slug, path, resource.MimeType, resource.Credentials));
 		}).ToArray();
 		// Validate protection before opening the file: a collision must preserve the previous configuration.
 		var protectedPhysicalAliases = CalculateProtectedPhysicalAliases(hostableResources, listingTargets);
@@ -319,14 +331,14 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 				}
 				continue;
 			}
-			var template = !string.IsNullOrWhiteSpace(hostableResource.Authentication) ? ProtectedLocationTemplate : LocationTemplate;
+			var template = hostableResource.Credentials.Length > 0 ? ProtectedLocationTemplate : LocationTemplate;
 			var location = 				
 				template.FormatWithDictionary(
 				new Dictionary<string, string> {
 					["slug"] = "/" + hostableResource.Slug,
 					["relPath"] = SanitizePath(hostableResource.RelPath),
 					["mimeType"] = hostableResource.MimeType,
-					["base64AuthCode"] = hostableResource.Authentication?.ToBase64()
+					["refusal"] = GenerateRefusal(hostableResource.Credentials)
 				}, true
 			);
 			await writer.WriteLineAsync(location);
@@ -339,14 +351,19 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 					["slug"] = QuoteNginxLiteral(physicalUrl),
 					["relPath"] = SanitizePath(resource.RelPath),
 					["mimeType"] = resource.MimeType,
-					["base64AuthCode"] = resource.Authentication.ToBase64()
+					["refusal"] = GenerateRefusal(resource.Credentials)
 				}, true
 			);
 			await writer.WriteLineAsync(location);
 		}
 
-		// Generate entries for theme resources
-		// TODO
+		// Generate the entries for the index files of libraries. One asks for what its library's own page asks for.
+		foreach (var item in LocalNotionRepository.CMSItems.Where(item => !string.IsNullOrWhiteSpace(item.LibraryIndexPath)))
+			await writer.WriteLineAsync(GenerateLibraryIndexLocation(item, hostableResources.FirstOrDefault(resource => resource.Slug == item.Slug)?.Credentials ?? []));
+
+		// Generate the entry for the theme files of a site that hosts them
+		if (LocalNotionRepository.ThemeHosting == ThemeHosting.Local)
+			await writer.WriteLineAsync(ThemeFilesLocation);
 
 		// Generate sitemap.xml entry
 		var siteMapPath = LocalNotionRepository.Paths.GetResourceTypeFolderPath(LocalNotionResourceType.CMS, FileSystemPathType.Relative);
@@ -363,7 +380,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 
 	public async Task GenerateSiteMap() {
 		var cmsRepo = LocalNotionRepository as CMSLocalNotionRepository;
-		if (cmsRepo is null)
+		if (cmsRepo?.CMSDatabaseID is null)
 			return;
 
 		var cmsPath = LocalNotionRepository.Paths.GetResourceTypeFolderPath(LocalNotionResourceType.CMS, FileSystemPathType.Absolute);
@@ -383,8 +400,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		var repoPath = LocalNotionRepository.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
 		var pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 		var allRequiredFiles = LocalNotionRepository.CMSItems
-			.SelectMany(item => (item.ListingRenderPaths ?? []).Append(item.RenderPath))
-			.Where(renderPath => !string.IsNullOrWhiteSpace(renderPath))
+			.SelectMany(item => item.OutputPaths)
 			.Select(renderPath => Path.GetFullPath(renderPath, repoPath))
 			.ToHashSet(pathComparer);
 		allRequiredFiles.UnionWith(ExemptFiles.Select(file => Path.GetFullPath(file, cmsPath)));
@@ -432,7 +448,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 			return listings;
 		var repoPath = LocalNotionRepository.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
 		var cmsPath = LocalNotionRepository.Paths.GetResourceTypeFolderPath(LocalNotionResourceType.CMS, FileSystemPathType.Relative);
-		var sitemap = new LocalNotionHelper.WebHostableResource("sitemap.xml", Path.Combine(cmsPath, "sitemap.xml"), "application/xml", null);
+		var sitemap = new LocalNotionHelper.WebHostableResource("sitemap.xml", Path.Combine(cmsPath, "sitemap.xml"), "application/xml");
 		var allResources = resources.Append(sitemap).ToArray();
 		var allTargets = allResources.Select(resource => NormalizeTarget(resource.RelPath)).ToArray();
 		var cmsTargetPrefix = NormalizeTarget(cmsPath).TrimEnd('/') + "/";
@@ -487,8 +503,8 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 	private static string GenerateListingLocation(LocalNotionHelper.WebHostableResource resource, string[] paths) {
 		var location = new StringBuilder();
 		location.AppendLine($"location = {QuoteNginxLiteral("/" + resource.Slug)} {{");
-		if (!string.IsNullOrWhiteSpace(resource.Authentication)) {
-			location.AppendLine($"\tif ($http_authorization != \"Basic {resource.Authentication.ToBase64()}\") {{");
+		if (resource.Credentials.Length > 0) {
+			location.AppendLine($"\tif ($http_authorization {GenerateRefusal(resource.Credentials)}) {{");
 			location.AppendLine("\t\treturn 401;");
 			location.AppendLine("\t}");
 		}
@@ -508,16 +524,36 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		return location.ToString();
 	}
 
+	// The location of a library's index file, which every page of the library loads. Its name stays while its content changes with the library's
+	// pages, so a browser or a proxy asks for it again on every visit instead of keeping an old hierarchy.
+	private static string GenerateLibraryIndexLocation(CMSItem item, string[] credentials) {
+		var target = item.LibraryIndexPath.ToUnixPath().TrimStart('/');
+		if (target.Any(character => char.IsControl(character) || character is '$' or '"') || target.Split('/').Contains(".."))
+			throw new InvalidOperationException("A library index target contains unsupported Nginx path syntax.");
+		var location = new StringBuilder();
+		location.AppendLine($"location = {QuoteNginxLiteral("/" + target)} {{");
+		if (credentials.Length > 0) {
+			location.AppendLine($"\tif ($http_authorization {GenerateRefusal(credentials)}) {{");
+			location.AppendLine("\t\treturn 401;");
+			location.AppendLine("\t}");
+		}
+		location.AppendLine($"\ttry_files {SanitizePath(target)} =404;");
+		location.AppendLine("\tdefault_type application/javascript;");
+		location.AppendLine("\tadd_header Cache-Control \"no-cache\";");
+		location.AppendLine("}");
+		return location.ToString();
+	}
+
 	private KeyValuePair<string, LocalNotionHelper.WebHostableResource>[] CalculateProtectedPhysicalAliases(
 		LocalNotionHelper.WebHostableResource[] resources, LocalNotionHelper.WebHostableResource[] additionalTargets
 	) {
 		var cmsPath = LocalNotionRepository.Paths.GetResourceTypeFolderPath(LocalNotionResourceType.CMS, FileSystemPathType.Relative);
 		var mappedRouteCount = resources.Length + 1;
-		resources = resources.Append(new LocalNotionHelper.WebHostableResource("sitemap.xml", Path.Combine(cmsPath, "sitemap.xml"), "application/xml", null))
+		resources = resources.Append(new LocalNotionHelper.WebHostableResource("sitemap.xml", Path.Combine(cmsPath, "sitemap.xml"), "application/xml"))
 			.Concat(additionalTargets).ToArray();
 		var aliases = new Dictionary<string, LocalNotionHelper.WebHostableResource>(StringComparer.Ordinal);
 		var repoPath = LocalNotionRepository.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
-		foreach (var resource in resources.Where(resource => !string.IsNullOrWhiteSpace(resource.Authentication)))
+		foreach (var resource in resources.Where(resource => resource.Credentials.Length > 0))
 			if (resource.RelPath.Any(character => char.IsControl(character) || character is '$' or '"'))
 				throw new InvalidOperationException("A protected hosting target contains unsupported Nginx path syntax.");
 		var targets = resources.Select(resource => {
@@ -526,7 +562,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		}).ToArray();
 		for (var i = 0; i < resources.Length; i++) {
 			var resource = resources[i];
-			if (string.IsNullOrWhiteSpace(resource.Authentication))
+			if (resource.Credentials.Length == 0)
 				continue;
 			var target = targets[i];
 			if (target is "." or ".." || target.StartsWith("../", StringComparison.Ordinal) || Path.IsPathRooted(target))
@@ -543,7 +579,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 				var isPhysicalLocation = j < mappedRouteCount && "/" + other.Slug == physicalUrl;
 				if (targets[j] != target && !isPhysicalLocation)
 					continue;
-				if (targets[j] != target || other.Authentication != resource.Authentication || other.MimeType != resource.MimeType)
+				if (targets[j] != target || !other.Credentials.SequenceEqual(resource.Credentials) || other.MimeType != resource.MimeType)
 					throw new InvalidOperationException("A protected hosting target conflicts with another route's target or authentication policy.");
 				alreadyMapped |= isPhysicalLocation;
 			}
@@ -553,6 +589,12 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		}
 		return aliases.ToArray();
 	}
+
+	// The condition on a request's Authorization header under which no accepted credential came with it. Several are the alternatives of a pattern.
+	private static string GenerateRefusal(string[] credentials)
+		=> credentials.Length == 1
+			? $"!= \"Basic {credentials[0].ToBase64()}\""
+			: $"!~ \"^Basic ({credentials.Select(credential => credential.ToBase64().Replace("+", "[+]")).ToDelimittedString("|")})$\"";
 
 	private static bool HasExactFileSystemCase(string root, string relativePath) {
 		var current = root;

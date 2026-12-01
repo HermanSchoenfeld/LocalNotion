@@ -16,7 +16,6 @@ using System.Threading.Tasks;
 using Sphere10.Framework.Web.VisualRenderer;
 using Notion.Client;
 using Sphere10.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core;
 
@@ -66,25 +65,25 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
-	private R.DatabaseBlock MapDatabase(ProjectionContext context, Database databaseValue, NotionObjectGraph graph) {
+	private DatabaseBlock MapDatabase(ProjectionContext context, Database databaseValue, NotionObjectGraph graph) {
 		if (context.Purpose == ProjectionPurpose.Html && TryGetResource(databaseValue.Id, out var databaseResource)
-			&& _repository.TryGetResourceGraph(databaseResource.ID, out var storedGraph))
+			&& _repository.Graphs.TryGet(databaseResource.ID, out var storedGraph))
 			graph = storedGraph;
 		var pages = (graph.Children ?? []).Where(node => node is not null).Select(node => FindObject(context, node.ObjectID)).OfType<Page>().ToArray();
-		// CMS authentication is hosting policy, never a public database column.
-		var cmsDatabaseID = context.Purpose == ProjectionPurpose.Html ? _repository.CMSDatabaseID : null;
+		// CMS authentication is hosting policy, never a public database column. An unregistered CMS keeps its policy.
+		var cmsDatabaseID = context.Purpose == ProjectionPurpose.Html ? _repository.CMSDatabaseID ?? _repository.UnregisteredCMS?.Database : null;
 		var omitAuthentication = !string.IsNullOrWhiteSpace(cmsDatabaseID) && NormalizeID(databaseValue.Id) == NormalizeID(cmsDatabaseID);
 		var columns = pages.SelectMany(pageValue => pageValue.Properties ?? new Dictionary<string, PropertyValue>())
 			.Where(pair => !omitAuthentication || pair.Key != Constants.AuthenticationPropertyName)
-			.DistinctBy(pair => pair.Key).Select(pair => new R.DatabaseColumn {
+			.DistinctBy(pair => pair.Key).Select(pair => new DatabaseColumn {
 				Key = pair.Key,
 				Label = pair.Key,
 				Type = pair.Value?.Type.ToString() ?? "empty"
 			}).ToArray();
-		return new R.DatabaseBlock {
-			Metadata = new R.Metadata { SourceId = databaseValue.Id, ObjectType = "database", Type = "database" },
+		return new DatabaseBlock {
+			Metadata = new Metadata { SourceId = databaseValue.Id, ObjectType = "database", Type = "database" },
 			Columns = columns,
-			Rows = pages.Select(pageValue => new R.DatabaseRow {
+			Rows = pages.Select(pageValue => new DatabaseRow {
 				Metadata = Metadata(context, pageValue, pageValue.Id),
 				Cells = columns.Select(column => pageValue.Properties is not null && pageValue.Properties.TryGetValue(column.Key, out var property)
 					? MapValue(context, pageValue, property, 0) : new EmptyValue()).ToArray()
@@ -107,7 +106,7 @@ public sealed partial class NotionRenderModelBuilder {
 			EmailPropertyValue item => new LinkValue { Url = string.IsNullOrWhiteSpace(item.Email) ? null : "mailto:" + item.Email, Label = item.Email ?? string.Empty },
 			FilesPropertyValue item => new FilesValue { Files = (item.Files ?? []).Select(file => MapFileValue(context, file)).ToArray() },
 			FormulaPropertyValue item => new ComputedValue { Value = MapFormula(item.Formula) },
-			MultiSelectPropertyValue item => new ChoiceValue { Choices = (item.MultiSelect ?? []).Where(option => option is not null).Select(option => new R.Choice { Label = option.Name ?? string.Empty, Color = MapColor(option.Color) }).ToArray() },
+			MultiSelectPropertyValue item => new ChoiceValue { Choices = (item.MultiSelect ?? []).Where(option => option is not null).Select(option => new Choice { Label = option.Name ?? string.Empty, Color = MapColor(option.Color) }).ToArray() },
 			NumberPropertyValue item => new NumberValue { Number = item.Number },
 			PeoplePropertyValue item => new PeopleValue { People = (item.People ?? []).Select(MapPerson).ToArray() },
 			PhoneNumberPropertyValue item => Literal(item.PhoneNumber),
@@ -121,8 +120,8 @@ public sealed partial class NotionRenderModelBuilder {
 					_ => new UnsupportedValue { Diagnostic = Diagnostic(item.Rollup) }
 				}
 			},
-			SelectPropertyValue item => item.Select is null ? new EmptyValue() : new ChoiceValue { Choices = [new R.Choice { Label = item.Select.Name ?? string.Empty, Color = MapColor(item.Select.Color) }] },
-			StatusPropertyValue item => item.Status is null ? new EmptyValue() : new ChoiceValue { Choices = [new R.Choice { Label = item.Status.Name ?? string.Empty, Color = MapColor(item.Status.Color?.ToString()) }] },
+			SelectPropertyValue item => item.Select is null ? new EmptyValue() : new ChoiceValue { Choices = [new Choice { Label = item.Select.Name ?? string.Empty, Color = MapColor(item.Select.Color) }] },
+			StatusPropertyValue item => item.Status is null ? new EmptyValue() : new ChoiceValue { Choices = [new Choice { Label = item.Status.Name ?? string.Empty, Color = MapColor(item.Status.Color?.ToString()) }] },
 			TitlePropertyValue => new ReferenceValue { IsBlock = true, References = [Reference(context, pageValue.Id, true)] },
 			UrlPropertyValue item => new LinkValue { Url = context.Purpose == ProjectionPurpose.Text ? item.Url : ResolveUrl(context.Resource, item.Url, context.OutputDirectory), Label = item.Url ?? string.Empty },
 			_ => new UnsupportedValue { Diagnostic = Diagnostic(property) }
@@ -137,8 +136,8 @@ public sealed partial class NotionRenderModelBuilder {
 		_ => new UnsupportedValue { Diagnostic = Diagnostic(formula) }
 	};
 
-	private R.MediaBlock MapFileValue(ProjectionContext context, FileObjectWithName file) => new() {
-		Type = R.MediaType.File,
+	private MediaBlock MapFileValue(ProjectionContext context, FileObjectWithName file) => new() {
+		Type = MediaType.File,
 		FileName = file?.Name ?? string.Empty,
 		Url = context.Purpose == ProjectionPurpose.Text ? string.Empty : ResolveMediaUrl(context.Resource, file, context.OutputDirectory)
 	};
@@ -147,9 +146,9 @@ public sealed partial class NotionRenderModelBuilder {
 
 	private static string ChompSeconds(string value) => value?.EndsWith(":00", StringComparison.Ordinal) == true ? value[..^3] : value ?? string.Empty;
 
-	private static R.Person MapPerson(User userValue) => new() { Name = userValue?.Name ?? string.Empty, Email = userValue?.Person?.Email };
+	private static Sphere10.Framework.Web.VisualRenderer.Person MapPerson(User userValue) => new() { Name = userValue?.Name ?? string.Empty, Email = userValue?.Person?.Email };
 
-	private static R.Date MapDate(global::Notion.Client.Date dateValueValue) => dateValueValue is null ? null : new() { Start = dateValueValue.Start, End = dateValueValue.End, TimeZone = dateValueValue.TimeZone, IncludeTime = dateValueValue.IncludeTime };
+	private static Sphere10.Framework.Web.VisualRenderer.Date MapDate(global::Notion.Client.Date dateValueValue) => dateValueValue is null ? null : new() { Start = dateValueValue.Start, End = dateValueValue.End, TimeZone = dateValueValue.TimeZone, IncludeTime = dateValueValue.IncludeTime };
 
 	private static string PersonText(User userValue) => !string.IsNullOrWhiteSpace(userValue?.Name) ? $"{userValue.Name} <{userValue.Person?.Email}>" : userValue?.Person?.Email ?? string.Empty;
 

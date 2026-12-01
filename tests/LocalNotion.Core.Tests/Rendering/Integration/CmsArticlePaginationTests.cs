@@ -16,7 +16,7 @@ using LocalNotion.Core;
 using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -165,7 +165,7 @@ public class CmsArticlePaginationTests {
 		Assert.That(links.Count(template => template.Template == "articles_page_active"), Is.EqualTo(1));
 		Assert.That(links.Where(template => template.Template == "articles_page_link").Select(template => template.Tokens["label"]),
 			Does.Contain("Previous").And.Contain("Next").And.Contain("1").And.Contain(((count + 19) / 20).ToString()));
-		var html = new R.HtmlRenderer().Render(Builder().Build(_listing, 6)).Html;
+		var html = new HtmlRenderer().Render(Builder().Build(_listing, 6)).Html;
 		Assert.That(new HtmlParser().ParseDocument(html).QuerySelectorAll(".article-summary"), Has.Length.EqualTo(20));
 		Assert.That(html.Length, Is.LessThan(100000), "The output contains one summary slice and a bounded pager, not the complete publication.");
 	}
@@ -314,18 +314,18 @@ public class CmsArticlePaginationTests {
 		SetContent(_articles[0], blocks);
 		var item = _repository.CMSItems.Single(candidate => candidate.Slug == _articles[0].CMSProperties.CustomSlug);
 		var document = Builder().Build(item);
-		Assert.That(document.Children.OfType<R.BreadcrumbBlock>().Count(), Is.EqualTo(1));
-		Assert.That(document.Children.OfType<R.TableOfContentsBlock>().Count(), Is.EqualTo(1));
-		Assert.That(document.Children.OfType<R.HeadingBlock>().Select(heading => heading.Level), Is.EqualTo(new[] { 1, 2, 3 }));
-		var html = new R.HtmlRenderer().Render(document).Html;
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Count(), Is.EqualTo(1));
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>().Count(), Is.EqualTo(1));
+		Assert.That(document.Children.OfType<HeadingBlock>().Select(heading => heading.Level), Is.EqualTo(new[] { 1, 2, 3 }));
+		var html = new HtmlRenderer().Render(document).Html;
 		var navigation = new HtmlParser().ParseDocument(html).QuerySelectorAll("nav")
 			.Where(node => node.GetAttribute("aria-label") == "breadcrumb" || node.ClassList.Contains("ln-toc")).ToArray();
 		Assert.That(navigation.Select(node => node.ClassList.Contains("ln-toc") ? "toc" : "breadcrumb"), Is.EqualTo(new[] { "breadcrumb", "toc" }));
 		foreach (var authoredBlock in blocks.Where(block => block is global::Notion.Client.BreadcrumbBlock or global::Notion.Client.TableOfContentsBlock))
 			Assert.That(navigation.Select(node => node.Id), Does.Contain(Guid.Parse(authoredBlock.Id).ToString("N")));
-		foreach (var heading in document.Children.OfType<R.HeadingBlock>())
+		foreach (var heading in document.Children.OfType<HeadingBlock>())
 			Assert.That(html, Does.Contain("id=\"" + heading.Metadata.Anchor + "\""));
-		Assert.That(_repository.GetEditableResourceGraph(_articles[0].ID).Children.Select(child => child.ObjectID), Is.EqualTo(blocks.Select(block => block.Id)));
+		Assert.That(_repository.Graphs.Get(_articles[0].ID).Children.Select(child => child.ObjectID), Is.EqualTo(blocks.Select(block => block.Id)));
 		Assert.That(item.Slug, Is.EqualTo("articles/topic/article-1"));
 	}
 
@@ -339,11 +339,11 @@ public class CmsArticlePaginationTests {
 		var item = _repository.CMSItems.Single(candidate => candidate.ItemType == CMSItemType.Page);
 		var document = Builder().Build(item);
 		Assert.That(document.Children.Select(node => node.GetType()), Is.EqualTo(new[] {
-			typeof(R.ParagraphBlock), typeof(R.BreadcrumbBlock), typeof(R.TableOfContentsBlock), typeof(R.HeadingBlock)
+			typeof(Sphere10.Framework.Web.VisualRenderer.ParagraphBlock), typeof(Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock), typeof(Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock), typeof(HeadingBlock)
 		}));
-		Assert.That(document.Children.OfType<R.ParagraphBlock>().Single().Text.OfType<R.TextInline>().Single().Text, Is.EqualTo("Authored introduction"));
-		Assert.That(document.Children.OfType<R.BreadcrumbBlock>().Single().Metadata.Anchor, Is.EqualTo(Guid.Parse(breadcrumb.Id).ToString("N")));
-		Assert.That(_repository.GetEditableResourceGraph(_articles[0].ID).Children.Select(child => child.ObjectID), Is.EqualTo(new[] { intro.Id, breadcrumb.Id, heading.Id }));
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>().Single().Text.OfType<TextInline>().Single().Text, Is.EqualTo("Authored introduction"));
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Single().Metadata.Anchor, Is.EqualTo(Guid.Parse(breadcrumb.Id).ToString("N")));
+		Assert.That(_repository.Graphs.Get(_articles[0].ID).Children.Select(child => child.ObjectID), Is.EqualTo(new[] { intro.Id, breadcrumb.Id, heading.Id }));
 	}
 
 	[Test]
@@ -352,12 +352,12 @@ public class CmsArticlePaginationTests {
 		SetContent(_articles[0], new HeadingOneBlock { Id = Guid.NewGuid().ToString("D"), Heading_1 = new() { RichText = [Text("   ")] } });
 		var item = _repository.CMSItems.Single(candidate => candidate.ItemType == CMSItemType.Page);
 		var article = Builder().Build(item);
-		Assert.That(article.Children.OfType<R.BreadcrumbBlock>().Count(), Is.EqualTo(1));
-		Assert.That(article.Children.OfType<R.TableOfContentsBlock>(), Is.Empty);
+		Assert.That(article.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Count(), Is.EqualTo(1));
+		Assert.That(article.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>(), Is.Empty);
 		_listing.Parts = [];
 		var normal = Builder().Build(item);
-		Assert.That(normal.Children.OfType<R.BreadcrumbBlock>(), Is.Empty);
-		Assert.That(normal.Children.OfType<R.TableOfContentsBlock>(), Is.Empty);
+		Assert.That(normal.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>(), Is.Empty);
+		Assert.That(normal.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>(), Is.Empty);
 	}
 
 	private async Task CreateRepository(int count, LocalNotionMode mode = LocalNotionMode.Online, string[] categories = null) {
@@ -367,15 +367,15 @@ public class CmsArticlePaginationTests {
 		var databaseId = Guid.NewGuid().ToString("D");
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: databaseId,
 			pathProfile: new LocalNotionPathProfile { Mode = mode, BaseUrl = mode == LocalNotionMode.Online ? "https://example.test/content/" : "" }, logger: new NoOpLogger());
-		_repository.AddObject(new Database { Id = databaseId });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseId });
-		_repository.AddResource(new LocalNotionDatabase { ID = databaseId, Name = "cms", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString("N") });
+		_repository.Objects.Create(new Database { Id = databaseId });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
+		_repository.Resources.Create(new LocalNotionDatabase { ID = databaseId, Name = "cms", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString("N") });
 		_articles = Enumerable.Range(1, count).Select(index => {
 			var page = new LocalNotionPage {
 				ID = Guid.NewGuid().ToString("D"), Name = "Article " + index, Title = "Article " + index, ParentResourceID = databaseId,
 				Keywords = [], CreatedOn = new DateTime(2026, 1, 1), LastEditedOn = new DateTime(2026, 1, 2)
 			};
-			_repository.AddResource(page);
+			_repository.Resources.Create(page);
 			page.CMSProperties = new CMSProperties {
 				PageType = CMSPageType.Page, CustomSlug = articleCategorySlug + "/article-" + index, Root = categories[0],
 				Category1 = categories.ElementAtOrDefault(1), Category2 = categories.ElementAtOrDefault(2), Category3 = categories.ElementAtOrDefault(3),
@@ -390,15 +390,15 @@ public class CmsArticlePaginationTests {
 	}
 
 	private void SetContent(LocalNotionPage page, params IBlock[] blocks) {
-		if (!_repository.ContainsObject(page.ID))
-			_repository.AddObject(new Page { Id = page.ID });
+		if (!_repository.Objects.Contains(page.ID))
+			_repository.Objects.Create(new Page { Id = page.ID });
 		foreach (var block in blocks)
-			_repository.AddObject(block);
+			_repository.Objects.Create(block);
 		var graph = new NotionObjectGraph { ObjectID = page.ID, Children = blocks.Select(block => new NotionObjectGraph { ObjectID = block.Id }).ToArray() };
-		if (_repository.ContainsResourceGraph(page.ID))
-			_repository.UpdateResourceGraph(graph);
+		if (_repository.Graphs.Contains(page.ID))
+			_repository.Graphs.Update(graph);
 		else
-			_repository.AddResourceGraph(graph);
+			_repository.Graphs.Create(graph);
 	}
 
 	private CmsRenderModelBuilder Builder() => new CmsRenderModelBuilder(_repository, Path.Combine(_root, "cms"));
@@ -407,19 +407,19 @@ public class CmsArticlePaginationTests {
 
 	private static RichTextText Text(string text) => new RichTextText { Text = new() { Content = text }, PlainText = text };
 
-	private static R.TemplateBlock[] Summaries(R.DocumentBlock document)
+	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock[] Summaries(DocumentBlock document)
 		=> Templates(document).Where(template => template.Template is "articles_summary" or "articles_summary_alt").ToArray();
 
-	private static IEnumerable<R.TemplateBlock> Templates(R.VisualNode node) {
-		if (node is R.TemplateBlock template) {
+	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
+		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
 			yield return template;
 			foreach (var nested in template.Slots.Values.SelectMany(Templates))
 				yield return nested;
 		}
 		var children = node switch {
-			R.DocumentBlock document => document.Children,
-			R.GroupBlock group => group.Children,
-			_ => Array.Empty<R.VisualNode>()
+			DocumentBlock document => document.Children,
+			GroupBlock group => group.Children,
+			_ => Array.Empty<VisualNode>()
 		};
 		foreach (var nested in children.SelectMany(Templates))
 			yield return nested;

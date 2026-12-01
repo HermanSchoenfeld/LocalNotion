@@ -6,10 +6,10 @@
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
-using LocalNotion.Core.Repository;
 using Notion.Client;
 using Sphere10.Framework;
 using Sphere10.Framework.Data;
+using Sphere10.Framework.Web.VisualRenderer;
 using System.Linq;
 
 namespace LocalNotion.Core;
@@ -24,24 +24,12 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 	public event EventHandlerEx<object> Saved;
 	public event EventHandlerEx<object> Clearing;
 	public event EventHandlerEx<object> Cleared;
-	public event EventHandlerEx<object, string> ResourceAdding;
-	public event EventHandlerEx<object, LocalNotionResource> ResourceAdded;
-	public event EventHandlerEx<object, string> ResourceUpdating;
-	public event EventHandlerEx<object, LocalNotionResource> ResourceUpdated;
-	public event EventHandlerEx<object, string> ResourceRemoving;
-	public event EventHandlerEx<object, LocalNotionResource> ResourceRemoved;
-
-	private record RetiredRender(string ResourceID, RenderType RenderType);
 
 	protected LocalNotionRegistry Registry;
-	// Render addresses of resources removed in this session; a re-added copy at another address keeps the old one as a redirect.
-	private readonly Dictionary<RetiredRender, string> _retiredRenders = new();
-	private ReverseGuidStringFileStore _objectStore;
-	private ReverseGuidStringFileStore _graphStore;
-	
-	private ICache<string, LocalNotionResource> _resourcesByNID;
-	private ICache<string, CachedSlug> _renderBySlug;
-	private ICache<string, LocalNotionEditableResource> _resourceByName;
+	// The three parts of the repository, which exist once it is loaded.
+	private ObjectRepository _objects;
+	private GraphRepository _graphs;
+	private ResourceRepository _resources;
 	private readonly MulticastLogger _logger;
 	private readonly string _registryPath;
 	private bool _disposed;
@@ -58,11 +46,9 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		// These are set when loaded
 		_registryPath = registryFile;
 		Registry = null;
-		_objectStore = null;
-		_graphStore = null;
-		_resourcesByNID = null;
-		_renderBySlug = null;
-		_resourceByName = null;
+		_objects = null;
+		_graphs = null;
+		_resources = null;
 		Paths = null;
 	}
 
@@ -82,6 +68,14 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		}
 	}
 
+	/// <inheritdoc />
+	public ThemeHosting ThemeHosting {
+		get {
+			CheckLoaded();
+			return Registry.ThemeHosting;
+		}
+	}
+
 	public IPathResolver Paths { get; private set; }
 
 	public string DefaultNotionApiKey {
@@ -98,6 +92,14 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		}
 	}
 
+	/// <inheritdoc />
+	public UnregisteredCMS UnregisteredCMS {
+		get {
+			CheckLoaded();
+			return Registry.UnregisteredCMS;
+		}
+	}
+
 	//public string CMSDataSourceID {
 	//	get {
 	//		CheckLoaded();
@@ -105,24 +107,27 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 	//	}
 	//}
 
-	public IEnumerable<string> Objects {
+	/// <inheritdoc />
+	public IObjectRepository Objects {
 		get {
 			CheckLoaded();
-			return _objectStore.FileKeys;
+			return _objects;
 		}
 	}
 
-	public IEnumerable<string> Graphs {
+	/// <inheritdoc />
+	public IGraphRepository Graphs {
 		get {
 			CheckLoaded();
-			return _graphStore.FileKeys;
+			return _graphs;
 		}
 	}
 
-	public IEnumerable<LocalNotionResource> Resources {
+	/// <inheritdoc />
+	public IResourceRepository Resources {
 		get {
 			CheckLoaded();
-			return Registry.Resources;
+			return _resources;
 		}
 	}
 
@@ -153,9 +158,11 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 
 	public bool RequiresLoad { get; private set; }
 
-	public bool RequiresSave { get; protected set; }
+	/// <summary>Whether the registry has changes that are not on disk. The parts of the repository set it when they change what the registry records.</summary>
+	public bool RequiresSave { get; protected internal set; }
 
-	protected bool SuppressNotifications { get; set; }
+	/// <summary>True while the repository is cleared, when neither it nor its parts tell anyone of the changes.</summary>
+	protected internal bool SuppressNotifications { get; set; }
 
 	public static async Task<LocalNotionRepository> CreateNew(
 		string repoPath,
@@ -167,11 +174,13 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		GitSettings gitSettings = null,
 		NGinxSettings nginxSettings = null,
 		ApacheSettings apacheSettings = null,
-		ILogger logger = null
+		ILogger logger = null,
+		ThemeHosting themeHosting = ThemeHosting.Cdn
 	) {
 		Guard.ArgumentNotNull(repoPath, nameof(repoPath));
 		Guard.DirectoryExists(repoPath);
 		Guard.Ensure(cmsDatabaseID is null || LocalNotionHelper.IsValidObjectID(cmsDatabaseID), "Invalid CMS Database ID");
+		Guard.Argument(Enum.IsDefined(themeHosting), nameof(themeHosting), "Unknown theme hosting");
 		if (cmsDatabaseID != null)
 			cmsDatabaseID = LocalNotionHelper.SanitizeObjectID(cmsDatabaseID);
 
@@ -194,6 +203,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			NotionApiKey = notionApiKey,
 			CMSDatabase = cmsDatabaseID ,
 			DefaultThemes = themes,
+			ThemeHosting = themeHosting,
 			Paths = pathProfile,
 			LogLevel = logLevel,
 			Resources = Array.Empty<LocalNotionResource>(),
@@ -336,52 +346,6 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			Paths.GetRepositoryPath(FileSystemPathType.Absolute)
 		);
 
-		// create the resource lookup table
-		_resourcesByNID = new BulkFetchActionCache<string, LocalNotionResource>( 
-			() => {
-				var cachedValues = new Dictionary<string, LocalNotionResource>();
-				foreach(var resource in Registry.Resources) {
-					if (cachedValues.ContainsKey(resource.ID))
-							throw new InvalidOperationException($"Duplicate resource ID found in repository: {resource.ID}");
-					cachedValues[resource.ID] = resource;
-
-					// We store the local notion database under the primary datasource id as well, as a hack
-					if (resource is LocalNotionDatabase lnd) {
-						if (cachedValues.ContainsKey(lnd.PrimaryDataSourceID))
-							throw new InvalidOperationException($"A conflicting resource was found for DataSourceID: {lnd.PrimaryDataSourceID}");
-						cachedValues[lnd.PrimaryDataSourceID] = resource;
-					} 					
-				}
-				return cachedValues;
-			}
-		);
-
-		// Create the slug lookup table
-		_renderBySlug = new BulkFetchActionCache<string, CachedSlug>( 
-			() => Registry
-			      .Resources
-			      .SelectMany(resource => resource.Renders.Select(render => (render.Value.Slug, resource, render)))
-			      .Concat(
-				      Registry
-					      .Resources
-					      .Where(r => r is LocalNotionPage { CMSProperties.CustomSlug: not null })
-					      .Cast<LocalNotionPage>()
-					      .Where(x => x.Renders.ContainsKey(RenderType.HTML))
-					      .Select(x => (x.CMSProperties.CustomSlug, (LocalNotionResource)x, x.Renders.Single(z => z.Key == RenderType.HTML)))
-			      )
-			      .Distinct(x => x.Item1, StringComparer.InvariantCultureIgnoreCase) 
-			      .ToDictionary(x => x.Item1, x => new CachedSlug(x.Item2.ID, x.Item3.Key, x.Item1), StringComparer.InvariantCultureIgnoreCase) // possible exception if duplicate slug found in repo
-		);
-
-		//// Create name lookup table
-		_resourceByName = new BulkFetchActionCache<string, LocalNotionEditableResource>(
-			() => Registry
-			      .Resources
-			      .Where(r => r is LocalNotionEditableResource)
-			      .Cast<LocalNotionEditableResource>()
-			      .ToDictionary(r => r.Name)
-		);
-
 		// Prepare repository logger
 		_logger.Add(
 			new ThreadIdLogger(new TimestampLogger(new RollingFileLogger(Path.Combine(Paths.GetInternalResourceFolderPath(InternalResourceType.Logs, FileSystemPathType.Absolute), Constants.DefaultLogFilename)))) {
@@ -390,11 +354,10 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		);
 		SystemLog.RegisterLogger(_logger);
 
-		// Create object store
-		_objectStore = new ReverseGuidStringFileStore(Paths.GetInternalResourceFolderPath(InternalResourceType.Objects, FileSystemPathType.Absolute), LocalNotionHelper.ObjectGuidToId, LocalNotionHelper.ObjectIdToGuid, fileExtension: ".json" );
-		
-		// Create graph store
-		_graphStore = new ReverseGuidStringFileStore(Paths.GetInternalResourceFolderPath(InternalResourceType.Graphs, FileSystemPathType.Absolute), LocalNotionHelper.ObjectGuidToId, LocalNotionHelper.ObjectIdToGuid, fileExtension: ".json" );
+		// Open the Notion objects, their graphs and the resources that the registry records
+		_objects = new ObjectRepository(this);
+		_graphs = new GraphRepository(this);
+		_resources = new ResourceRepository(this, Registry, _objects, _graphs);
 
 		RequiresLoad = false;
 
@@ -436,13 +399,98 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		NotifyChanged();
 	}
 
+	/// <inheritdoc />
+	public void UpdateCMSDatabase(string databaseID) {
+		// An unchanged setting leaves the repository as it is.
+		CheckLoaded();
+		if (databaseID != null)
+			databaseID = LocalNotionHelper.SanitizeObjectID(databaseID);
+		if (Registry.CMSDatabase == databaseID)
+			return;
+
+		// One repository publishes one website, so what was pulled from two CMS databases must not meet in it.
+		var kept = Registry.UnregisteredCMS;
+		if (databaseID != null) {
+			Guard.Ensure(Registry.CMSDatabase is null, $"The repository already has the CMS database '{Registry.CMSDatabase}'.");
+			Guard.Ensure(kept is null || kept.Database == databaseID || kept.Items.Length == 0 && !_resources.Contains(kept.Database),
+				$"The repository keeps what was pulled from the CMS database '{kept?.Database}'.");
+		}
+
+		// The website goes with its registration, and comes back with it.
+		NotifyChanging();
+		Registry.UnregisteredCMS = databaseID is null ? new UnregisteredCMS { Database = Registry.CMSDatabase, Items = Registry.CMSItems } : null;
+		Registry.CMSItems = databaseID != null && kept?.Database == databaseID ? kept.Items : [];
+		Registry.CMSDatabase = databaseID;
+		RequiresSave = true;
+		NotifyChanged();
+	}
+
+	/// <inheritdoc />
+	public CMSDatabaseRemoval RemoveCMSDatabase(string databaseID) {
+		// A repository that publishes the database stops before its pages go.
+		CheckLoaded();
+		databaseID = LocalNotionHelper.SanitizeObjectID(databaseID);
+		Guard.Ensure(databaseID == Registry.CMSDatabase || databaseID == Registry.UnregisteredCMS?.Database, $"The repository has no CMS database '{databaseID}'.");
+		if (Registry.CMSDatabase == databaseID)
+			UpdateCMSDatabase(null);
+
+		// Remove the database, everything beneath it and the Notion objects they consist of.
+		var resources = _resources.TryGet(databaseID, out var database)
+			? _resources.Where(resource => _resources.GetAncestry(resource).Contains(database)).ToArray()
+			: [];
+		var objects = resources.SelectMany(_resources.GetObjectIDs).Distinct().ToArray();
+		var named = _resources.FindNamedFiles(objects);
+		foreach (var resource in resources)
+			if (_resources.Contains(resource.ID))
+				_resources.Delete(resource.ID, false);
+		foreach (var objectID in objects)
+			if (_objects.Contains(objectID))
+				_objects.Delete(objectID);
+
+		// A pulled file belongs to no page, so the files go that no other page names. Without any page nothing refers to what is left.
+		var editables = _resources.OfType<LocalNotionEditableResource>().ToArray();
+		var stillNamed = _resources.FindNamedFiles(editables.SelectMany(_resources.GetObjectIDs));
+		var files = _resources.OfType<LocalNotionFile>().Where(file => editables.Length == 0 || named.Contains(file.ID) && !stillNamed.Contains(file.ID)).ToArray();
+		foreach (var file in files)
+			_resources.Delete(file.ID, false);
+		if (editables.Length == 0 && Directory.Exists(Paths.GetInternalResourceFolderPath(InternalResourceType.Objects, FileSystemPathType.Absolute)))
+			_objects.Clear();
+
+		// Remove the website composed of them.
+		var items = Registry.UnregisteredCMS.Items;
+		foreach (var item in items)
+			DeleteCMSRenders(item);
+		var sitemap = Path.Combine(Paths.GetResourceTypeFolderPath(LocalNotionResourceType.CMS, FileSystemPathType.Absolute), Constants.SitemapFileName);
+		if (File.Exists(sitemap))
+			File.Delete(sitemap);
+		Registry.UnregisteredCMS = null;
+		RequiresSave = true;
+		return new CMSDatabaseRemoval(resources.Union(files).ToArray(), items);
+	}
+
+	/// <inheritdoc />
+	public void UpdateThemeHosting(ThemeHosting hosting) {
+		// An unchanged setting leaves the repository as it is.
+		CheckLoaded();
+		if (!Enum.IsDefined(hosting))
+			throw new ArgumentOutOfRangeException(nameof(hosting));
+		if (Registry.ThemeHosting == hosting)
+			return;
+
+		// Use the repository's normal change notifications and save lifecycle.
+		NotifyChanging();
+		Registry.ThemeHosting = hosting;
+		RequiresSave = true;
+		NotifyChanged();
+	}
+
 	public async Task ClearAsync() {
 		NotifyClearing();
 		SuppressNotifications = true;
 		try {
-			await Task.Run(() => _objectStore.Clear());
-			await Task.Run(() => _graphStore.Clear());
-			await Task.Run(() => Resources.Select(r => r.ID).ToArray().ForEach(x => RemoveResource(x, false)));
+			await Task.Run(() => _objects.Clear());
+			await Task.Run(() => _graphs.Clear());
+			await Task.Run(() => _resources.Clear());
 			if (RequiresSave)
 				await SaveAsync();
 		} finally {
@@ -485,7 +533,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		foreach (var resourceFolder in resourceFolders) {
 			var resourceID = Path.GetFileName(resourceFolder);
 			// resource folder exists but is not registered
-			if (!_resourcesByNID.ContainsCachedItem(resourceID))
+			if (!_resources.Contains(resourceID))
 				foldersToRemove.Add(resourceFolder);
 		}
 
@@ -502,388 +550,16 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			await Tools.FileSystem.DeleteDirectoryAsync(folder);
 		}
 
+		// A repository from before files were shared gets the content hash and the users of every file. The lookups still hold what was removed above.
+		_resources.FlushCaches();
+		_resources.HashStoredFiles();
+		_resources.RebuildFileReferences();
+
 		// This can happen when resources are fixed
-		if (RequiresSave) 
+		if (RequiresSave)
 			await SaveAsync();
-		FlushCaches();
+		_resources.FlushCaches();
 	}
-
-	#region Objects
-
-	public bool ContainsObject(string objectID) {
-		CheckLoaded();
-		return _objectStore.ContainsFile(objectID);
-	}
-
-	public bool TryGetObject(string objectID, out IObject @object) {
-		CheckLoaded();
-		var path = _objectStore.GetFilePath(objectID);
-		if (!File.Exists(path)) {
-			@object = null;
-			return false;
-		}
-		@object = Tools.Json.ReadFromFile<IObject>(path);
-		return true;
-	}
-
-	public void AddObject(IObject @object) {
-		CheckLoaded();
-		_objectStore.RegisterFile(@object.Id);
-		Tools.Json.WriteToFile(_objectStore.GetFilePath(@object.Id), @object, FileMode.Create);  // note: RegisterFile creates a blank file
-	}
-
-	public virtual void UpdateObject(IObject @object) {
-		CheckLoaded();
-		Guard.Ensure(ContainsObject(@object.Id), $"Object not found: {@object.Id}");
-		var filePath = _objectStore.GetFilePath(@object.Id);
-		Tools.Json.WriteToFile(filePath, @object, FileMode.Create);
-	}
-
-	public virtual void RemoveObject(string objectID) {
-		CheckLoaded();
-		_objectStore.Delete(objectID);
-	}
-
-	#endregion
-
-	#region Resource Graphs
-
-	public virtual bool ContainsResourceGraph(string resourceID) {
-		CheckLoaded();
-		return _graphStore.ContainsFile(resourceID);
-	}
-
-	public virtual bool TryGetResourceGraph(string resourceID, out NotionObjectGraph graph) {
-		CheckLoaded();
-		if (!_graphStore.ContainsFile(resourceID)) {
-			graph = default;
-			return false;
-		}
-		graph = Tools.Json.ReadFromFile<NotionObjectGraph>(_graphStore.GetFilePath(resourceID));
-		return true;
-	}
-
-	public virtual void AddResourceGraph(NotionObjectGraph pageGraph) {
-		CheckLoaded();
-		Guard.ArgumentNotNull(pageGraph, nameof(pageGraph));
-		_graphStore.RegisterFile(pageGraph.ObjectID);
-		Tools.Json.WriteToFile(_graphStore.GetFilePath(pageGraph.ObjectID), pageGraph);
-	}
-
-	public virtual void UpdateResourceGraph(NotionObjectGraph graph) {
-		CheckLoaded();
-		Guard.Ensure(ContainsResourceGraph(graph.ObjectID), $"Graph not found: {graph.ObjectID}");
-		var filePath = _graphStore.GetFilePath(graph.ObjectID);
-		Tools.Json.WriteToFile(filePath, graph, FileMode.Create);
-	}
-
-	public virtual void RemoveResourceGraph(string resourceID) {
-		CheckLoaded();
-		_graphStore.Delete(resourceID);
-	}
-
-	#endregion
-
-	#region Resources
-
-	public virtual bool ContainsResource(string resourceID) => _resourcesByNID.ContainsCachedItem(resourceID);
-
-	public bool ContainsResourceByName(string name) => _resourceByName.ContainsCachedItem(name);
-
-	public virtual bool TryGetResource(string resourceID, out LocalNotionResource localNotionResource) {
-		CheckLoaded();
-		if (resourceID == null) {
-			localNotionResource = null;
-			return false;
-		}
-
-		if (!_resourcesByNID.ContainsCachedItem(resourceID)) {
-			localNotionResource = null;
-			return false;
-		}
-		localNotionResource = _resourcesByNID[resourceID];
-		return true;
-	}
-
-	public bool TryGetResourceByName(string name, out LocalNotionEditableResource resource) {
-		if (!_resourceByName.ContainsCachedItem(name)) {
-			resource = null;
-			return false;
-		}
-		resource = _resourceByName[name];
-		return true;
-	}
-
-	public virtual void AddResource(LocalNotionResource resource) {
-		CheckLoaded();
-		Guard.ArgumentNotNull(resource, nameof(resource));
-		Guard.Against(_resourcesByNID.ContainsCachedItem(resource.ID), $"Resource '{resource.ID}' already registered");
-
-		if (resource is LocalNotionEditableResource lner) {
-			Guard.Ensure(!string.IsNullOrWhiteSpace(lner.Name), $"Resource name was null or whitespace");
-			Guard.Ensure(!_resourceByName.ContainsCachedItem(lner.Name), $"Resource with name '{lner.Name}' already exists.");
-		}
-
-		if (resource is LocalNotionDatabase lnd) {
-			Guard.Against(_resourcesByNID.ContainsCachedItem(resource.ID), $"Resource '{lnd.PrimaryDataSourceID}' already registered (Data Source ID)");
-		}
-
-		NotifyResourceAdding(resource.ID);
-
-		var resourceFolder = Paths.GetResourceFolderPath(resource.Type, resource.ID, FileSystemPathType.Absolute);
-		var useObjectIDFolder = resource.Type switch {
-			LocalNotionResourceType.File => Registry.Paths.UseFileIDFolders,
-			LocalNotionResourceType.Page => Registry.Paths.UsePageIDFolders,
-			LocalNotionResourceType.Database => Registry.Paths.UseDatabaseIDFolders,
-			LocalNotionResourceType.Workspace => Registry.Paths.UseWorkspaceIDFolders,
-			LocalNotionResourceType.CMS => false,
-			_ => throw new NotSupportedException(resource.Type.ToString())
-		};
-
-		if (useObjectIDFolder) {
-			//Guard.Against(Directory.Exists(resourceFolder), $"Resource '{resource.ID}' path was already existing (dangling resource)");
-			// 2012-02-27 No longer enforce dangling resources, since they aren't cleaned at load time
-			if (Directory.Exists(resourceFolder)) 
-				Tools.FileSystem.DeleteDirectory(resourceFolder);
-			Directory.CreateDirectory(resourceFolder);
-		}
-
-
-		// Update slug cache with CMS properties (if applicable)
-		if (resource is LocalNotionPage { CMSProperties.CustomSlug: not null } lnp && lnp.TryGetRender(RenderType.HTML, out var render)) {
-			_renderBySlug[lnp.CMSProperties.CustomSlug] = new(resource.ID, RenderType.HTML, lnp.CMSProperties.CustomSlug);
-		}
-
-		Registry.Add(resource);
-		FlushCaches();
-		RequiresSave = true;
-
-		// The resource's addresses are live again, and a re-added page keeps its previous address as a redirect.
-		foreach (var existingRender in resource.Renders.Values)
-			RemoveRedirect(existingRender.Slug);
-		if (resource.Type is LocalNotionResourceType.Page or LocalNotionResourceType.Database && _retiredRenders.TryGetValue(new RetiredRender(resource.ID, RenderType.HTML), out var retired)) {
-			// The HTML render may come from a later render command, so its address is calculated from the title now
-			// and corrected when the render is imported.
-			var expected = resource.Renders.TryGetValue(RenderType.HTML, out var html)
-				? html.Slug
-				: CalculateRenderSlug(resource, RenderType.HTML, Paths.CalculateResourceFilePath(resource.Type, resource.ID, resource.Title, RenderType.HTML, FileSystemPathType.Absolute));
-			AddRedirect(retired, expected, RedirectType.Hard, resource.ID);
-		}
-		NotifyResourceAdded(resource);
-	}
-
-	public virtual void UpdateResource(LocalNotionResource resource) {
-		// NOTE: Dangerous implementation. This could result in dangling resources/renders. Only invoke this method
-		// if changing fields
-		Guard.ArgumentNotNull(resource, nameof(resource));
-		Guard.Ensure(TryGetResource(resource.ID, out var resourceInstance),"Resource was not found");
-		Guard.Ensure(resource.Type == resourceInstance.Type, "Cannot update resource type");
-
-		if (resource is LocalNotionEditableResource lner) {
-			Guard.Ensure(!string.IsNullOrWhiteSpace(lner.Name), $"Resource name was null or whitespace");
-			var lnerInstance = (LocalNotionEditableResource)resourceInstance;
-			if (lnerInstance.Name != lner.Name)
-				Guard.Ensure(!_resourceByName.ContainsCachedItem(lner.Name), $"Resource with name '{lner.Name}' already exists.");
-		}
-
-		// Observers must see the stored metadata before the detached replacement is copied.
-		NotifyResourceUpdating(resource.ID);
-		if (resource is LocalNotionEditableResource editable) {
-			var stored = (LocalNotionEditableResource)resourceInstance;
-			stored.Name = editable.Name;
-			stored.CreatedOn = editable.CreatedOn;
-			stored.LastEditedOn = editable.LastEditedOn;
-			stored.Cover = editable.Cover;
-			stored.Thumbnail = editable.Thumbnail;
-			stored.FeatureImageID = editable.FeatureImageID;
-			stored.Keywords = editable.Keywords;
-			stored.Bookmarks = editable.Bookmarks;
-			stored.CMSProperties = editable.CMSProperties;
-		}
-
-		// Std props
-		resourceInstance.Title = resource.Title;
-		resourceInstance.ID = resource.ID;
-		resourceInstance.ParentResourceID = resource.ParentResourceID;
-		resourceInstance.LastSyncedOn = resource.LastSyncedOn;
-		resourceInstance.Renders = resource.Renders;
-		foreach (var render in resourceInstance.Renders.Values)
-			RemoveRedirect(render.Slug);
-
-		// Don't need to do anything
-		FlushCaches();
-		RequiresSave = true;
-		NotifyResourceUpdated(resourceInstance);
-	}
-
-	public virtual void RemoveResource(string resourceID, bool removeChildren) {
-		CheckLoaded();
-		Guard.ArgumentNotNullOrWhitespace(resourceID, nameof(resourceID));
-		if (!_resourcesByNID.ContainsCachedItem(resourceID))
-			throw new InvalidOperationException($"Resource {resourceID} not found");
-		var resource = _resourcesByNID[resourceID];
-
-		NotifyResourceRemoving(resourceID);
-
-		// Remove resource renders, remembering their addresses in case a refreshed copy is added at another one
-		foreach(var render in resource.Renders) {
-			if (!string.IsNullOrWhiteSpace(render.Value.Slug))
-				_retiredRenders[new RetiredRender(resourceID, render.Key)] = render.Value.Slug;
-			RemoveResourceRenderInternal(resource, render.Key, render.Value);
-		}
-
-		// Remove resource folder if any
-		if (Paths.UsesObjectIDSubFolders(resource.Type)) {
-			var resourceFolderPath = Paths.GetResourceFolderPath(resource.Type, resource.ID, FileSystemPathType.Absolute);
-			if (Directory.Exists(resourceFolderPath))
-				Tools.FileSystem.DeleteDirectory(resourceFolderPath);
-		}
-
-		// Remove graph
-		if (_graphStore.ContainsFile(resourceID))
-			_graphStore.Delete(resourceID);
-
-		// Remove any attached files if applicable
-		if (resource is LocalNotionPage page) {
-			if (page.Thumbnail.Type == ThumbnailType.Image && TryFindRenderBySlug(page.Thumbnail.Data, out var attachedFileRender)) 
-				// TODO: reference count decrease (when added)
-				RemoveResource(attachedFileRender.ResourceID, removeChildren);
-			
-			if (!string.IsNullOrWhiteSpace(page.Cover) && TryFindRenderBySlug(page.Cover, out attachedFileRender))
-				RemoveResource(attachedFileRender.ResourceID, removeChildren);
-		}
-
-		// Remove child resource if any
-		if (removeChildren) {
-			foreach(var child in GetChildResources(resourceID))
-				RemoveResource(child.ID, removeChildren);
-		}
-
-		// Remove from caches
-		Registry.Remove(resource);
-		FlushCaches();
-		RequiresSave = true;
-
-		NotifyResourceRemoved(resource);
-	}
-
-	public virtual bool TryGetParentResource(string objectID, out LocalNotionResource parent) {
-		parent = null;
-		if (!TryGetObject(objectID, out var obj)) 
-			return false; 
-
-		var parentID = obj.GetParent()?.Id;
-		if (string.IsNullOrWhiteSpace(parentID)) 
-			return false;
-
-		return TryGetResource(parentID, out parent) || TryGetParentResource(parentID, out parent);
-
-	}
-
-	public virtual IEnumerable<LocalNotionResource> GetChildResources(string resourceID) 
-		=> Resources.Where(x => x.ParentResourceID == resourceID).ToArray();  // ToArray ensures enumeration completes as 
-
-	#endregion
-
-	#region Renders
-
-	public virtual bool ContainsResourceRender(string resourceID, RenderType renderType) {
-		Guard.ArgumentNotNull(resourceID, nameof(resourceID));
-		if (!TryGetResource(resourceID, out var resource))
-			return false;
-
-		if (!resource.Renders.TryGetValue(renderType, out var render))
-			return false;
-
-		var file = Path.GetFullPath(render.LocalPath, Paths.GetRepositoryPath(FileSystemPathType.Absolute));
-		return File.Exists(file);
-	}
-
-	public virtual bool TryFindRenderBySlug(string slug, out CachedSlug result) {
-		 if (!_renderBySlug.ContainsCachedItem(slug)) {
-			result = null;
-			return false;
-		}
-		result = _renderBySlug[slug];
-		return true;
-	}
-
-	public virtual string ImportResourceRender(string resourceID, RenderType renderType, string renderedFile) {
-		Guard.ArgumentNotNull(resourceID, nameof(resourceID));
-		Guard.ArgumentNotNull(renderedFile, nameof(renderedFile));
-		Guard.FileExists(renderedFile);
-		CheckLoaded();
-		
-		var resource = this.GetResource(resourceID);
-		NotifyResourceUpdating(resourceID);
-		string resourceRenderPath = null;
-		if (resource.Renders.ContainsKey(renderType)) {
-			// Remove existing render
-			var render = resource.Renders[renderType];
-			resourceRenderPath = Path.GetFullPath(render.LocalPath, Paths.GetRepositoryPath(FileSystemPathType.Absolute));
-			if (File.Exists(resourceRenderPath))
-				File.Delete(resourceRenderPath);
-			resource.Renders.Remove(renderType);
-		}
-
-		// Try to re-use prior render path (in ebook path profiles, we may have conflicting filenames so this ensures same filename is used)
-		if (resourceRenderPath == null) {
-			resourceRenderPath = Paths.CalculateResourceFilePath(resource.Type, resource.ID, resource.Title, renderType, FileSystemPathType.Absolute);
-			resourceRenderPath = Paths.ResolveConflictingFilePath(resourceRenderPath);
-		}
-		Tools.FileSystem.CopyFile(renderedFile, resourceRenderPath, true, true);
-		var renderEntry =  new RenderEntry {
-			LocalPath = Path.GetRelativePath(Paths.GetRepositoryPath(FileSystemPathType.Absolute), resourceRenderPath),
-			Slug = CalculateRenderSlug(resource, renderType, resourceRenderPath)
-		};
-		resource.Renders[renderType] =renderEntry;
-		FlushCaches();
-		RequiresSave = true;
-
-		// The render's address is live. A render replacing one of a removed copy keeps the old address as a redirect.
-		if (_retiredRenders.Remove(new RetiredRender(resourceID, renderType), out var retired))
-			AddRedirect(retired, renderEntry.Slug, RedirectType.Hard, resourceID);
-		RemoveRedirect(renderEntry.Slug);
-		NotifyResourceUpdated(resource);
-		return resourceRenderPath;
-
-	}
-
-	public virtual void RemoveResourceRender(string resourceID, RenderType renderType) {
-		CheckLoaded();
-		var resource = this.GetResource(resourceID);
-		if (!resource.Renders.TryGetValue(renderType, out var render))
-			return;
-		NotifyResourceUpdating(resourceID);
-		RemoveResourceRenderInternal(resource, renderType, render);
-		NotifyResourceUpdated(resource);
-	}
-
-	public string CalculateRenderSlug(LocalNotionResource resource, RenderType render, string renderedFilename) {
-		var slugBuilder = new List<string>();
-
-		// Add resource type folder part (if has one)
-		var resourceTypeFolder = Paths.GetResourceTypeFolderPath(resource.Type, FileSystemPathType.Relative);
-		if (!string.IsNullOrWhiteSpace(resourceTypeFolder))
-			slugBuilder.Add(resourceTypeFolder);
-			
-		// Add object if folder (if has one)
-		if (Paths.UsesObjectIDSubFolders(resource.Type))
-			slugBuilder.Add(LocalNotionHelper.SanitizeSlug(resource.ID));
-
-		if (render == RenderType.File) {
-			// use proper filename
-			renderedFilename = Tools.FileSystem.GetCaseCorrectFilePath(renderedFilename);
-			slugBuilder.Add(Path.GetFileName(renderedFilename));
-		} else {
-			// add HTML/PDF file without extension and lowercase
-			slugBuilder.Add(LocalNotionHelper.SanitizeSlug(Path.GetFileNameWithoutExtension(renderedFilename)));
-		}
-			
-		return slugBuilder.ToDelimittedString("/");
-	}
-
-	#endregion
 
 	#region Redirects
 
@@ -923,16 +599,71 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 
 	#endregion
 
+	/// <summary>
+	/// Marks the repository as changing and runs its handling of a resource that is about to be added, before the resources raise their event. False while
+	/// notifications are suppressed, and the resources then raise no event either.
+	/// </summary>
+	internal bool NotifyResourceAdding(string resourceID) {
+		if (SuppressNotifications)
+			return false;
+		NotifyChanging();
+		OnResourceAdding(resourceID);
+		return true;
+	}
+
+	/// <summary>Marks the repository as changed and runs its handling of an added resource. False while notifications are suppressed.</summary>
+	internal bool NotifyResourceAdded(LocalNotionResource resource) {
+		if (SuppressNotifications)
+			return false;
+		NotifyChanged();
+		OnResourceAdded(resource);
+		return true;
+	}
+
+	/// <summary>Marks the repository as changing and runs its handling of a resource that is about to change. False while notifications are suppressed.</summary>
+	internal bool NotifyResourceUpdating(string resourceID) {
+		if (SuppressNotifications)
+			return false;
+		NotifyChanging();
+		OnResourceUpdating(resourceID);
+		return true;
+	}
+
+	/// <summary>Marks the repository as changed and runs its handling of a changed resource. False while notifications are suppressed.</summary>
+	internal bool NotifyResourceUpdated(LocalNotionResource resource) {
+		if (SuppressNotifications)
+			return false;
+		NotifyChanged();
+		OnResourceUpdated(resource);
+		return true;
+	}
+
+	/// <summary>Marks the repository as changing and runs its handling of a resource that is about to be removed. False while notifications are suppressed.</summary>
+	internal bool NotifyResourceRemoving(string resourceID) {
+		if (SuppressNotifications)
+			return false;
+		NotifyChanging();
+		OnResourceRemoving(resourceID);
+		return true;
+	}
+
+	/// <summary>Marks the repository as changed and runs its handling of a removed resource. False while notifications are suppressed.</summary>
+	internal bool NotifyResourceRemoved(LocalNotionResource resource) {
+		if (SuppressNotifications)
+			return false;
+		NotifyChanged();
+		OnResourceRemoved(resource);
+		return true;
+	}
+
 	protected override void DisposeInternal() {
 		if (_disposed)
 			return;
 		_disposed = true;
-		_resourceByName?.Purge();
-		_resourcesByNID?.Purge();
+		_resources?.Dispose();
 		Registry = null;
-		_objectStore?.Dispose();
-		_graphStore?.Dispose();
-		_renderBySlug?.Purge();
+		_objects?.Dispose();
+		_graphs?.Dispose();
 	}
 
 	protected async Task SaveInternal_PersistPhase(string registryFile) {
@@ -1005,18 +736,21 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 	}
 
 	/// <summary>Whether a request for <paramref name="address"/> is answered by content, which a redirect must never replace.</summary>
-	protected virtual bool IsLiveAddress(string address) => TryFindRenderBySlug(address, out _);
+	protected virtual bool IsLiveAddress(string address) => _resources.TryFindRenderBySlug(address, out _);
+
+	/// <summary>Deletes the files of a website page.</summary>
+	protected void DeleteCMSRenders(CMSItem cmsItem) {
+		// An article listing has several, and a library has its index file as well.
+		foreach (var path in cmsItem.OutputPaths) {
+			var renderFile = Path.GetFullPath(path, Paths.GetRepositoryPath(FileSystemPathType.Absolute));
+			if (File.Exists(renderFile)) {
+				Logger.Info($"Deleting CMS render '{renderFile}'");
+				Tools.FileSystem.DeleteFile(renderFile);
+			}
+		}
+	}
 
 	protected static string NormalizeAddress(string address) => Tools.Url.StripAnchorTag(address ?? string.Empty).Trim('/');
-
-	protected void RemoveResourceRenderInternal(LocalNotionResource resource, RenderType renderType, RenderEntry render) {
-		var fileToDelete = Path.GetFullPath(render.LocalPath, Paths.GetRepositoryPath(FileSystemPathType.Absolute));
-		if (File.Exists(fileToDelete))
-			File.Delete(fileToDelete);
-		resource.Renders.Remove(renderType);
-		FlushCaches();
-		RequiresSave = true;
-	}
 
 	protected virtual void OnLoading() {
 	}
@@ -1127,67 +861,14 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		Cleared?.Invoke(this);
 	}
 
-	protected void NotifyResourceAdding(string resourceID) {
-		if (SuppressNotifications)
-			return;
-		NotifyChanging();
-		OnResourceAdding(resourceID);
-		ResourceAdding?.Invoke(this, resourceID);
-	}
-	
-	protected void NotifyResourceAdded(LocalNotionResource resource) {
-		if (SuppressNotifications)
-			return;
-		NotifyChanged();
-		OnResourceAdded(resource);
-		ResourceAdded?.Invoke(this, resource);
-	}
-
-	protected void NotifyResourceUpdating(string resourceID) {
-		if (SuppressNotifications)
-			return;
-		NotifyChanging();
-		OnResourceUpdating(resourceID);
-		ResourceUpdating?.Invoke(this, resourceID);
-	}
-	
-	protected void NotifyResourceUpdated(LocalNotionResource resource) {
-		if (SuppressNotifications)
-			return;
-		NotifyChanged();
-		OnResourceUpdated(resource);
-		ResourceUpdated?.Invoke(this, resource);
-	}
-
-	protected void NotifyResourceRemoving(string resourceID) {
-		if (SuppressNotifications)
-			return;
-		NotifyChanging();
-		OnResourceRemoving(resourceID);
-		ResourceRemoving?.Invoke(this, resourceID);
-	}
-	
-	protected virtual void NotifyResourceRemoved(LocalNotionResource resource) {
-		if (SuppressNotifications)
-			return;
-		NotifyChanged();
-		OnResourceRemoved(resource);
-		ResourceRemoved?.Invoke(this, resource);
-	}
-
-	protected void FlushCaches() {
-		_resourcesByNID.Purge();
-		_renderBySlug.Purge();
-		_resourceByName.Purge();
-	}
-
 	protected void CheckNotLoaded() {
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		if (!RequiresLoad)
 			throw new InvalidOperationException($"{nameof(LocalNotionRepository)} was loaded");
 	}
 
-	protected void CheckLoaded() {
+	/// <summary>Fails for a repository that was disposed or not loaded yet. The parts of the repository check it before they work.</summary>
+	protected internal void CheckLoaded() {
 		ObjectDisposedException.ThrowIf(_disposed, this);
 		if (RequiresLoad)
 			throw new InvalidOperationException($"{nameof(LocalNotionRepository)} was not loaded");

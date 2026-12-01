@@ -13,13 +13,13 @@ using System.Xml.Schema;
 using Newtonsoft.Json.Linq;
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
-using LocalNotion.Core.DataObjects;
 using Notion.Client;
 
 namespace LocalNotion.Core;
 
 public class NotionSyncOrchestrator {
 	private readonly IBookmarkBuilder _bookmarkBuilder;
+	private readonly List<PullFailure> _failures = new();
 	private Dictionary<string, LocalNotionBookmark> _pullBookmarks;
 
 	public NotionSyncOrchestrator(INotionClient notionClient, ILocalNotionRepository repository, IBookmarkBuilder bookmarkBuilder = null) {
@@ -30,6 +30,9 @@ public class NotionSyncOrchestrator {
 		Logger = Repository.Logger ?? new NoOpLogger();
 		_bookmarkBuilder = bookmarkBuilder ?? new WebBookmarkBuilder();
 	}
+
+	/// <summary>What could not be downloaded or rendered so far, in the order it failed.</summary>
+	public PullFailure[] Failures => _failures.ToArray();
 
 	protected ILogger Logger { get; }
 
@@ -43,6 +46,16 @@ public class NotionSyncOrchestrator {
 			return new ActionScope(() => { });
 		_pullBookmarks = new Dictionary<string, LocalNotionBookmark>(StringComparer.Ordinal);
 		return new ActionScope(() => _pullBookmarks = null);
+	}
+
+	/// <summary>Logs something that could not be downloaded or rendered, and adds it to <see cref="Failures" />.</summary>
+	/// <param name="description">What failed, as a sentence.</param>
+	/// <param name="error">Why it failed.</param>
+	public void ReportFailure(string description, Exception error) {
+		// The description comes before the error it belongs to.
+		Logger.Error(description);
+		Logger.Exception(error);
+		_failures.Add(new PullFailure(description, error));
 	}
 
 	/// <summary>
@@ -61,7 +74,7 @@ public class NotionSyncOrchestrator {
 		string datasourceID = null;
 		var downloadedResources = new List<LocalNotionResource>();
 		var processedPages = new List<Page>();
-		await using (Repository.EnterUpdateScope()) {
+		await using (Repository.Resources.EnterUpdateScope()) {
 
 			// Track the database objects
 			Database notionDatabase = null;
@@ -92,7 +105,7 @@ public class NotionSyncOrchestrator {
 			if (knownNotionLastEditTime == null)
 				await FetchNotionDatabase();
 
-			var containsDatabase = Repository.TryGetDatabase(databaseID, out var localDatabase);
+			var containsDatabase = Repository.Resources.TryGetDatabase(databaseID, out var localDatabase);
 			// Only adopt the locally recorded data source: a registry entry written without one must
 			// not clobber an id we just resolved from Notion, or the row query below runs with null.
 			if (containsDatabase && !string.IsNullOrWhiteSpace(localDatabase.PrimaryDataSourceID))
@@ -117,8 +130,8 @@ public class NotionSyncOrchestrator {
 			// legacy database parents; this operation cannot establish deletions in sibling sources.
 			var preDownloadLocalRows = string.IsNullOrWhiteSpace(datasourceID)
 				? Array.Empty<LocalNotionPage>()
-				: Repository.GetChildResources(databaseID)
-					.Concat(Repository.GetChildResources(datasourceID))
+				: Repository.Resources.GetChildren(databaseID)
+					.Concat(Repository.Resources.GetChildren(datasourceID))
 					.OfType<LocalNotionPage>()
 					.DistinctBy(resource => resource.ID)
 					.ToArray();
@@ -140,7 +153,7 @@ public class NotionSyncOrchestrator {
 
 					// Remove local database (if applicable)				
 					if (containsDatabase)  
-						Repository.RemoveResource(databaseID, false);  // dangling child resources removed when fetching rows below
+						Repository.Resources.Delete(databaseID, false);  // dangling child resources removed when fetching rows below
 
 					// Hydrate the fetched database from notion
 					localDatabase = LocalNotionHelper.ParseDatabase(notionDatabase, notionPrimaryDataSource);
@@ -155,9 +168,9 @@ public class NotionSyncOrchestrator {
 					localDatabase.ParentResourceID = CalculateResourceParent(localDatabase.ID); // note: it's parent, if it has one, will be in the Repository at this point
 
 					// Save notion objects
-					if (Repository.ContainsObject(notionDatabase.Id))
-						Repository.RemoveObject(notionDatabase.Id);
-					Repository.SaveObject(notionDatabase);
+					if (Repository.Objects.Contains(notionDatabase.Id))
+						Repository.Objects.Delete(notionDatabase.Id);
+					Repository.Objects.Save(notionDatabase);
 
 					// Save the page graph (json file describing the object graph)
 					var databaseGraph = new NotionObjectGraph {
@@ -168,10 +181,10 @@ public class NotionSyncOrchestrator {
 					// Determine feature image
 					localDatabase.FeatureImageID = LocalNotionHelper.CalculateFeatureImageID(localDatabase, notionDatabase, databaseGraph);
 
-					Repository.SavePageGraph(databaseGraph);
+					Repository.Graphs.Save(databaseGraph);
 
 					// Save local notion page resource 
-					Repository.AddResource(localDatabase);
+					Repository.Resources.Create(localDatabase);
 
 					// Track this resource for rendering below
 					downloadedResources.Add(localDatabase);
@@ -182,7 +195,7 @@ public class NotionSyncOrchestrator {
 					// Search for 646870E8-FEDC-45F0-9CF5-B8945C4A2F9E in source code for code support relating to this
 					// issue.
 					if (!Repository.Paths.UsesObjectIDSubFolders(LocalNotionResourceType.Database))
-						Repository.ImportBlankResourceRender(notionDatabase.Id, options.RenderType);
+						Repository.Resources.ImportBlankRender(notionDatabase.Id, options.RenderType);
 
 					var linkGenerator = LinkGeneratorFactory.Create(Repository);
 					// Download cover
@@ -232,8 +245,7 @@ public class NotionSyncOrchestrator {
 				} catch (OperationCanceledException) {
 					throw;
 				} catch (Exception error) {
-					Logger.Error($"Failed to process page '{page.Id}'.");
-					Logger.Exception(error);
+					ReportFailure($"Failed to process page '{page.Id}'.", error);
 					if (!options.FaultTolerant)
 						throw;
 				}
@@ -241,7 +253,7 @@ public class NotionSyncOrchestrator {
 
 			// Locally delete rows that were removed in Notion
 			foreach (var oldResource in preDownloadLocalRows.Select(x => x.ID).Except(postDownloadRows.Select(x => x.Id))) {
-				Repository.RemoveResource(oldResource, true);
+				Repository.Resources.Delete(oldResource, true);
 			}
 
 			// Render
@@ -259,8 +271,7 @@ public class NotionSyncOrchestrator {
 					} catch (OperationCanceledException) {
 						throw;
 					} catch (Exception error) {
-						Logger.Error($"Failed to render resource '{resource.Title}' ({resource.ID})");
-						Logger.Exception(error);
+						ReportFailure($"Failed to render resource '{resource.Title}' ({resource.ID}).", error);
 						if (!options.FaultTolerant)
 							throw;
 					}
@@ -276,8 +287,7 @@ public class NotionSyncOrchestrator {
 						} catch (OperationCanceledException) {
 							throw;
 						} catch (Exception error) {
-							Logger.Error($"Failed to render CMS item '{cmsItem.Slug}'");
-							Logger.Exception(error);
+							ReportFailure($"Failed to render CMS item '{cmsItem.Slug}'.", error);
 							if (!options.FaultTolerant)
 								throw;
 						}
@@ -299,7 +309,7 @@ public class NotionSyncOrchestrator {
 		// ensure correct
 		pageID = LocalNotionHelper.SanitizeObjectID(pageID);
 
-		await using (Repository.EnterUpdateScope()) {
+		await using (Repository.Resources.EnterUpdateScope()) {
 
 			// Track the page objects. 
 			Page notionPage = null;
@@ -319,22 +329,22 @@ public class NotionSyncOrchestrator {
 
 			#region Determine if Page should be fetched
 
-			var containsPage = Repository.TryGetPage(pageID, out localPage);
+			var containsPage = Repository.Resources.TryGetPage(pageID, out localPage);
 			// A move or property change can retain the edit time supplied by a parent query.
 			// Read the Page header, but keep the unchanged body/media fast path independent.
 			if (knownNotionLastEditTime == null || containsPage)
 				await FetchNotionPage();
 
-			var oldChildResources = Repository.GetChildResources(pageID).ToArray();
+			var oldChildResources = Repository.Resources.GetChildren(pageID).ToArray();
 			var pageDifferent = containsPage && localPage.LastEditedOn != knownNotionLastEditTime;
 			var wasPrematurelySynced = containsPage && !pageDifferent && knownNotionLastEditTime.HasValue && Math.Abs((localPage.LastSyncedOn - localPage.LastEditedOn).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
 			// A cleared authored override needs the body for automatic derivation, even if
 			// its former cached graph is unavailable. Other cache decisions stay unchanged.
 			var clearedKeywordsNeedBody = containsPage && localPage.CMSProperties?.Keywords is { Length: > 0 } && notionPage != null &&
-				CMSHelper.ParseAuthoredKeywords(notionPage) is not { Length: > 0 } && !Repository.ContainsResourceGraph(pageID);
+				CMSHelper.ParseAuthoredKeywords(notionPage) is not { Length: > 0 } && !Repository.Graphs.Contains(pageID);
 			var shouldDownloadBody = !containsPage || pageDifferent || options.ForceRefresh || wasPrematurelySynced || clearedKeywordsNeedBody;
 			var metadataDifferent = containsPage && notionPage != null &&
-				(!Repository.TryGetObject(pageID, out var cachedRoot) || cachedRoot is not Page cachedPage ||
+				(!Repository.Objects.TryGet(pageID, out var cachedRoot) || cachedRoot is not Page cachedPage ||
 				 !JToken.DeepEquals(PageMetadata(cachedPage), PageMetadata(notionPage)));
 			var shouldDownload = shouldDownloadBody || metadataDifferent;
 			var metadataOnly = shouldDownload && !shouldDownloadBody;
@@ -353,7 +363,7 @@ public class NotionSyncOrchestrator {
 
 				// Remove local page (if applicable)				
 				if (containsPage && !metadataOnly)
-					Repository.RemoveResource(pageID, false);  // dangling child resources removed below
+					Repository.Resources.Delete(pageID, false);  // dangling child resources removed below
 
 				// Hydrate the fetched page from notion
 				localPage = LocalNotionHelper.ParsePage(notionPage);
@@ -365,8 +375,8 @@ public class NotionSyncOrchestrator {
 
 				if (metadataOnly) {
 					// Keep the cached body, localized file links, render paths and media resources intact.
-					pageGraph = Repository.GetEditableResourceGraph(pageID);
-					pageObjects = Repository.LoadObjects(pageGraph);
+					pageGraph = Repository.Graphs.Get(pageID);
+					pageObjects = Repository.Objects.Load(pageGraph);
 					pageObjects[notionPage.Id] = notionPage;
 					localPage.Renders = previousPage.Renders;
 				} else {
@@ -407,7 +417,7 @@ public class NotionSyncOrchestrator {
 					if (CMSHelper.IsCMSPage(notionPage)) {
 						// Page is a CMSDatabase page
 						localPage.CMSProperties = CMSHelper.ParseCMSProperties(localPage.Name, notionPage);
-					} else if (localPage.ParentResourceID != null && Repository.TryGetPage(localPage.ParentResourceID, out var parentPage) && parentPage.CMSProperties != null) {
+					} else if (localPage.ParentResourceID != null && Repository.Resources.TryGetPage(localPage.ParentResourceID, out var parentPage) && parentPage.CMSProperties != null) {
 						// Page has a CMSDatabase page ancestor, so propagate CMS properties down
 						localPage.CMSProperties = CMSHelper.ParseCMSPropertiesAsChildPage(localPage.Name, notionPage, parentPage);
 					}
@@ -499,20 +509,20 @@ public class NotionSyncOrchestrator {
 				// Save notion objects (note: this saves Page object)
 				foreach (var obj in metadataOnly ? new IObject[] { notionPage } : pageObjects.Values) {
 					// since ChildPageBlock and Page share same ID, we avoid overwriting child page
-					if (obj is ChildPageBlock && Repository.ContainsObject(obj.Id))
+					if (obj is ChildPageBlock && Repository.Objects.Contains(obj.Id))
 						continue;
-					Repository.SaveObject(obj);
+					Repository.Objects.Save(obj);
 				}
 
 				// Save the page graph (json file describing the object graph)
 				if (!metadataOnly)
-					Repository.SavePageGraph(pageGraph);
+					Repository.Graphs.Save(pageGraph);
 
 				// Save local notion page resource 
 				if (metadataOnly)
-					Repository.UpdateResource(localPage);
+					Repository.Resources.Update(localPage);
 				else
-					Repository.AddResource(localPage);
+					Repository.Resources.Create(localPage);
 				downloadedResources.Add(localPage);
 
 				// In order to support cyclic references between parent -> child pages in the case where
@@ -521,7 +531,7 @@ public class NotionSyncOrchestrator {
 				// Search for 646870E8-FEDC-45F0-9CF5-B8945C4A2F9E in source code for code support relating to this
 				// issue.
 				if (!metadataOnly && !Repository.Paths.UsesObjectIDSubFolders(LocalNotionResourceType.Page))
-					Repository.ImportBlankResourceRender(notionPage.Id, options.RenderType);
+					Repository.Resources.ImportBlankRender(notionPage.Id, options.RenderType);
 
 				#endregion
 
@@ -532,7 +542,7 @@ public class NotionSyncOrchestrator {
 				// TODO: uncomment this when Notion return table records in correct order
 				//if (localPage.Sequence != sequence && sequence != null) {
 				//	localPage.Sequence = sequence; 
-				//	Repository.UpdateResource(localPage);
+				//	Repository.Resources.Update(localPage);
 				//}
 
 				// Fetch local versions of page objcets and graph
@@ -540,8 +550,8 @@ public class NotionSyncOrchestrator {
 				// any are changed, this page needs re-rendering)
 				Guard.Ensure(localPage != null);
 				Logger.Info($"No changes detected for `{localPage.Title}`");
-				pageGraph = Repository.GetEditableResourceGraph(pageID);
-				pageObjects = Repository.LoadObjects(pageGraph);
+				pageGraph = Repository.Graphs.Get(pageID);
+				pageObjects = Repository.Objects.Load(pageGraph);
 
 				// Note: in this case LocalNotion doesn't store ChildPage objects, it stores them as Page 
 				// objects. Also, we need to ignore the current page to avoid infinite recursive loops.
@@ -590,7 +600,7 @@ public class NotionSyncOrchestrator {
 				// Keep repository change notifications detached from the stored instance.
 				var updatedPage = Tools.Object.Clone(localPage);
 				updatedPage.Bookmarks = bookmarks;
-				Repository.UpdateResource(updatedPage);
+				Repository.Resources.Update(updatedPage);
 				localPage = updatedPage;
 				if (!downloadedResources.Any(resource => resource.ID == localPage.ID))
 					downloadedResources.Add(localPage);
@@ -630,9 +640,9 @@ public class NotionSyncOrchestrator {
 
 			#region Remove old child resources
 
-			foreach (var childResource in oldChildResources.Except(Repository.GetChildResources(pageID), EqualityComparerBuilder.For<LocalNotionResource>().By(r => r.ID))) {
+			foreach (var childResource in oldChildResources.Except(Repository.Resources.GetChildren(pageID), EqualityComparerBuilder.For<LocalNotionResource>().By(r => r.ID))) {
 				Logger.Info($"Removing '{childResource.Title}' ({childResource.ID})");
-				Repository.RemoveResource(childResource.ID, true);
+				Repository.Resources.Delete(childResource.ID, true);
 			}
 
 			#endregion
@@ -655,8 +665,7 @@ public class NotionSyncOrchestrator {
 					} catch (OperationCanceledException) {
 						throw;
 					} catch (Exception error) {
-						Logger.Error($"Failed to render page '{renderableResource.Title}' ({renderableResource.ID}).");
-						Logger.Exception(error);
+						ReportFailure($"Failed to render page '{renderableResource.Title}' ({renderableResource.ID}).", error);
 						if (!options.FaultTolerant)
 							throw;
 					}
@@ -672,8 +681,7 @@ public class NotionSyncOrchestrator {
 						} catch (OperationCanceledException) {
 							throw;
 						} catch (Exception error) {
-							Logger.Error($"Failed to render CMS item '{cmsItem.Slug}'");
-							Logger.Exception(error);
+							ReportFailure($"Failed to render CMS item '{cmsItem.Slug}'.", error);
 							if (!options.FaultTolerant)
 								throw;
 						}
@@ -690,18 +698,18 @@ public class NotionSyncOrchestrator {
 
 	/// <summary>
 	/// Downloads a single file, or returns null when it cannot be downloaded. Every caller tolerates
-	/// a null return. Failures are warnings rather than exceptions on purpose: with external content
+	/// a null return. Failures are reported rather than thrown on purpose. With external content
 	/// enabled this walks arbitrary third-party urls, where dead links, 404s, DNS failures and
 	/// timeouts are routine, and one of them must not abort an entire unattended pull.
 	/// </summary>
 	public async Task<LocalNotionFile> DownloadFileAsync(string url, string parentResourceID, bool force = false, CancellationToken cancellationToken = default) {
 		try {
 			return await DownloadFileInternalAsync(url, parentResourceID, force, cancellationToken);
-		} catch (OperationCanceledException) {
+		} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+			// A download that takes too long ends as a cancellation as well, and is a failure like any other.
 			throw;
 		} catch (Exception error) {
-			Logger.Warning($"Failed to download file from '{url}' (parent: {parentResourceID}) - skipping it.");
-			Logger.Exception(error);
+			ReportFailure($"Failed to download file from '{url}' (parent: {parentResourceID}) - skipping it.", error);
 			return null;
 		}
 	}
@@ -754,7 +762,7 @@ public class NotionSyncOrchestrator {
 
 	private async Task<LocalNotionFile> DownloadFileInternalAsync(string url, string parentResourceID, bool force, CancellationToken cancellationToken) {
 		Guard.ArgumentNotNull(url, nameof(url));
-		await using (Repository.EnterUpdateScope()) {
+		await using (Repository.Resources.EnterUpdateScope()) {
 			if (!LocalNotionHelper.TryParseNotionFileUrl(url, out var resourceID, out var filename)) {
 				if (Repository.Paths.ForceDownloadExternalContent) {
 					resourceID = CalculateExternalResourceFileID(url);
@@ -764,12 +772,12 @@ public class NotionSyncOrchestrator {
 				} else throw new InvalidOperationException($"Url is not a recognized notion file url and downloading external content is not enabled. Url: '{url}'");
 			}
 
-			if (Repository.TryGetFile(resourceID, out var file)) {
-				if (!force && Repository.ContainsResourceRender(resourceID, RenderType.File)) {
-					Logger.Info($"Skipped downloading already existing file '{resourceID}/{filename}'");
-					return file;
-				}
-				Repository.RemoveResource(resourceID, true);
+			// An upload whose content the repository holds is not downloaded again. Its file can be one that another upload with the same content stored.
+			if (!force && Repository.Resources.TryGetFileBySource(resourceID, out var file) && Repository.Resources.ContainsRender(file.ID, RenderType.File)) {
+				Logger.Info($"Skipped downloading already existing file '{file.ID}/{filename}'");
+				if (parentResourceID != null)
+					Repository.Resources.AddFileReference(file.ID, parentResourceID);
+				return file;
 			}
 
 			Logger.Info($"Downloading: {filename} (resource: {resourceID})");
@@ -782,19 +790,18 @@ public class NotionSyncOrchestrator {
 					Logger.Warning($"'{url}' returned an HTML page ({mimeType}) instead of the file '{filename}'; keeping its original url.");
 					return null;
 				}
-				file = LocalNotionFile.Parse(resourceID, filename, parentResourceID, mimeType);
-				file.ParentResourceID = CalculateResourceParent(file.ID);
-				Repository.AddResource(file);
-				Repository.ImportResourceRender(resourceID, RenderType.File, tmpFile);
-			} catch (OperationCanceledException) {
+
+				// The repository stores content once, so the file can be one that it holds for another upload already.
+				file = Repository.Resources.ImportFile(resourceID, filename, mimeType, tmpFile, parentResourceID);
+				if (file.ID != resourceID)
+					Logger.Info($"'{filename}' has the content of the stored file '{file.ID}', which serves it as well");
+			} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
 				Logger.Info($"Downloading Cancelled: {filename} (resource: {resourceID})");
 				throw;
-			} catch (Exception error) {
-				Logger.Exception(error);
 			} finally {
 				File.Delete(tmpFile);
 			}
-			
+
 			return file;
 		}
 	}
@@ -864,7 +871,7 @@ public class NotionSyncOrchestrator {
 	protected string CalculateResourceParent(string objectID, IDictionary<string, IObject> nonPersistedObjects = null) {
 		nonPersistedObjects ??= new Dictionary<string, IObject>();
 		var visited = new HashSet<string>();
-		while (!visited.Contains(objectID) && (nonPersistedObjects.TryGetValue(objectID, out var obj) || Repository.TryGetObject(objectID, out obj))) {
+		while (!visited.Contains(objectID) && (nonPersistedObjects.TryGetValue(objectID, out var obj) || Repository.Objects.TryGet(objectID, out obj))) {
 			visited.Add(objectID);
 			if (obj.TryGetParent(out var parent)) {
 				switch (parent.Type) {
@@ -888,7 +895,7 @@ public class NotionSyncOrchestrator {
 	protected string CalculateUniqueResourceName(string resourceName) {
 		var nameCandidate = resourceName;
 		var attempt = 2;
-		while (Repository.ContainsResourceByName(nameCandidate))
+		while (Repository.Resources.ContainsName(nameCandidate))
 			nameCandidate = $"{resourceName}-{attempt++}";
 		return nameCandidate;
 	}

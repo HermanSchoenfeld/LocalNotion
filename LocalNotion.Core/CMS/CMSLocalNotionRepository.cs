@@ -26,6 +26,8 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 	
 	public CMSDatabase CMSDatabase => _cmsDatabase.Value;
 
+	// An unregistered repository keeps its website pages as they are.
+	private bool IsWebsite => CMSDatabaseID is not null;
 	
 	#region CMS Items
 
@@ -62,14 +64,7 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 
 	public void RemoveCmsItem(string slug) {
 		CheckLoaded();
-		var cmsItem = this.GetCMSItem(slug);
-		foreach (var path in (cmsItem.ListingRenderPaths ?? []).Append(cmsItem.RenderPath).Where(path => !string.IsNullOrWhiteSpace(path)).Distinct()) {
-			var renderFile = Path.GetFullPath(path, Paths.GetRepositoryPath(FileSystemPathType.Absolute));
-			if (File.Exists(renderFile)) {
-				Logger.Info($"Deleting CMS render '{renderFile}'");
-				Tools.FileSystem.DeleteFile(renderFile);
-			}
-		}
+		DeleteCMSRenders(this.GetCMSItem(slug));
 		Registry.CMSItemsBySlug.Remove(slug);
 		RequiresSave = true;
 	}
@@ -82,7 +77,7 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 
 	protected sealed override void OnResourceAdded(LocalNotionResource resource) {
 		base.OnResourceAdded(resource);
-		if (resource is LocalNotionPage { CMSProperties: not null } page) {
+		if (IsWebsite && resource is LocalNotionPage { CMSProperties: not null } page) {
 			switch (page.CMSProperties.PageType) {
 				case CMSPageType.Header:
 				case CMSPageType.NavBar:
@@ -99,6 +94,9 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 				case CMSPageType.Gallery:
 					OnAddedGalleryPage(page);
 					break;
+				case CMSPageType.Library:
+					OnAddedLibraryPage(page);
+					break;
 				default:
 					throw new InvalidOperationException($"Unknown CMS Page Type '{page.CMSProperties.PageType}'");
 			}
@@ -109,8 +107,9 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 
 	protected sealed override void OnResourceRemoved(LocalNotionResource resource) {
 		base.OnResourceRemoved(resource);
-		if (resource is LocalNotionPage { CMSProperties: not null } page) {
-			if (page.CMSProperties.PageType is CMSPageType.Page or CMSPageType.Section or CMSPageType.Gallery && !string.IsNullOrWhiteSpace(page.CMSProperties.CustomSlug))
+		if (IsWebsite && resource is LocalNotionPage { CMSProperties: not null } page) {
+			if (page.CMSProperties.PageType is CMSPageType.Page or CMSPageType.Section or CMSPageType.Gallery or CMSPageType.Library &&
+				!string.IsNullOrWhiteSpace(page.CMSProperties.CustomSlug))
 				_retiredPageAddresses[page.ID] = page.CMSProperties.CustomSlug;
 			switch (page.CMSProperties.PageType) {
 				case CMSPageType.Header:
@@ -128,6 +127,9 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 				case CMSPageType.Gallery:
 					OnRemovedGalleryPage(page, page.CMSProperties);
 					break;
+				case CMSPageType.Library:
+					OnRemovedLibraryPage(page, page.CMSProperties);
+					break;
 				default:
 					throw new InvalidOperationException($"Unknown CMS Page Type '{page.CMSProperties.PageType}'");
 			}
@@ -136,14 +138,14 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 
 	protected override void OnResourceUpdating(string resourceID) {
 		base.OnResourceUpdating(resourceID);
-		_preUpdateCmsProperties = (this.GetResource(resourceID) as LocalNotionEditableResource)?.CMSProperties;
+		_preUpdateCmsProperties = (this.Resources.Get(resourceID) as LocalNotionEditableResource)?.CMSProperties;
 	}
 
 	protected sealed override void OnResourceUpdated(LocalNotionResource resource) {
 		base.OnResourceUpdated(resource);
 		var previous = _preUpdateCmsProperties;
 		_preUpdateCmsProperties = null;
-		if (resource is not LocalNotionPage page)
+		if (!IsWebsite || resource is not LocalNotionPage page)
 			return;
 
 		// Retire only the old CMS membership before applying a changed role or address.
@@ -173,6 +175,9 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 				break;
 			case CMSPageType.Gallery:
 				OnUpdatedGalleryPage(page);
+				break;
+			case CMSPageType.Library:
+				OnUpdatedLibraryPage(page);
 				break;
 			default:
 				throw new InvalidOperationException($"Unknown CMS Page Type '{page.CMSProperties.PageType}'");
@@ -311,6 +316,47 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 
 	#endregion 
 
+	#region Library Page Logic
+
+	/// <summary>Creates the website page of a new library page and updates the library around it.</summary>
+	protected virtual void OnAddedLibraryPage(LocalNotionPage libraryPage) {
+		Guard.Ensure(libraryPage.CMSProperties.PageType == CMSPageType.Library, $"Not a {CMSPageType.Library}");
+
+		// Create the page's own website page
+		TouchSingularCmsItem(libraryPage);
+
+		// Update the topics and the library that hold it
+		TouchLibraryContainers(libraryPage.CMSProperties.CustomSlug);
+	}
+
+	/// <summary>Updates the website page of a changed library page and the library around it.</summary>
+	protected virtual void OnUpdatedLibraryPage(LocalNotionPage libraryPage) {
+		Guard.Ensure(libraryPage.CMSProperties.PageType == CMSPageType.Library, $"Not a {CMSPageType.Library}");
+
+		// Update the page's own website page and every page that shows it
+		TouchSingularCmsItem(libraryPage);
+		MarkAnyCmsItemWhichReferencesPageAsDirty(libraryPage);
+
+		// Update the topics and the library that hold it
+		TouchLibraryContainers(libraryPage.CMSProperties.CustomSlug);
+	}
+
+	/// <summary>Removes the website page of a library page and updates the library that held it.</summary>
+	protected virtual void OnRemovedLibraryPage(LocalNotionPage libraryPage, CMSProperties cmsProperties) {
+		Guard.Ensure(cmsProperties.PageType == CMSPageType.Library, $"Not a {CMSPageType.Library}");
+
+		// Remove the page's own website page
+		var renderSlug = cmsProperties.CustomSlug;
+		if (ContainsCmsItem(renderSlug))
+			RemoveCmsItem(renderSlug);
+
+		// Update the topics and the library that held it
+		RemoveCmsItemReferencesTo(libraryPage.ID);
+		TouchLibraryContainers(renderSlug);
+	}
+
+	#endregion
+
 	#region Aux Methods
 
 	protected override bool IsLiveAddress(string address) => base.IsLiveAddress(address) || Registry.CMSItemsBySlug.ContainsKey(address);
@@ -331,6 +377,14 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 			return;
 		for (var i = 0; i < previousCategories.Length; i++)
 			AddRedirect(previousCategories[i], currentCategories[i], RedirectType.Hard);
+	}
+
+	// Updates the topics and the library above a library page. The library's own page writes the hierarchy that every page of it loads,
+	// so no page beside the changed one needs rendering again.
+	private void TouchLibraryContainers(string libraryPageSlug) {
+		// skip head since: /library/topic/page-name -> /library/topic, /library
+		foreach (var url in Tools.Url.CalculateBreadcrumbFromPath(libraryPageSlug).Skip(1))
+			TouchContainerCmsItem(url);
 	}
 
 	private void RemoveCmsItemReferencesTo(string pageID) {
@@ -390,7 +444,8 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 			Parts = parts ?? [],
 			Dirty = true,
 			RenderPath = existingRender?.RenderPath,
-			ListingRenderPaths = existingRender?.ListingRenderPaths?.ToArray() ?? []
+			ListingRenderPaths = existingRender?.ListingRenderPaths?.ToArray() ?? [],
+			LibraryIndexPath = existingRender?.LibraryIndexPath
 		});
 	}
 	
@@ -445,15 +500,22 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 		LocalNotionPage[] pageParts;
 		switch (contentNode.Type) {
 			case CMSContentType.Book:
-				type = CMSItemType.CategoryPage;
-				var contentNodes = contentNode.Visit(x => x.Children, x => x.Type == CMSContentType.Book || x.Parent?.Type == CMSContentType.Book).ToArray();
+			case CMSContentType.Library:
+				// A library lists what an article collection lists, and an article collection also lists the libraries inside it.
+				type = contentNode.Type == CMSContentType.Library ? CMSItemType.LibraryPage : CMSItemType.CategoryPage;
+				var contentNodes = contentNode.Visit(x => x.Children, x => x.IsListing || x.Parent?.IsListing == true).ToArray();
 				var contentParts = contentNodes.SelectMany(x => x.Content).Where(CMSHelper.IsPublicContent).ToArray();
 				pageParts = contentParts.Where(CMSHelper.IsPublicContent).ToArray();
 				if (pageParts.Any()) {
 					image = pageParts[0] is { CMSProperties: { }, Thumbnail.Type: ThumbnailType.Image } ? pageParts[0].Thumbnail.Data : string.Empty;
 					auth = LocalNotionHelper.CombineMultiPageAuthentication(pageParts.Select(x => x.CMSProperties?.Authentication));
 					keywords = LocalNotionHelper.CombineMultiPageKeyWords(pageParts.Select(x => x.Keywords)).ToArray();
-				} 
+				}
+				// A library's hierarchy names the pages inside its pages, so the library refers to them and is rendered again when one of them
+				// changes. They are no articles of its listing.
+				if (contentNode.Type == CMSContentType.Library)
+					pageParts = pageParts.Concat(contentNodes.Where(x => x.IsLibraryPage).SelectMany(x => x.InsidePages).SelectMany(x => x.Content)
+						.Where(CMSHelper.IsPublicContent)).ToArray();
 				break;
 			case CMSContentType.Gallery:
 				type = CMSItemType.GalleryPage;
@@ -478,7 +540,7 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 				type = CMSItemType.SectionedPage;
 				pageParts = contentNode.Content.Where(x => x.CMSProperties.PageType == CMSPageType.Section).Where(CMSHelper.IsPublicContent).ToArray();
 				if (pageParts.Any()) {
-					var primaryPage = this.GetResource(pageParts[0].ID) as LocalNotionPage;
+					var primaryPage = this.Resources.Get(pageParts[0].ID) as LocalNotionPage;
 					title = primaryPage.Title;
 					description = primaryPage.CMSProperties?.Summary ?? primaryPage.Title;
 					image = primaryPage is { CMSProperties: { }, Thumbnail.Type: ThumbnailType.Image } ? primaryPage.Thumbnail.Data : string.Empty;

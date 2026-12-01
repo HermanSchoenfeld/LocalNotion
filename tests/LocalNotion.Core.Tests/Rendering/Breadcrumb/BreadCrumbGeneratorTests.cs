@@ -105,11 +105,20 @@ public class BreadCrumbGeneratorTests {
 	}
 
 	private sealed class BreadcrumbRepository(FixtureRepository fixture) : LocalNotionRepositoryDecorator(fixture) {
-		public override IEnumerable<LocalNotionResource> Resources => fixture.ResourceMap.Values;
 
-		public override bool TryGetResource(string resourceID, out LocalNotionResource resource) {
-			resource = null;
-			return resourceID != null && fixture.TryGetResource(resourceID, out resource);
+		private readonly BreadcrumbResourceRepository _resources = new(fixture.Resources);
+
+		/// <summary>The resources of the fixture, which find nothing for a missing identifier.</summary>
+		public override IResourceRepository Resources => _resources;
+	}
+
+	/// <summary>Finds no resource for a missing identifier, as a repository on disk does.</summary>
+	private sealed class BreadcrumbResourceRepository(IResourceRepository resources) : ResourceRepositoryDecorator(resources) {
+
+		/// <inheritdoc />
+		public override bool TryGet(string identity, out LocalNotionResource entity) {
+			entity = null;
+			return identity != null && base.TryGet(identity, out entity);
 		}
 	}
 }

@@ -32,9 +32,11 @@ public class CmsGalleryLifecycleTests {
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_fixtureRoot, cmsDatabaseID: databaseId);
-		_repository.AddObject(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseId });
-		_repository.AddResource(new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "cms", Title = "CMS", Keywords = [] });
+		_repository.Objects.Create(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
+		_repository.Resources.Create(
+			new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "cms", Title = "CMS", Keywords = [] }
+		);
 	}
 
 	[TearDown]
@@ -65,10 +67,10 @@ public class CmsGalleryLifecycleTests {
 		var retainedPath = Publish(retainedItem.Slug, "retained.html");
 		original.Dirty = retainedItem.Dirty = false;
 
-		Assert.That(() => _repository.RemoveResource(removed.ID, false), Throws.Nothing);
+		Assert.That(() => _repository.Resources.Delete(removed.ID, false), Throws.Nothing);
 
 		// The remaining collection stays routable until its dirty output is regenerated.
-		Assert.That(_repository.ContainsResource(removed.ID), Is.False);
+		Assert.That(_repository.Resources.Contains(removed.ID), Is.False);
 		Assert.That(_repository.ContainsCmsItem(removed.CMSProperties.CustomSlug), Is.False);
 		Assert.That(File.Exists(removedPath), Is.False);
 		Assert.That(_repository.TryGetCMSItem("catalogue", out var gallery), Is.True);
@@ -90,9 +92,9 @@ public class CmsGalleryLifecycleTests {
 		var galleryPath = Publish("catalogue", "gallery.html");
 		var cardPath = Publish(card.CMSProperties.CustomSlug, "card.html");
 
-		Assert.That(() => _repository.RemoveResource(card.ID, false), Throws.Nothing);
+		Assert.That(() => _repository.Resources.Delete(card.ID, false), Throws.Nothing);
 
-		Assert.That(_repository.ContainsResource(card.ID), Is.False);
+		Assert.That(_repository.Resources.Contains(card.ID), Is.False);
 		Assert.That(_repository.ContainsCmsItem(card.CMSProperties.CustomSlug), Is.False);
 		Assert.That(_repository.ContainsCmsItem("catalogue"), Is.False);
 		Assert.That(File.Exists(cardPath), Is.False);
@@ -114,7 +116,7 @@ public class CmsGalleryLifecycleTests {
 		var unrelatedPath = Publish(unrelatedItem.Slug, "other.html");
 		category.Dirty = unrelatedItem.Dirty = false;
 
-		Assert.That(() => _repository.RemoveResource(removed.ID, false), Throws.Nothing);
+		Assert.That(() => _repository.Resources.Delete(removed.ID, false), Throws.Nothing);
 
 		// Container metadata is recalculated from the remaining native resources.
 		var updatedCategory = _repository.GetCMSItem("products");
@@ -137,12 +139,12 @@ public class CmsGalleryLifecycleTests {
 
 	private LocalNotionPage AddPage(CMSPageType type, string slug, string title, string[] tags = null) {
 		var id = Guid.NewGuid().ToString();
-		_repository.AddObject(new Page {
+		_repository.Objects.Create(new Page {
 			Id = id,
 			Parent = new PageParent { PageId = _repository.CMSDatabaseID },
 			Properties = new Dictionary<string, PropertyValue> { ["Name"] = new TitlePropertyValue { Id = "title", Title = [Text(title)] } }
 		});
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = id });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = id });
 		var page = new LocalNotionPage {
 			ID = id,
 			Name = "page-" + id,
@@ -151,7 +153,7 @@ public class CmsGalleryLifecycleTests {
 			Keywords = [title.ToLowerInvariant()],
 			CMSProperties = new CMSProperties { PageType = type, Status = CMSPageStatus.Published, CustomSlug = slug, Themes = [], Tags = tags ?? [] }
 		};
-		_repository.AddResource(page);
+		_repository.Resources.Create(page);
 		return page;
 	}
 

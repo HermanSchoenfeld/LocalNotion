@@ -155,10 +155,10 @@ public sealed partial class NotionRenderModelBuilder {
 		if (NormalizeID(source.ID) == NormalizeID(id))
 			return source.ID;
 		foreach (var candidate in IDCandidates(id))
-			if (_repository.TryGetResource(candidate, out var resource))
+			if (_repository.Resources.TryGet(candidate, out var resource))
 				return resource.ID;
 		foreach (var candidate in IDCandidates(id))
-			if (_repository.TryGetObject(candidate, out var sourceObject))
+			if (_repository.Objects.TryGet(candidate, out var sourceObject))
 				return sourceObject.Id;
 		return id;
 	}
@@ -168,7 +168,7 @@ public sealed partial class NotionRenderModelBuilder {
 		if (_repository is null || string.IsNullOrWhiteSpace(id))
 			return false;
 		foreach (var candidate in IDCandidates(id))
-			if (_repository.TryGetResource(candidate, out resource))
+			if (_repository.Resources.TryGet(candidate, out resource))
 				return true;
 		return false;
 	}

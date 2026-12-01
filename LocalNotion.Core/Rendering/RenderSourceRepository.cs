@@ -15,40 +15,79 @@ namespace LocalNotion.Core;
 /// <summary>Caches raw source reads for one render batch while destination metadata remains live.</summary>
 internal sealed class RenderSourceRepository : LocalNotionRepositoryDecorator {
 
-	private readonly Dictionary<string, IObject> _objects = new(StringComparer.Ordinal);
+	private SourceObjectRepository _objects;
 
-	private readonly Dictionary<string, NotionObjectGraph> _graphs = new(StringComparer.Ordinal);
+	private SourceGraphRepository _graphs;
 
+	private SourceResourceRepository _resources;
+
+	/// <summary>Wraps the repository whose sources one render batch reads.</summary>
 	public RenderSourceRepository(ILocalNotionRepository repository)
 		: base(repository) {
 	}
 
-	public override bool ContainsObject(string objectID) => TryGetObject(objectID, out _);
+	/// <summary>The Notion objects, each read from the repository once.</summary>
+	public override IObjectRepository Objects => _objects ??= new SourceObjectRepository(InternalRepository.Objects);
 
-	public override bool TryGetObject(string objectID, out IObject source) {
-		if (!_objects.TryGetValue(objectID, out source)) {
-			InternalRepository.TryGetObject(objectID, out source);
-			_objects.Add(objectID, source);
+	/// <summary>The object graphs, each read from the repository once.</summary>
+	public override IGraphRepository Graphs => _graphs ??= new SourceGraphRepository(InternalRepository.Graphs);
+
+	/// <summary>The live resources, which find the parent of an object through the cached objects.</summary>
+	public override IResourceRepository Resources => _resources ??= new SourceResourceRepository(InternalRepository.Resources, Objects);
+
+	#region Inner Types
+
+	/// <summary>Remembers every object that it read, and that an object was not there.</summary>
+	private sealed class SourceObjectRepository(IObjectRepository objects) : ObjectRepositoryDecorator(objects) {
+
+		private readonly Dictionary<string, IObject> _objects = new(StringComparer.Ordinal);
+
+		/// <inheritdoc />
+		public override bool Contains(string identity) => TryGet(identity, out _);
+
+		/// <inheritdoc />
+		public override bool TryGet(string identity, out IObject entity) {
+			// A miss is remembered as well, so the repository is asked once for each identifier.
+			if (!_objects.TryGetValue(identity, out entity)) {
+				InternalCollection.TryGet(identity, out entity);
+				_objects.Add(identity, entity);
+			}
+			return entity is not null;
 		}
-		return source is not null;
 	}
 
-	public override bool TryGetResourceGraph(string resourceID, out NotionObjectGraph graph) {
-		if (!_graphs.TryGetValue(resourceID, out graph)) {
-			InternalRepository.TryGetResourceGraph(resourceID, out graph);
-			_graphs.Add(resourceID, graph);
+	/// <summary>Remembers every graph that it read, and that a graph was not there.</summary>
+	private sealed class SourceGraphRepository(IGraphRepository graphs) : GraphRepositoryDecorator(graphs) {
+
+		private readonly Dictionary<string, NotionObjectGraph> _graphs = new(StringComparer.Ordinal);
+
+		/// <inheritdoc />
+		public override bool TryGet(string identity, out NotionObjectGraph entity) {
+			// A miss is remembered as well, so the repository is asked once for each identifier.
+			if (!_graphs.TryGetValue(identity, out entity)) {
+				InternalCollection.TryGet(identity, out entity);
+				_graphs.Add(identity, entity);
+			}
+			return entity is not null;
 		}
-		return graph is not null;
 	}
 
-	public override bool TryGetParentResource(string objectID, out LocalNotionResource parent) {
-		parent = null;
-		var visited = new HashSet<string>(StringComparer.Ordinal);
-		while (!string.IsNullOrWhiteSpace(objectID) && visited.Add(objectID) && TryGetObject(objectID, out var source)) {
-			objectID = source.GetParent()?.Id;
-			if (!string.IsNullOrWhiteSpace(objectID) && TryGetResource(objectID, out parent))
-				return true;
+	/// <summary>Finds the parent of an object by following the cached objects.</summary>
+	private sealed class SourceResourceRepository(IResourceRepository resources, IObjectRepository objects) : ResourceRepositoryDecorator(resources) {
+
+		/// <inheritdoc />
+		public override bool TryGetParent(string objectID, out LocalNotionResource parent) {
+			// Follow the parents of the cached objects until one is a resource. An object that was seen before ends the walk.
+			parent = null;
+			var visited = new HashSet<string>(StringComparer.Ordinal);
+			while (!string.IsNullOrWhiteSpace(objectID) && visited.Add(objectID) && objects.TryGet(objectID, out var source)) {
+				objectID = source.GetParent()?.Id;
+				if (!string.IsNullOrWhiteSpace(objectID) && TryGet(objectID, out parent))
+					return true;
+			}
+			return false;
 		}
-		return false;
 	}
+
+	#endregion
 }

@@ -20,9 +20,6 @@ using Sphere10.Framework.Web.VisualRenderer;
 using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
-using CoreMode = LocalNotion.Core.RenderMode;
-using HtmlRendererEngine = Sphere10.Framework.Web.VisualRenderer.HtmlRenderer;
-using R = Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -85,7 +82,7 @@ public class RenderingIntegrationTests {
 	public async Task Repository_RendersWithDeployedThemesAndOverrides([Values] bool objectFolders) {
 		var rootValue = NewDirectory("repository-" + objectFolders);
 		var profile = new LocalNotionPathProfile { UsePageIDFolders = objectFolders, UseDatabaseIDFolders = objectFolders };
-		R.DocumentBlock detached;
+		DocumentBlock detached;
 		string htmlValue;
 		using (var repository = await LocalNotionRepository.CreateNew(rootValue, pathProfile: profile)) {
 			var themesValue = repository.Paths.GetInternalResourceFolderPath(InternalResourceType.Themes, FileSystemPathType.Absolute);
@@ -95,10 +92,10 @@ public class RenderingIntegrationTests {
 			global::Notion.Client.ParagraphBlock linkValue = Paragraph("Forward target", "/p/" + second.ID.Replace("-", "") + "#target-anchor");
 			Append(repository, first.ID, linkValue);
 			var fileValue = new LocalNotionFile { ID = ID(), Title = "pixel.png", ParentResourceID = first.ID };
-			repository.AddResource(fileValue);
+			repository.Resources.Create(fileValue);
 			var imageSource = Path.Combine(_fixtureRoot, ID() + ".png");
 			File.WriteAllBytes(imageSource, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg=="));
-			repository.ImportResourceRender(fileValue.ID, RenderType.File, imageSource);
+			repository.Resources.ImportRender(fileValue.ID, RenderType.File, imageSource);
 			var imageValue = new ImageBlock {
 				Id = ID(),
 				Parent = new PageParent { PageId = first.ID },
@@ -113,8 +110,8 @@ public class RenderingIntegrationTests {
 			var firstReserved = first.Renders[RenderType.HTML].LocalPath;
 			var secondReserved = second.Renders[RenderType.HTML].LocalPath;
 			Assert.That(firstReserved, Is.Not.EqualTo(secondReserved), "same-title render destinations differ");
-			var firstPath = manager.RenderLocalResource(first.ID, RenderType.HTML, CoreMode.ReadOnly);
-			var secondPath = manager.RenderLocalResource(second.ID, RenderType.HTML, CoreMode.Editable);
+			var firstPath = manager.RenderLocalResource(first.ID, RenderType.HTML, RenderMode.ReadOnly);
+			var secondPath = manager.RenderLocalResource(second.ID, RenderType.HTML, RenderMode.Editable);
 			Assert.That(first.Renders[RenderType.HTML].LocalPath, Is.EqualTo(firstReserved), "first destination remains reserved path");
 			Assert.That(second.Renders[RenderType.HTML].LocalPath, Is.EqualTo(secondReserved), "second destination remains reserved path");
 			htmlValue = File.ReadAllText(firstPath);
@@ -127,25 +124,25 @@ public class RenderingIntegrationTests {
 			Assert.That(htmlValue, Does.Not.Contain("localnotion://"), "no unresolved source handles in HTML");
 			ValidateLocalAssets(firstPath);
 			Assert.That(Directory.Exists(themesValue), Is.True, "Repository themes remain available to all render types.");
-			var repeated = manager.RenderLocalResource(first.ID, RenderType.HTML, CoreMode.ReadOnly);
+			var repeated = manager.RenderLocalResource(first.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.ReadAllText(repeated), Is.EqualTo(htmlValue), "repeated render is deterministic");
 			detached = new NotionRenderModelBuilder(repository).Build(first.ID, Path.GetDirectoryName(firstPath));
-			var sourceBefore = Tools.Json.WriteToString(repository.GetObject(first.ID));
-			_ = new HtmlRendererEngine().Render(detached);
-			Assert.That(Tools.Json.WriteToString(repository.GetObject(first.ID)), Is.EqualTo(sourceBefore), "projection/render leaves source object unchanged");
+			var sourceBefore = Tools.Json.WriteToString(repository.Objects.Get(first.ID));
+			_ = new HtmlRenderer().Render(detached);
+			Assert.That(Tools.Json.WriteToString(repository.Objects.Get(first.ID)), Is.EqualTo(sourceBefore), "projection/render leaves source object unchanged");
 			var overrideDirectory = Path.Combine(themesValue, "default");
 			Directory.CreateDirectory(overrideDirectory);
 			var overrideFile = Path.Combine(overrideDirectory, "paragraph.html");
 			File.WriteAllText(overrideFile, "<p class=\"fixture-override\">{contents}{children}</p>");
-			manager.RenderLocalResource(first.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(first.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.ReadAllText(firstPath), Does.Contain("fixture-override"), "single file override used without disk config");
 			File.Delete(overrideFile);
-			manager.RenderLocalResource(first.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(first.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.ReadAllText(firstPath), Does.Not.Contain("fixture-override"), "removed override exposes embedded template on next render");
 			Assert.That(File.Exists(overrideFile), Is.False, "Rendering uses the embedded fallback without redeploying themes for each page.");
 			await repository.SaveAsync();
 		}
-		var detachedResult = new HtmlRendererEngine().Render(detached);
+		var detachedResult = new HtmlRenderer().Render(detached);
 		Assert.That(detachedResult.Html, Does.Contain("Forward target"), "model renders after repository disposed");
 		using var reopened = await LocalNotionRepository.Open(rootValue);
 		Assert.That(File.Exists(Path.Combine(rootValue, ".localnotion", "themes", "default", "paragraph.html")), Is.True, "Reopening restores missing built-in files.");
@@ -175,7 +172,7 @@ public class RenderingIntegrationTests {
 		var manager = new RenderingManager(repository);
 		manager.PrepareRenderPaths([page.ID]);
 
-		var html = File.ReadAllText(manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly));
+		var html = File.ReadAllText(manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly));
 
 		Assert.That(html, Does.Contain(stylesheet.Trim()), "The injected markup is written exactly as authored.");
 	}
@@ -188,7 +185,7 @@ public class RenderingIntegrationTests {
 		Directory.CreateDirectory(themeDirectory);
 		const string template = "<p style=\"white-space: pre-wrap\">before\n  {contents}\n  after</p>";
 		File.WriteAllText(Path.Combine(themeDirectory, "paragraph.html"), template);
-		var output = new RenderingManager(repository).RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+		var output = new RenderingManager(repository).RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		Assert.That(File.ReadAllText(output), Does.Contain("<p style=\"white-space: pre-wrap\">before\n  Content\n  after</p>"),
 			"Source rendering must preserve template whitespace, as the original rendering manager did.");
 	}
@@ -234,7 +231,7 @@ public class RenderingIntegrationTests {
 		};
 		var manager = new RenderingManager(repository);
 		Assert.That(() => manager.PrepareRenderPaths([page.ID]), Throws.Nothing);
-		var path = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+		var path = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		Assert.That(File.ReadAllText(path), Does.Contain("Draft source content"));
 		Assert.That(repository.CMSItems.Any(item => item.Parts.Contains(page.ID)), Is.False, "Source rendering must not publish a draft or scheduled CMS page.");
 	}
@@ -245,7 +242,7 @@ public class RenderingIntegrationTests {
 		var page = AddPage(repository, "Article", [Paragraph("Article source content")], repository.CMSDatabaseID);
 		page.CMSProperties = new CMSProperties { PageType = CMSPageType.Page, CustomSlug = "docs/article", Status = CMSPageStatus.Published, Themes = [], Tags = [] };
 		var manager = new RenderingManager(repository);
-		manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+		manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		Assert.That(repository.ContainsCmsItem("docs/article"), Is.True);
 		var item = repository.CMSItems.Single(item => item.Slug == "docs/article");
 		manager.RenderCMSItem(item);
@@ -253,7 +250,7 @@ public class RenderingIntegrationTests {
 		Assert.That(File.Exists(publishedPath), Is.True);
 
 		page.CMSProperties.Status = CMSPageStatus.Hidden;
-		var sourcePath = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+		var sourcePath = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		Assert.That(File.ReadAllText(sourcePath), Does.Contain("Article source content"));
 		Assert.That(repository.CMSItems.Any(cmsItem => cmsItem.Parts.Contains(page.ID)), Is.False);
 		Assert.That(File.Exists(publishedPath), Is.False, "A withdrawn CMS page must not retain its published HTML.");
@@ -265,9 +262,9 @@ public class RenderingIntegrationTests {
 		var databaseId = ID();
 		using var repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(rootValue, cmsDatabaseID: databaseId);
 		var databaseValue = new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = ID(), Name = "cms-db", Title = "CMS", Keywords = [] };
-		repository.AddObject(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
-		repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseId });
-		repository.AddResource(databaseValue);
+		repository.Objects.Create(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
+		repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
+		repository.Resources.Create(databaseValue);
 		// Set CMS properties after insertion to prepare an explicit synthetic content hierarchy without running the sync orchestrator.
 		var home = AddPage(repository, "Home title", [Paragraph("Home body")], databaseId);
 		var section1 = AddPage(repository, "Section one", [Paragraph("Section one body")], databaseId);
@@ -342,16 +339,16 @@ public class RenderingIntegrationTests {
 		renameManager.PrepareRenderPaths([], RenderType.HTML, [homeItem]);
 		var renamedHomePath = Path.GetFullPath(homeItem.RenderPath, rootValue);
 		Assert.That(renamedHomePath != previousHomePath && File.Exists(previousHomePath), Is.True, "CMS rename retains old output until success");
-		renameManager.RenderLocalResource(home.ID, RenderType.HTML, CoreMode.ReadOnly);
+		renameManager.RenderLocalResource(home.ID, RenderType.HTML, RenderMode.ReadOnly);
 		var freshHome = repository.GetCMSItem(homeItem.Slug);
 		Assert.That(freshHome, Is.Not.SameAs(homeItem), "resource import replaces CMS item instance");
 		renameManager.RenderCMSItem(freshHome);
 		Assert.That(!File.Exists(previousHomePath) && File.ReadAllText(renamedHomePath).Contains("Home body"), Is.True, "CMS rename cleans old output across item replacement");
 		await repository.SaveAsync();
 		Assert.That(repository.RequiresSave, Is.False, "CMS rename metadata persisted");
-		R.DocumentBlock detached = new CmsRenderModelBuilder(repository, Path.Combine(rootValue, "cms")).Build(sectionItem);
+		DocumentBlock detached = new CmsRenderModelBuilder(repository, Path.Combine(rootValue, "cms")).Build(sectionItem);
 		repository.Dispose();
-		Assert.That(new HtmlRendererEngine().Render(detached).Html, Does.Contain("Section two body"), "CMS visual document renders without repository");
+		Assert.That(new HtmlRenderer().Render(detached).Html, Does.Contain("Section two body"), "CMS visual document renders without repository");
 
 		CMSItem Item(CMSItemType type, string slugValue, string titleValue, string[] partsValue) => new() { ItemType = type, Slug = slugValue, Title = titleValue, Parts = partsValue, Dirty = true };
 		CMSProperties Cms(CMSPageType type, string slugValue, string group) => new() { PageType = type, CustomSlug = slugValue, Root = group, Category1 = "Example", Status = CMSPageStatus.Published, Themes = [], Tags = [], Summary = "Summary marker <span data-cms-untrusted>literal & text</span> {contents}" };
@@ -368,7 +365,7 @@ public class RenderingIntegrationTests {
 		Append(repository, first.ID, Paragraph("Hosted link", "/p/" + second.ID.Replace("-", "") + "#target-anchor"));
 		var manager = new RenderingManager(repository);
 		manager.PrepareRenderPaths([first.ID, second.ID]);
-		var htmlPath = manager.RenderLocalResource(first.ID, RenderType.HTML, CoreMode.ReadOnly);
+		var htmlPath = manager.RenderLocalResource(first.ID, RenderType.HTML, RenderMode.ReadOnly);
 		var parsed = new HtmlParser().ParseDocument(File.ReadAllText(htmlPath));
 		Assert.That(parsed.QuerySelectorAll("a").Single(element => element.TextContent.Contains("Hosted link")).GetAttribute("href") == baseUrlValue + "/guides/custom-target#target-anchor", Is.True, "hosted links resolve custom slugs and anchors before rendering");
 		Assert.That(parsed.QuerySelectorAll("script[src]").Any(element => element.GetAttribute("src").StartsWith("https://cdn.jsdelivr.net/", StringComparison.Ordinal)), Is.True, "Online assets retain their configured CDN even with deployed themes.");
@@ -377,7 +374,7 @@ public class RenderingIntegrationTests {
 		Directory.CreateDirectory(overrides);
 		const string overrideScript = "window.rendererIntegrationOverride = true;";
 		File.WriteAllText(Path.Combine(overrides, "ln.js"), overrideScript);
-		htmlPath = manager.RenderLocalResource(first.ID, RenderType.HTML, CoreMode.ReadOnly);
+		htmlPath = manager.RenderLocalResource(first.ID, RenderType.HTML, RenderMode.ReadOnly);
 		parsed = new HtmlParser().ParseDocument(File.ReadAllText(htmlPath));
 		var overriddenScript = parsed.QuerySelectorAll("script[src]").Single(element => element.GetAttribute("src").EndsWith("/local-notion/js/ln.js", StringComparison.Ordinal));
 		Assert.That(overriddenScript.GetAttribute("src"), Is.EqualTo("https://cdn.jsdelivr.net/gh/sphere10/cdn/local-notion/themes/default/resources/local-notion/js/ln.js"),
@@ -389,6 +386,114 @@ public class RenderingIntegrationTests {
 		Assert.That(assetUrls, Has.None.Contains(".localnotion/render-assets/"), "Local theme files must not disable configured CDN URLs.");
 		Assert.That(assetUrls, Does.Contain("https://cdn.jsdelivr.net/gh/sphere10/cdn/local-notion/themes/default/resources/local-notion/js/ln.js"));
 		Assert.That(File.ReadAllText(Path.Combine(overrides, "ln.js")), Is.EqualTo(overrideScript), "Online rendering preserves the local file used by offline renders.");
+	}
+
+	/// <summary>A website that hosts its theme files loads each of them from a file of its own repository.</summary>
+	[TestCase("/", "")]
+	[TestCase("https://example.invalid/site", "https://example.invalid/site")]
+	public async Task LocallyHostedThemes_AreLoadedFromTheRepository(string baseUrl, string prefix) {
+		// Render an ordinary page and a CMS page of a website.
+		using var repository = await CreateCmsRepository("hosted-themes", pathProfile: new LocalNotionPathProfile { Mode = LocalNotionMode.Online, BaseUrl = baseUrl });
+		repository.UpdateThemeHosting(ThemeHosting.Local);
+		var root = repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
+		var page = AddPage(repository, "Ordinary", [Paragraph("Ordinary body")]);
+		var item = AddCmsPage(repository, "Hosted");
+		var manager = new RenderingManager(repository);
+		using var batch = manager.BeginBatch();
+		var pagePath = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
+		manager.RenderCMSItem(item);
+
+		// Every theme address names a file that the repository serves from its root.
+		foreach (var path in new[] { pagePath, Path.GetFullPath(item.RenderPath, root) }) {
+			var html = File.ReadAllText(path);
+			Assert.That(html, Does.Not.Contain("jsdelivr"));
+			var urls = ThemeUrls(html);
+			Assert.That(urls, Has.Length.GreaterThan(5));
+			foreach (var url in urls) {
+				Assert.That(url, Does.StartWith(prefix + "/render-assets/assets/"));
+				var file = Path.GetFullPath(Uri.UnescapeDataString(url[(prefix.Length + 1)..]), root);
+				Assert.That(new FileInfo(file).Length, Is.Positive, url);
+			}
+		}
+
+		// What a script or stylesheet loads by itself is beside it.
+		var published = Directory.EnumerateFiles(manager.AssetsDirectory, "*", SearchOption.AllDirectories).Select(Path.GetFileName).ToArray();
+		Assert.That(published, Does.Contain("MathJax_Main-Regular.woff").And.Contain("bx_loader.gif"));
+	}
+
+	/// <summary>Pages of different themes share the files of the themes they have in common.</summary>
+	[Test]
+	public async Task LocallyHostedThemes_AreStoredOncePerTheme() {
+		// An ordinary page uses the default theme, and a CMS page the CMS theme over it.
+		using var repository = await CreateCmsRepository("hosted-theme-bundles", pathProfile: LocalNotionPathProfile.WebHosting);
+		repository.UpdateThemeHosting(ThemeHosting.Local);
+		var page = AddPage(repository, "Ordinary", [Paragraph("Ordinary body")]);
+		var item = AddCmsPage(repository, "Hosted");
+		var manager = new RenderingManager(repository);
+		var pagePath = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
+		manager.RenderCMSItem(item);
+
+		// Both load one copy of the shared stylesheet.
+		var pageUrls = ThemeUrls(File.ReadAllText(pagePath));
+		var cmsUrls = ThemeUrls(File.ReadAllText(Path.GetFullPath(item.RenderPath, repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute))));
+		Assert.That(pageUrls.Intersect(cmsUrls).Select(Path.GetFileName), Does.Contain("ln.css").And.Contain("bootstrap.min.css"));
+		Assert.That(Directory.EnumerateFiles(manager.AssetsDirectory, "bootstrap.min.css", SearchOption.AllDirectories).Count(), Is.EqualTo(1));
+	}
+
+	/// <summary>Changing the hosting changes the pages that are rendered afterwards, in both directions.</summary>
+	[Test]
+	public async Task ThemeHosting_AppliesToTheNextRender() {
+		// Render once for each hosting and once more for the first.
+		using var repository = await LocalNotionRepository.CreateNew(NewDirectory("changed-hosting"), pathProfile: LocalNotionPathProfile.WebHosting);
+		var page = AddPage(repository, "Hosted", [Paragraph("Hosted body")]);
+		var manager = new RenderingManager(repository);
+		var original = File.ReadAllText(manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly));
+		Assert.That(Directory.Exists(manager.AssetsDirectory), Is.False, "A site that uses the CDN stores no theme files.");
+		repository.UpdateThemeHosting(ThemeHosting.Local);
+		var hosted = File.ReadAllText(manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly));
+		repository.UpdateThemeHosting(ThemeHosting.Cdn);
+		var restored = File.ReadAllText(manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly));
+
+		// The pages differ only in their theme addresses.
+		Assert.That(ThemeUrls(original), Has.All.StartsWith("https://cdn.jsdelivr.net/"));
+		Assert.That(ThemeUrls(hosted), Has.All.StartsWith("/render-assets/assets/"));
+		Assert.That(ThemeUrls(hosted).Select(Path.GetFileName), Is.EqualTo(ThemeUrls(original).Select(Path.GetFileName)));
+		Assert.That(restored, Is.EqualTo(original));
+	}
+
+	/// <summary>A theme file changed in the repository is the one a site that hosts its themes serves.</summary>
+	[Test]
+	public async Task LocallyHostedThemes_ServeTheRepositorysOwnFiles() {
+		// Change a script of the extracted default theme.
+		using var repository = await LocalNotionRepository.CreateNew(
+			NewDirectory("hosted-override"),
+			pathProfile: LocalNotionPathProfile.WebHosting,
+			themeHosting: ThemeHosting.Local
+		);
+		const string script = "window.hostedThemeOverride = true;";
+		var themes = repository.Paths.GetInternalResourceFolderPath(InternalResourceType.Themes, FileSystemPathType.Absolute);
+		File.WriteAllText(Path.Combine(themes, "default", "resources", "local-notion", "js", "ln.js"), script);
+		var page = AddPage(repository, "Hosted", [Paragraph("Hosted body")]);
+		var html = File.ReadAllText(new RenderingManager(repository).RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly));
+
+		// The page loads the changed script, from outside the private folder.
+		var url = ThemeUrls(html).Single(address => address.EndsWith("/local-notion/js/ln.js", StringComparison.Ordinal));
+		Assert.That(url, Does.Not.Contain(".localnotion"));
+		Assert.That(File.ReadAllText(Path.GetFullPath(url[1..], repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute))), Is.EqualTo(script));
+	}
+
+	/// <summary>Offline pages load their files from beside them whatever the hosting of online pages is.</summary>
+	[Test]
+	public async Task ThemeHosting_DoesNotConcernOfflinePages() {
+		// Render one offline page under both settings.
+		using var repository = await LocalNotionRepository.CreateNew(NewDirectory("offline-hosting"));
+		var page = AddPage(repository, "Offline", [Paragraph("Offline body")]);
+		var manager = new RenderingManager(repository);
+		var path = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
+		var original = File.ReadAllText(path);
+		ValidateLocalAssets(path);
+		repository.UpdateThemeHosting(ThemeHosting.Local);
+		Assert.That(File.ReadAllText(manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly)), Is.EqualTo(original));
 	}
 
 	[Test]
@@ -413,7 +518,7 @@ public class RenderingIntegrationTests {
 			manager.RenderCMSItem(item);
 			htmlPath = Path.GetFullPath(item.RenderPath, root);
 		} else {
-			htmlPath = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			htmlPath = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		}
 
 		// The renderer's local runtime must remain reachable while the private repository tree stays denied.
@@ -480,13 +585,13 @@ public class RenderingIntegrationTests {
 		File.WriteAllText(template, "<p class=\"initial-override\">{contents}</p>");
 		var manager = new RenderingManager(repository);
 		using (manager.BeginBatch()) {
-			var path = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			var path = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.ReadAllText(path), Does.Contain("initial-override"));
 			File.WriteAllText(template, "<p class=\"changed-override\">{contents}</p>");
-			path = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			path = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.ReadAllText(path), Does.Contain("initial-override").And.Not.Contain("changed-override"));
 		}
-		var refreshed = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+		var refreshed = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		Assert.That(File.ReadAllText(refreshed), Does.Contain("changed-override"));
 	}
 
@@ -498,17 +603,17 @@ public class RenderingIntegrationTests {
 		string asset;
 		byte[] original;
 		using (manager.BeginBatch()) {
-			manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			asset = Directory.EnumerateFiles(manager.AssetsDirectory, "ln.css", SearchOption.AllDirectories).Single();
 			original = File.ReadAllBytes(asset);
 			using (var lockedAsset = new FileStream(asset, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
-				Assert.That(() => manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly), Throws.Nothing);
+				Assert.That(() => manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly), Throws.Nothing);
 			File.Delete(asset);
-			manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.Exists(asset), Is.False, "Published assets are stable for the duration of a batch.");
 		}
 		using (manager.BeginBatch())
-			manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		Assert.That(File.ReadAllBytes(asset), Is.EqualTo(original));
 	}
 
@@ -518,12 +623,12 @@ public class RenderingIntegrationTests {
 		var page = AddPage(repository, "Batch page", [Paragraph("Body")]);
 		var manager = new RenderingManager(repository);
 		using (manager.BeginBatch())
-			manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		var asset = Directory.EnumerateFiles(manager.AssetsDirectory, "ln.css", SearchOption.AllDirectories).Single();
 		var original = File.ReadAllBytes(asset);
 		File.WriteAllText(asset, "modified asset");
 		using (manager.BeginBatch())
-			manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 		Assert.That(File.ReadAllBytes(asset), Is.EqualTo(original));
 	}
 
@@ -565,25 +670,25 @@ public class RenderingIntegrationTests {
 		var counting = new ProjectionReadCountingRepository(repository);
 		var manager = new RenderingManager(counting);
 		using (manager.BeginBatch()) {
-			manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			var objectReads = counting.ObjectReads;
 			var graphReads = counting.GraphReads;
 			Assert.That(objectReads, Is.GreaterThan(0));
 			Assert.That(graphReads, Is.GreaterThan(0));
 			paragraph.Paragraph.RichText = [Text("Changed body")];
-			repository.UpdateObject(paragraph);
+			repository.Objects.Update(paragraph);
 			Append(repository, page.ID, Paragraph("Appended body"));
 			if (nested) {
 				using (manager.BeginBatch())
-					manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+					manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			}
-			var path = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			var path = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.ReadAllText(path), Does.Contain("Initial body").And.Not.Contain("Changed body").And.Not.Contain("Appended body"));
 			Assert.That(counting.ObjectReads, Is.EqualTo(objectReads), "Source objects are read once across renders and nested scopes.");
 			Assert.That(counting.GraphReads, Is.EqualTo(graphReads), "The source graph is read once across renders and nested scopes.");
 		}
 		using (manager.BeginBatch()) {
-			var path = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
+			var path = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
 			Assert.That(File.ReadAllText(path), Does.Contain("Changed body").And.Contain("Appended body").And.Not.Contain("Initial body"));
 		}
 	}
@@ -605,10 +710,10 @@ public class RenderingIntegrationTests {
 		string cmsPath;
 		using (manager.BeginBatch()) {
 			manager.PrepareRenderPaths([target.ID, page.ID, header.ID], cmsItems: [item]);
-			var sourcePath = manager.RenderLocalResource(page.ID, RenderType.HTML, CoreMode.ReadOnly);
-			manager.RenderLocalResource(header.ID, RenderType.HTML, CoreMode.ReadOnly);
+			var sourcePath = manager.RenderLocalResource(page.ID, RenderType.HTML, RenderMode.ReadOnly);
+			manager.RenderLocalResource(header.ID, RenderType.HTML, RenderMode.ReadOnly);
 			headerBlock.Paragraph.RichText = [Text("Changed header")];
-			repository.UpdateObject(headerBlock);
+			repository.Objects.Update(headerBlock);
 			manager.RenderCMSItem(item);
 			cmsPath = Path.GetFullPath(item.RenderPath, root);
 			var html = File.ReadAllText(cmsPath);
@@ -661,7 +766,7 @@ public class RenderingIntegrationTests {
 			Path = root,
 			RenderAll = true,
 			RenderOutput = RenderType.HTML,
-			RenderMode = CoreMode.ReadOnly,
+			RenderMode = RenderMode.ReadOnly,
 			FaultTolerant = false
 		}, CancellationToken.None);
 		Assert.That(result, Is.Zero);
@@ -723,7 +828,7 @@ public class RenderingIntegrationTests {
 			Path = root,
 			RenderAll = true,
 			RenderOutput = RenderType.HTML,
-			RenderMode = CoreMode.ReadOnly,
+			RenderMode = RenderMode.ReadOnly,
 			FaultTolerant = true
 		}, CancellationToken.None);
 		Assert.That(result, Is.Zero);
@@ -746,7 +851,7 @@ public class RenderingIntegrationTests {
 			Objects = [healthyPageID],
 			RenderAll = false,
 			RenderOutput = RenderType.HTML,
-			RenderMode = CoreMode.ReadOnly,
+			RenderMode = RenderMode.ReadOnly,
 			FaultTolerant = false
 		}, CancellationToken.None);
 		Assert.That(targetedResult, Is.Zero);
@@ -770,33 +875,50 @@ public class RenderingIntegrationTests {
 	private async Task<CMSLocalNotionRepository> CreateCmsRepository(string name, NGinxSettings nginxSettings = null, LocalNotionPathProfile pathProfile = null) {
 		var databaseId = ID();
 		var repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(NewDirectory(name), cmsDatabaseID: databaseId, nginxSettings: nginxSettings, pathProfile: pathProfile);
-		repository.AddObject(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
-		repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseId });
-		repository.AddResource(new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = ID(), Name = "CMS", Title = "CMS", Keywords = [] });
+		repository.Objects.Create(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
+		repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
+		repository.Resources.Create(new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = ID(), Name = "CMS", Title = "CMS", Keywords = [] });
 		return repository;
 	}
 
 	private static LocalNotionPage AddPage(ILocalNotionRepository repository, string titleValue, Block[] blocks, string parentValue = null) {
 		var idValue = ID();
 		var pageValue = new Page { Id = idValue, Parent = parentValue == null ? new WorkspaceParent() : new PageParent { PageId = parentValue }, CreatedTime = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), LastEditedTime = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), Properties = new Dictionary<string, PropertyValue> { ["Name"] = new TitlePropertyValue { Id = "title", Title = [Text(titleValue)] } } };
-		repository.AddObject(pageValue);
-		foreach (var blockValue in blocks) { blockValue.Parent ??= new PageParent { PageId = idValue }; repository.AddObject(blockValue); }
-		repository.AddResourceGraph(new NotionObjectGraph { ObjectID = idValue, Children = blocks.Select(blockValue => new NotionObjectGraph { ObjectID = blockValue.Id }).ToArray() });
+		repository.Objects.Create(pageValue);
+		foreach (var blockValue in blocks) { blockValue.Parent ??= new PageParent { PageId = idValue }; repository.Objects.Create(blockValue); }
+		repository.Graphs.Create(new NotionObjectGraph { ObjectID = idValue, Children = blocks.Select(blockValue => new NotionObjectGraph { ObjectID = blockValue.Id }).ToArray() });
 		var local = new LocalNotionPage { ID = idValue, Name = "page-" + idValue, Title = titleValue, ParentResourceID = parentValue, Keywords = [], CreatedOn = pageValue.CreatedTime, LastEditedOn = pageValue.LastEditedTime };
-		repository.AddResource(local);
+		repository.Resources.Create(local);
 		return local;
 	}
 	private static void Append(ILocalNotionRepository repository, string idValue, Block blockValue) {
 		blockValue.Parent ??= new PageParent { PageId = idValue };
-		repository.AddObject(blockValue);
-		var graph = repository.GetEditableResourceGraph(idValue);
+		repository.Objects.Create(blockValue);
+		var graph = repository.Graphs.Get(idValue);
 		graph.Children = graph.Children.Append(new NotionObjectGraph { ObjectID = blockValue.Id }).ToArray();
-		repository.UpdateResourceGraph(graph);
+		repository.Graphs.Update(graph);
 	}
 	private static global::Notion.Client.ParagraphBlock Paragraph(string textValue, string urlValue = null) => new() { Id = ID(), Paragraph = new global::Notion.Client.ParagraphBlock.Info { Color = global::Notion.Client.Color.Default, RichText = [Text(textValue, urlValue)] } };
 	private static RichTextText Text(string value, string urlValue = null) => new() { PlainText = value, Text = new Text { Content = value, Link = urlValue == null ? null : new Link { Url = urlValue } }, Annotations = new Annotations { Color = global::Notion.Client.Color.Default } };
 	private static string ID() => Guid.NewGuid().ToString();
 	private string NewDirectory(string nameValue) { var pathValue = Path.Combine(_fixtureRoot, nameValue); Directory.CreateDirectory(pathValue); return pathValue; }
+
+	/// <summary>The addresses of the stylesheets and scripts of a page.</summary>
+	private static string[] ThemeUrls(string html)
+		=> new HtmlParser().ParseDocument(html).QuerySelectorAll("script[src],link[rel=stylesheet][href]")
+			.Select(element => element.GetAttribute(element.LocalName == "script" ? "src" : "href"))
+			.ToArray();
+
+	/// <summary>Adds a published page of a website to a CMS repository.</summary>
+	private static CMSItem AddCmsPage(CMSLocalNotionRepository repository, string title) {
+		// The page has its own address on the website.
+		var page = AddPage(repository, title, [Paragraph(title + " body")], repository.CMSDatabaseID);
+		page.CMSProperties = new CMSProperties { PageType = CMSPageType.Page, Status = CMSPageStatus.Published, Themes = [], Tags = [] };
+		var item = new CMSItem { ItemType = CMSItemType.Page, Slug = title.ToLowerInvariant(), Title = title, Parts = [page.ID] };
+		repository.AddOrUpdateCMSItem(item);
+		return item;
+	}
+
 	private static void ValidateLocalAssets(string htmlPath) {
 		var document = new HtmlParser().ParseDocument(File.ReadAllText(htmlPath));
 		var urls = document.QuerySelectorAll("script[src],link[rel=stylesheet][href]").Select(element => element.GetAttribute(element.LocalName == "script" ? "src" : "href"));

@@ -18,7 +18,7 @@ using LocalNotion.Core;
 using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -29,8 +29,8 @@ namespace LocalNotion.Core.Tests;
 public class LegacyRenderingTests {
 	private string _fixtureRoot = null;
 	private LocalNotionRepository _repository;
-	private R.DocumentBlock _htmlModel = null;
-	private R.DocumentBlock _textModel = null;
+	private DocumentBlock _htmlModel = null;
+	private DocumentBlock _textModel = null;
 
 	[SetUp]
 	public async Task SetUp() {
@@ -46,7 +46,7 @@ public class LegacyRenderingTests {
 			CreatedOn = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
 			LastEditedOn = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc)
 		};
-		_repository.AddResource(resource);
+		_repository.Resources.Create(resource);
 		var objects = new Dictionary<string, IObject>();
 		var pageValue = new Page { Id = resource.ID, CreatedTime = resource.CreatedOn, LastEditedTime = resource.LastEditedOn };
 		objects.Add(pageValue.Id, pageValue);
@@ -58,32 +58,32 @@ public class LegacyRenderingTests {
 			ObjectID = pageValue.Id,
 			Children = [
 				Graph(paragraph, Graph(Paragraph(3, "Nested paragraph"))),
-				Graph(new HeadingOneBlock { Id = ObjectId(4), HasChildren = true, Heading_1 = new() { RichText = [RichText("Heading one")], Color = Color.Blue, IsToggleable = true } }, Graph(Paragraph(5, "Toggle heading child"))),
-				Graph(new HeadingTwoBlock { Id = ObjectId(6), Heading_2 = new() { RichText = [RichText("Heading two")], Color = Color.Default } }),
-				Graph(new HeadingThreeBlock { Id = ObjectId(7), Heading_3 = new() { RichText = [RichText("Heading three")], Color = Color.Default } }),
-				Graph(new BulletedListItemBlock { Id = ObjectId(8), HasChildren = true, BulletedListItem = new() { RichText = [RichText("Bullet one")], Color = Color.Default } },
-					Graph(new NumberedListItemBlock { Id = ObjectId(9), NumberedListItem = new() { RichText = [RichText("Nested number")], Color = Color.Default } })),
-				Graph(new BulletedListItemBlock { Id = ObjectId(10), BulletedListItem = new() { RichText = [RichText("Bullet two")], Color = Color.Default } }),
+				Graph(new HeadingOneBlock { Id = ObjectId(4), HasChildren = true, Heading_1 = new() { RichText = [RichText("Heading one")], Color = Notion.Client.Color.Blue, IsToggleable = true } }, Graph(Paragraph(5, "Toggle heading child"))),
+				Graph(new HeadingTwoBlock { Id = ObjectId(6), Heading_2 = new() { RichText = [RichText("Heading two")], Color = Notion.Client.Color.Default } }),
+				Graph(new HeadingThreeBlock { Id = ObjectId(7), Heading_3 = new() { RichText = [RichText("Heading three")], Color = Notion.Client.Color.Default } }),
+				Graph(new BulletedListItemBlock { Id = ObjectId(8), HasChildren = true, BulletedListItem = new() { RichText = [RichText("Bullet one")], Color = Notion.Client.Color.Default } },
+					Graph(new NumberedListItemBlock { Id = ObjectId(9), NumberedListItem = new() { RichText = [RichText("Nested number")], Color = Notion.Client.Color.Default } })),
+				Graph(new BulletedListItemBlock { Id = ObjectId(10), BulletedListItem = new() { RichText = [RichText("Bullet two")], Color = Notion.Client.Color.Default } }),
 				Graph(Paragraph(11, "List separator")),
-				Graph(new NumberedListItemBlock { Id = ObjectId(12), NumberedListItem = new() { RichText = [RichText("Number one")], Color = Color.Default } }),
-				Graph(new NumberedListItemBlock { Id = ObjectId(13), NumberedListItem = new() { RichText = [RichText("Number two")], Color = Color.Default } }),
-				Graph(new QuoteBlock { Id = ObjectId(14), HasChildren = true, Quote = new() { RichText = [RichText("A quote")], Color = Color.Gray } }, Graph(Paragraph(15, "Quote child"))),
-				Graph(new CalloutBlock { Id = ObjectId(16), HasChildren = true, Callout = new() { RichText = [RichText("Callout text")], Color = Color.YellowBackground, Icon = new EmojiPageIcon { Emoji = "⭐" } } }, Graph(Paragraph(17, "Callout child"))),
-				Graph(new CodeBlock { Id = ObjectId(18), Code = new() { RichText = [RichText("var x = \"literal\";\nConsole.WriteLine(x);")], Language = "c#", Caption = [] } }),
-				Graph(new ToDoBlock { Id = ObjectId(19), ToDo = new() { RichText = [RichText("Todo item")], Color = Color.Default, IsChecked = true } }),
-				Graph(new ToggleBlock { Id = ObjectId(20), HasChildren = true, Toggle = new() { RichText = [RichText("Toggle item")], Color = Color.Default } }, Graph(Paragraph(21, "Toggle child"))),
-				Graph(new TableBlock { Id = ObjectId(22), HasChildren = true, Table = new() { TableWidth = 2, HasColumnHeader = true, HasRowHeader = true } },
-					Graph(new TableRowBlock { Id = ObjectId(23), TableRow = new() { Cells = [[RichText("Header A")], [RichText("Header B")]] } }),
-					Graph(new TableRowBlock { Id = ObjectId(24), TableRow = new() { Cells = [[RichText("Row header")], [RichText("Cell data")]] } })),
-				Graph(new ColumnListBlock { Id = ObjectId(25), HasChildren = true, ColumnList = new() }, Graph(new ColumnBlock { Id = ObjectId(26), HasChildren = true, Column = new() }, Graph(Paragraph(27, "Column A"))), Graph(new ColumnBlock { Id = ObjectId(28), HasChildren = true, Column = new() }, Graph(Paragraph(29, "Column B")))),
-				Graph(new DividerBlock { Id = ObjectId(30) }),
-				Graph(new EquationBlock { Id = ObjectId(31), Equation = new() { Expression = "x^{2}" } })
+				Graph(new NumberedListItemBlock { Id = ObjectId(12), NumberedListItem = new() { RichText = [RichText("Number one")], Color = Notion.Client.Color.Default } }),
+				Graph(new NumberedListItemBlock { Id = ObjectId(13), NumberedListItem = new() { RichText = [RichText("Number two")], Color = Notion.Client.Color.Default } }),
+				Graph(new Notion.Client.QuoteBlock { Id = ObjectId(14), HasChildren = true, Quote = new() { RichText = [RichText("A quote")], Color = Notion.Client.Color.Gray } }, Graph(Paragraph(15, "Quote child"))),
+				Graph(new Notion.Client.CalloutBlock { Id = ObjectId(16), HasChildren = true, Callout = new() { RichText = [RichText("Callout text")], Color = Notion.Client.Color.YellowBackground, Icon = new EmojiPageIcon { Emoji = "⭐" } } }, Graph(Paragraph(17, "Callout child"))),
+				Graph(new Notion.Client.CodeBlock { Id = ObjectId(18), Code = new() { RichText = [RichText("var x = \"literal\";\nConsole.WriteLine(x);")], Language = "c#", Caption = [] } }),
+				Graph(new Notion.Client.ToDoBlock { Id = ObjectId(19), ToDo = new() { RichText = [RichText("Todo item")], Color = Notion.Client.Color.Default, IsChecked = true } }),
+				Graph(new Notion.Client.ToggleBlock { Id = ObjectId(20), HasChildren = true, Toggle = new() { RichText = [RichText("Toggle item")], Color = Notion.Client.Color.Default } }, Graph(Paragraph(21, "Toggle child"))),
+				Graph(new Notion.Client.TableBlock { Id = ObjectId(22), HasChildren = true, Table = new() { TableWidth = 2, HasColumnHeader = true, HasRowHeader = true } },
+					Graph(new Notion.Client.TableRowBlock { Id = ObjectId(23), TableRow = new() { Cells = [[RichText("Header A")], [RichText("Header B")]] } }),
+					Graph(new Notion.Client.TableRowBlock { Id = ObjectId(24), TableRow = new() { Cells = [[RichText("Row header")], [RichText("Cell data")]] } })),
+				Graph(new Notion.Client.ColumnListBlock { Id = ObjectId(25), HasChildren = true, ColumnList = new() }, Graph(new Notion.Client.ColumnBlock { Id = ObjectId(26), HasChildren = true, Column = new() }, Graph(Paragraph(27, "Column A"))), Graph(new Notion.Client.ColumnBlock { Id = ObjectId(28), HasChildren = true, Column = new() }, Graph(Paragraph(29, "Column B")))),
+				Graph(new Notion.Client.DividerBlock { Id = ObjectId(30) }),
+				Graph(new Notion.Client.EquationBlock { Id = ObjectId(31), Equation = new() { Expression = "x^{2}" } })
 			]
 		};
 		foreach (var sourceObject in objects.Values)
-			_repository.AddObject(sourceObject);
-		_repository.AddResourceGraph(root);
-		_repository.ImportBlankResourceRender(resource.ID, RenderType.HTML);
+			_repository.Objects.Create(sourceObject);
+		_repository.Graphs.Create(root);
+		_repository.Resources.ImportBlankRender(resource.ID, RenderType.HTML);
 
 		var builder = new NotionRenderModelBuilder(_repository, new NoOpLogger());
 		_htmlModel = builder.Build(resource, root, objects, _fixtureRoot);
@@ -115,7 +115,7 @@ public class LegacyRenderingTests {
 	[Test]
 	public void HtmlMainMatchesLegacyDom() {
 		var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Rendering", "Characterization", "legacy-main.txt")).Replace("\r\n", "\n");
-		var html = new R.HtmlRenderer().Render(_htmlModel, new R.RenderOptions()).Html;
+		var html = new HtmlRenderer().Render(_htmlModel, new RenderOptions()).Html;
 		var main = new HtmlParser().ParseDocument(html).QuerySelector("main");
 		Assert.That(main, Is.Not.Null);
 		Assert.That(Canonical(main), Is.EqualTo(expected), "Main DOM differs from the characterized legacy-main.txt fixture.");
@@ -124,18 +124,18 @@ public class LegacyRenderingTests {
 	[Test]
 	public void PlainTextMatchesLegacyText() {
 		var expected = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Rendering", "Characterization", "legacy-text.txt"));
-		var text = new R.TextRenderer().Render(_textModel);
+		var text = new TextRenderer().Render(_textModel);
 		Assert.That(text.Replace("\r\n", "\n"), Is.EqualTo(expected.Replace("\r\n", "\n")),
 			"Plain text differs from the characterized legacy-text.txt fixture.");
 	}
 
 	private static string ObjectId(int number) => number.ToString("x32");
 
-	private static ParagraphBlock Paragraph(int number, string textValue) => new() { Id = ObjectId(number), Paragraph = new() { RichText = [RichText(textValue)], Color = Color.Default } };
+	private static Notion.Client.ParagraphBlock Paragraph(int number, string textValue) => new() { Id = ObjectId(number), Paragraph = new() { RichText = [RichText(textValue)], Color = Notion.Client.Color.Default } };
 
 	private static RichTextText RichText(string textValue, bool bold = false, string url = null) => new() {
 		PlainText = textValue,
-		Annotations = new Annotations { Color = Color.Default, IsBold = bold },
+		Annotations = new Annotations { Color = Notion.Client.Color.Default, IsBold = bold },
 		Text = new Text { Content = textValue, Link = url is null ? null : new Link { Url = url } }
 	};
 

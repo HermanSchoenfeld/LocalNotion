@@ -50,7 +50,7 @@ public class CMSDatabase : ICMSDatabase {
 						.Where(r => r is LocalNotionPage { 
 CMSProperties: not null })
 						.Cast<LocalNotionPage>()
-						.Where(r => cmsDatabaseID.IsIn(Repository.GetResourceAncestry(r).Select(a => a.ID)))
+						.Where(r => cmsDatabaseID.IsIn(Repository.Resources.GetAncestry(r).Select(a => a.ID)))
 						.Where(x => !publishedOnly || CMSHelper.IsPublicContent(x) || CMSHelper.IsFramingContent(x))
 						.ToArray();
 

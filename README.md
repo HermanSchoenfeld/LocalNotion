@@ -389,6 +389,8 @@ Local Notion supports multiple rendering modes for different use cases:
 | **Publishing** | Like Offline, but with a simplified directory structure for distributable content. |
 | **Website** | Generates URLs suitable for web server hosting. Ideal for CMS use cases. |
 
+`--override-mode offline|online` changes whether the links of a new repository lead to local files or to the web server, and keeps the rest of its mode.
+
 Specify the mode when initializing your repository:
 
 ```bash

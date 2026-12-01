@@ -31,9 +31,11 @@ public class CmsFramingLifecycleTests {
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_fixtureRoot, cmsDatabaseID: databaseId);
-		_repository.AddObject(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseId });
-		_repository.AddResource(new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "cms", Title = "CMS", Keywords = [] });
+		_repository.Objects.Create(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
+		_repository.Resources.Create(
+			new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "cms", Title = "CMS", Keywords = [] }
+		);
 	}
 
 	[TearDown]
@@ -80,9 +82,9 @@ public class CmsFramingLifecycleTests {
 		Assert.That(articleItem.ReferencesResource(framing.ID), Is.True);
 		Assert.That(_repository.CMSDatabase.GetContent(staleItem.Slug), Is.Null);
 
-		Assert.That(() => _repository.RemoveResource(framing.ID, false), Throws.Nothing);
+		Assert.That(() => _repository.Resources.Delete(framing.ID, false), Throws.Nothing);
 
-		Assert.That(_repository.ContainsResource(framing.ID), Is.False);
+		Assert.That(_repository.Resources.Contains(framing.ID), Is.False);
 		Assert.That(articleItem.ReferencesResource(framing.ID), Is.False);
 		Assert.That(articleItem.Dirty, Is.True);
 		Assert.That(staleItem.ReferencesResource(framing.ID), Is.False, "A missing content node must not retain a removed framing resource.");
@@ -131,9 +133,9 @@ public class CmsFramingLifecycleTests {
 		File.WriteAllText(Path.Combine(_fixtureRoot, item.RenderPath), "existing child output");
 		Assert.That(item.ReferencesResource(framing.ID), Is.True);
 
-		Assert.That(() => _repository.RemoveResource(framing.ID, false), Throws.Nothing);
+		Assert.That(() => _repository.Resources.Delete(framing.ID, false), Throws.Nothing);
 
-		Assert.That(_repository.ContainsResource(child.ID), Is.True);
+		Assert.That(_repository.Resources.Contains(child.ID), Is.True);
 		Assert.That(_repository.CMSDatabase.GetContent(item.Slug), Is.Null, "Removing the parent temporarily detaches its descendant from the CMS database.");
 		Assert.That(_repository.GetCMSItem(item.Slug), Is.SameAs(item));
 		Assert.That(item.Parts, Is.EqualTo(new[] { child.ID }));
@@ -141,7 +143,7 @@ public class CmsFramingLifecycleTests {
 		Assert.That(File.ReadAllText(Path.Combine(_fixtureRoot, item.RenderPath)), Is.EqualTo("existing child output"));
 		item.Dirty = false;
 
-		Assert.That(() => _repository.AddResource(framing), Throws.Nothing);
+		Assert.That(() => _repository.Resources.Create(framing), Throws.Nothing);
 
 		Assert.That(_repository.CMSDatabase.GetContent(item.Slug), Is.Not.Null);
 		Assert.That(_repository.GetCMSItem(item.Slug), Is.SameAs(item));
@@ -153,12 +155,12 @@ public class CmsFramingLifecycleTests {
 	private LocalNotionPage AddPage(CMSPageType pageType, string slug, CMSPageStatus status = CMSPageStatus.Published, string parentId = null, string[] tags = null) {
 		parentId ??= _repository.CMSDatabaseID;
 		var pageId = Guid.NewGuid().ToString();
-		_repository.AddObject(new Page {
+		_repository.Objects.Create(new Page {
 			Id = pageId,
 			Parent = new PageParent { PageId = parentId },
 			Properties = new Dictionary<string, PropertyValue> { ["Name"] = new TitlePropertyValue { Id = "title", Title = [Text("Home")] } }
 		});
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = pageId });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = pageId });
 		var page = new LocalNotionPage {
 			ID = pageId,
 			Name = "page-" + pageId,
@@ -167,7 +169,7 @@ public class CmsFramingLifecycleTests {
 			Keywords = [],
 			CMSProperties = new CMSProperties { PageType = pageType, Status = status, CustomSlug = slug, Themes = [], Tags = tags ?? [] }
 		};
-		_repository.AddResource(page);
+		_repository.Resources.Create(page);
 		return page;
 	}
 

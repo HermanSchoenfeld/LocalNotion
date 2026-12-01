@@ -11,17 +11,20 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Newtonsoft.Json;
 using Sphere10.Framework.Web.VisualRenderer;
 using Sphere10.Framework;
-using StandaloneHtmlRenderer = Sphere10.Framework.Web.VisualRenderer.HtmlRenderer;
-using R = Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core;
 
 /// <summary>Owns source projection, destination allocation, and persistence outside the renderer.</summary>
 public class RenderingManager {
+
+	// What the name of a library's index file adds to the name of the library's first page.
+	private const string LibraryIndexSuffix = "_library.js";
 
 	private readonly Dictionary<string, string> _cmsDestinations = new(StringComparer.OrdinalIgnoreCase);
 
@@ -35,7 +38,7 @@ public class RenderingManager {
 
 	private ILocalNotionRepository _sources;
 
-	private StandaloneHtmlRenderer _html;
+	private HtmlRenderer _html;
 
 	private HashSet<string> _publishedAssets;
 
@@ -46,7 +49,7 @@ public class RenderingManager {
 		_themes = new ThemeCatalog(new ThemeOptions {
 			ThemesDirectory = repository.Paths.GetInternalResourceFolderPath(InternalResourceType.Themes, FileSystemPathType.Absolute)
 		});
-		_html = new StandaloneHtmlRenderer(_themes);
+		_html = new HtmlRenderer(_themes);
 	}
 
 	public ILogger Logger { get; set; }
@@ -57,7 +60,7 @@ public class RenderingManager {
 
 	/// <summary>Uses one theme and source snapshot and verifies each asset once for a render batch.</summary>
 	public ActionScope BeginBatch() {
-		var renderer = new StandaloneHtmlRenderer(_themes.CreateSnapshot());
+		var renderer = new HtmlRenderer(_themes.CreateSnapshot());
 		var previousRenderer = _html;
 		var previousAssets = _publishedAssets;
 		var previousSources = _sources;
@@ -88,8 +91,11 @@ public class RenderingManager {
 			foreach (var item in items)
 				Reserve(() => ReserveCmsPath(item));
 			// Primary CMS destinations have priority over supplementary listing files.
-			foreach (var item in items.Where(item => item.ItemType == CMSItemType.CategoryPage))
+			foreach (var item in items.Where(item => item.IsListing))
 				Reserve(() => ReserveCmsListingPaths(item));
+			// Every page of a library names the library's index file, so its name is settled before any of them is projected.
+			foreach (var item in items.Where(item => item.IsListing))
+				Reserve(() => ReserveLibraryIndexPath(item));
 		}
 		void Reserve(Action actionValue) {
 			cancellationTokenValue.ThrowIfCancellationRequested();
@@ -105,18 +111,18 @@ public class RenderingManager {
 		var directoryValue = Path.GetDirectoryName(destination);
 		var temporary = Path.GetTempFileName();
 		try {
-			R.DocumentBlock model = new NotionRenderModelBuilder(_sources, Logger).Build(resource.ID, directoryValue);
+			DocumentBlock model = new NotionRenderModelBuilder(_sources, Logger).Build(resource.ID, directoryValue);
 			var result = _html.Render(model, Options(directoryValue, renderModeValue));
 			PublishAssets(result.Assets);
 			File.WriteAllText(temporary, result.Html);
-			return Repository.ImportResourceRender(resource.ID, RenderType.HTML, temporary);
+			return Repository.Resources.ImportRender(resource.ID, RenderType.HTML, temporary);
 		} catch (OperationCanceledException) {
 			throw;
 		} catch (Exception error) {
 			// Preserve the existing diagnostic-render behavior and the original exception.
 			Tools.Exceptions.ExecuteIgnoringException(() => {
 				File.WriteAllText(temporary, error.ToDiagnosticString());
-				Repository.ImportResourceRender(resource.ID, RenderType.HTML, temporary);
+				Repository.Resources.ImportRender(resource.ID, RenderType.HTML, temporary);
 			});
 			throw;
 		} finally {
@@ -131,16 +137,18 @@ public class RenderingManager {
 		CaptureCmsState(item);
 		var previous = _previousCmsStates[item.Slug];
 		string[] destinations;
+		string indexDestination;
 		try {
 			var destination = ReserveCmsPath(item);
-			destinations = item.ItemType == CMSItemType.CategoryPage ? ReserveCmsListingPaths(item) : [destination];
+			destinations = item.IsListing ? ReserveCmsListingPaths(item) : [destination];
+			indexDestination = item.IsListing ? ReserveLibraryIndexPath(item) : null;
 			var outputs = new List<CmsOutput>();
 			// Project and render every slice before replacing any existing listing output.
 			for (var index = 0; index < destinations.Length; index++) {
 				var directoryValue = Path.GetDirectoryName(destinations[index]);
 				Logger.Info($"Rendering CMS item '{Path.GetRelativePath(Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute), destinations[index])}'");
-				R.DocumentBlock document = new CmsRenderModelBuilder(cmsRepository, directoryValue, Logger, _sources)
-					.Build(item, index + 1, item.ItemType == CMSItemType.CategoryPage ? _cmsArticleListings[item.Slug] : null);
+				DocumentBlock document = new CmsRenderModelBuilder(cmsRepository, directoryValue, Logger, _sources)
+					.Build(item, index + 1, item.IsListing ? _cmsArticleListings[item.Slug] : null);
 				var result = _html.Render(document, Options(directoryValue, RenderMode.ReadOnly));
 				PublishAssets(result.Assets);
 				var html = result.Html;
@@ -150,9 +158,13 @@ public class RenderingManager {
 #endif
 				outputs.Add(new CmsOutput(destinations[index], html));
 			}
+			// A library's own page also writes the hierarchy that every page of the library loads.
+			if (indexDestination != null)
+				outputs.Add(new CmsOutput(indexDestination, RenderLibraryIndex(cmsRepository, item, indexDestination)));
+			var repositoryPath = Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
 			WriteOutputs(outputs.ToArray(), () => {
-				item.ListingRenderPaths = item.ItemType == CMSItemType.CategoryPage
-					? destinations.Select(path => Path.GetRelativePath(Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute), path).Replace('\\', '/')).ToArray() : [];
+				item.ListingRenderPaths = item.IsListing ? destinations.Select(path => Path.GetRelativePath(repositoryPath, path).Replace('\\', '/')).ToArray() : [];
+				item.LibraryIndexPath = indexDestination == null ? null : Path.GetRelativePath(repositoryPath, indexDestination).Replace('\\', '/');
 				item.Dirty = false;
 				if (cmsRepository.ContainsCmsItem(item.Slug))
 					cmsRepository.UpdateCMSItem(item);
@@ -163,17 +175,20 @@ public class RenderingManager {
 		}
 		_previousCmsStates.Remove(item.Slug);
 		// Retirement follows the commit boundary. A cleanup failure must retain the new, complete manifest.
-		foreach (var path in previous.ListingRenderPaths.Append(previous.RenderPath).Where(path => !string.IsNullOrWhiteSpace(path)).Distinct()) {
+		var written = indexDestination == null ? destinations : destinations.Append(indexDestination).ToArray();
+		var retired = previous.ListingRenderPaths.Append(previous.RenderPath).Append(previous.LibraryIndexPath)
+			.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct();
+		foreach (var path in retired) {
 			var absolute = Path.GetFullPath(path, Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute));
-			if (!destinations.Any(current => PathsEqual(current, absolute)) && File.Exists(absolute))
+			if (!written.Any(current => PathsEqual(current, absolute)) && File.Exists(absolute))
 				File.Delete(absolute);
 		}
 	}
 
 	private LocalNotionEditableResource GetEditableResource(string resourceID) {
-		if (!Repository.TryGetResource(resourceID, out var resource) && Guid.TryParse(resourceID, out var guidValue)) {
-			if (!Repository.TryGetResource(LocalNotionHelper.ObjectGuidToId(guidValue), out resource))
-				Repository.TryGetResource(guidValue.ToString("N"), out resource);
+		if (!Repository.Resources.TryGet(resourceID, out var resource) && Guid.TryParse(resourceID, out var guidValue)) {
+			if (!Repository.Resources.TryGet(LocalNotionHelper.ObjectGuidToId(guidValue), out resource))
+				Repository.Resources.TryGet(guidValue.ToString("N"), out resource);
 		}
 		return resource as LocalNotionEditableResource
 			?? throw new InvalidOperationException($"Resource '{resourceID}' is not a page or database.");
@@ -182,7 +197,7 @@ public class RenderingManager {
 	private string ReserveResourcePath(string resourceID) {
 		var resource = GetEditableResource(resourceID);
 		if (!resource.Renders.TryGetValue(RenderType.HTML, out var entry)) {
-			Repository.ImportBlankResourceRender(resource.ID, RenderType.HTML);
+			Repository.Resources.ImportBlankRender(resource.ID, RenderType.HTML);
 			entry = resource.Renders[RenderType.HTML];
 		}
 		return Path.GetFullPath(entry.LocalPath, Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute));
@@ -240,9 +255,37 @@ public class RenderingManager {
 		return destinations;
 	}
 
+	// The index of a library has one name beside the library's first page, because every page of the library names it. A topic has none.
+	private string ReserveLibraryIndexPath(CMSItem item) {
+		if (Repository is not CMSLocalNotionRepository cmsRepository)
+			throw new InvalidOperationException("CMS rendering requires a CMS repository.");
+		var primary = ReserveCmsPath(item);
+		if (!cmsRepository.CMSDatabase.TryGetContent(item.Slug, out var node) || !CmsLibrary.TryFind(node, out var library) || !ReferenceEquals(library.Root, node))
+			return null;
+		var destination = Path.Combine(Path.GetDirectoryName(primary), Path.GetFileNameWithoutExtension(primary) + LibraryIndexSuffix);
+		item.LibraryIndexPath = Path.GetRelativePath(Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute), destination).Replace('\\', '/');
+		if (cmsRepository.ContainsCmsItem(item.Slug))
+			cmsRepository.UpdateCMSItem(item);
+		return destination;
+	}
+
+	// The whole hierarchy of a library as the script that hands it to the library's pages, under the library's key.
+	private string RenderLibraryIndex(CMSLocalNotionRepository cmsRepository, CMSItem item, string destination) {
+		// Render the hierarchy with the links that a page beside the file would have.
+		var directoryValue = Path.GetDirectoryName(destination);
+		DocumentBlock navigation = new CmsRenderModelBuilder(cmsRepository, directoryValue, Logger, _sources).BuildLibraryNavigation(item);
+		var result = _html.Render(navigation, Options(directoryValue, RenderMode.ReadOnly));
+		PublishAssets(result.Assets);
+
+		// Every page of the library loads the file, so the line breaks and indentation between its tags are left out.
+		var markup = Regex.Replace(result.Html, @"\s*[\r\n]+\s*", string.Empty);
+		var key = new CmsLibrary(cmsRepository.CMSDatabase.GetContent(item.Slug)).Key;
+		return "(window.localNotionLibraries = window.localNotionLibraries || {})[" + JsonConvert.ToString(key) + "] = " + JsonConvert.ToString(markup) + ";\n";
+	}
+
 	private void CaptureCmsState(CMSItem item) {
 		if (!_previousCmsStates.ContainsKey(item.Slug))
-			_previousCmsStates[item.Slug] = new CmsRenderState(item.RenderPath, item.ListingRenderPaths?.ToArray() ?? [], item.Dirty);
+			_previousCmsStates[item.Slug] = new CmsRenderState(item.RenderPath, item.ListingRenderPaths?.ToArray() ?? [], item.LibraryIndexPath, item.Dirty);
 	}
 
 	private void RestoreCmsState(CMSItem item) {
@@ -250,6 +293,7 @@ public class RenderingManager {
 			return;
 		item.RenderPath = state.RenderPath;
 		item.ListingRenderPaths = state.ListingRenderPaths;
+		item.LibraryIndexPath = state.LibraryIndexPath;
 		item.Dirty = state.Dirty;
 		_cmsDestinations.Remove(item.Slug);
 		_cmsListingDestinations.Remove(item.Slug);
@@ -270,7 +314,8 @@ public class RenderingManager {
 			Themes = Repository.DefaultThemes,
 			Mode = mode == RenderMode.Editable ? Sphere10.Framework.Web.VisualRenderer.RenderMode.Editable : Sphere10.Framework.Web.VisualRenderer.RenderMode.ReadOnly,
 			Environment = Repository.Paths.Mode == LocalNotionMode.Online ? RenderEnvironment.Online : RenderEnvironment.Offline,
-			AssetBaseUrl = assetBase
+			AssetBaseUrl = assetBase,
+			ThemeHosting = Repository.ThemeHosting
 		};
 	}
 
@@ -343,9 +388,10 @@ public class RenderingManager {
 
 	private sealed record CmsOutput(string Destination, string Html);
 
-	private sealed class CmsRenderState(string renderPath, string[] listingRenderPaths, bool dirty) {
+	private sealed class CmsRenderState(string renderPath, string[] listingRenderPaths, string libraryIndexPath, bool dirty) {
 		public string RenderPath { get; } = renderPath;
 		public string[] ListingRenderPaths { get; } = listingRenderPaths;
+		public string LibraryIndexPath { get; } = libraryIndexPath;
 		public bool Dirty { get; } = dirty;
 		public List<string> NewOutputs { get; } = new();
 	}

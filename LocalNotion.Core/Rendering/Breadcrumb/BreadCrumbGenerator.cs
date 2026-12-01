@@ -30,7 +30,7 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 	public virtual BreadCrumb CalculateBreadcrumb(LocalNotionResource from, CMSProperties cmsProperties) {
 		const string DefaultUrl = "#";
 
-		var ancestors = Repository.GetResourceAncestry(from).ToArray();
+		var ancestors = Repository.Resources.GetAncestry(from).ToArray();
 		if (ancestors.Length == 0)
 			return BreadCrumb.Empty;
 
@@ -51,7 +51,7 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 			
 			if (item.Type == LocalNotionResourceType.Database) {
 				traits.SetFlags(BreadCrumbItemTraits.IsDatabase, true);
-				var isInternalDB = item.ParentResourceID != null &&  Repository.ContainsResource(item.ParentResourceID);
+				var isInternalDB = item.ParentResourceID != null &&  Repository.Resources.Contains(item.ParentResourceID);
 				if (isInternalDB) {
 					skippedCrumbName = item.Title;
 					skippedCrumbID = item.ID;
@@ -92,13 +92,13 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 			}
 
 			// TODO: when implementing databases, the check is
-			var parentIsCmsDatabase = item.ParentResourceID != null  && Repository.TryGetDatabase(item.ParentResourceID, out var database) && CMSHelper.IsCMSDatabase(database);   // note: properties can be null when only downloading pages
+			var parentIsCmsDatabase = item.ParentResourceID != null  && Repository.Resources.TryGetDatabase(item.ParentResourceID, out var database) && CMSHelper.IsCMSDatabase(database);   // note: properties can be null when only downloading pages
 			//var parentIsCmsDatabase = item.ParentResourceID.IsIn(Repository.CMSDatabaseID, Repository.CMSDataSourceID);
-			var repoContainsParentResource = item.ParentResourceID != null && Repository.ContainsResource(item.ParentResourceID);
+			var repoContainsParentResource = item.ParentResourceID != null && Repository.Resources.Contains(item.ParentResourceID);
 			//var parentIsCmsDatabase = item.ParentResourceID != null && !repoContainsParentResource;  // currently CMS database doesn't exist as a resource, but if it was page parent, it would
 			var parentIsPartial = 
 				repoContainsParentResource && 
-				Repository.TryGetResource(item.ParentResourceID, out var parentResource) && 
+				Repository.Resources.TryGet(item.ParentResourceID, out var parentResource) && 
 				parentResource is LocalNotionEditableResource { CMSProperties.PageType: CMSPageType.Section or CMSPageType.NavBar or CMSPageType.Header or CMSPageType.Footer }; 
 
 			var title = isPartialPage ? 
@@ -206,7 +206,7 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 	private bool TryGetBreadcrumbContentResource(string slug, out LocalNotionResource resource) {
 		// A raw framing export can register its CMS slug without supplying a public ancestor title.
 		resource = null;
-		if (Repository.TryFindRenderBySlug(slug, out var render) && Repository.TryGetResource(render.ResourceID, out resource) &&
+		if (Repository.Resources.TryFindRenderBySlug(slug, out var render) && Repository.Resources.TryGet(render.ResourceID, out resource) &&
 			(resource is not LocalNotionPage { CMSProperties: { } properties } || !CMSHelper.IsFramingContent(properties.PageType)))
 			return true;
 

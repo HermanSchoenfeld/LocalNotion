@@ -1,18 +1,21 @@
 // Copyright (c) Herman Schoenfeld 2018 - Present. All rights reserved. (https://sphere10.com/products/localnotion)
 // Author: Herman Schoenfeld <herman@sphere10.com>
 //
-// Distributed under the GPLv3 software license, see the accompanying file LICENSE 
+// Distributed under the GPLv3 software license, see the accompanying file LICENSE
 // or visit https://github.com/HermanSchoenfeld/localnotion/blob/master/LICENSE
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
-using System.Runtime.CompilerServices;
 using Sphere10.Framework;
-using Notion.Client;
-using Tools;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core;
 
+/// <summary>
+/// A Local Notion repository: what was pulled from Notion, what was rendered from it, and the settings of both, in one folder. Its content is reached
+/// through three repositories, <see cref="Objects"/>, <see cref="Graphs"/> and <see cref="Resources"/>, and this interface holds what concerns the
+/// repository as a whole: its settings, its CMS database and website pages, its redirects, and loading, saving, clearing and cleaning.
+/// </summary>
 public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 
 	event EventHandlerEx<object> Changing;
@@ -23,12 +26,6 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 	event EventHandlerEx<object> Saved;
 	event EventHandlerEx<object> Clearing;
 	event EventHandlerEx<object> Cleared;
-	event EventHandlerEx<object, string> ResourceAdding;
-	event EventHandlerEx<object, LocalNotionResource> ResourceAdded;
-	event EventHandlerEx<object, string> ResourceUpdating;
-	event EventHandlerEx<object, LocalNotionResource> ResourceUpdated;
-	event EventHandlerEx<object, string> ResourceRemoving;
-	event EventHandlerEx<object, LocalNotionResource> ResourceRemoved;
 
 	int Version { get; }
 
@@ -36,19 +33,29 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 
 	string[] DefaultThemes { get; }
 
+	/// <summary>Where online pages load their theme files from.</summary>
+	ThemeHosting ThemeHosting { get; }
+
 	public IPathResolver Paths { get; }
 
 	string DefaultNotionApiKey { get; }
 
+	/// <summary>The CMS database that the repository publishes as a website, or null when it publishes none.</summary>
 	string CMSDatabaseID { get; }
+
+	/// <summary>What the repository keeps of a CMS database that is not registered any more, or null.</summary>
+	UnregisteredCMS UnregisteredCMS { get; }
 
 	//string CMSDataSourceID { get; }
 
-	IEnumerable<string> Objects { get; }
+	/// <summary>The Notion objects that were pulled, by identifier.</summary>
+	IObjectRepository Objects { get; }
 
-	IEnumerable<string> Graphs { get; }
+	/// <summary>The object graphs of the pulled pages and databases, by the identifier of the page or database.</summary>
+	IGraphRepository Graphs { get; }
 
-	IEnumerable<LocalNotionResource> Resources { get; }
+	/// <summary>The pages, databases, workspaces and files of the repository, with their rendered files. A change of them raises its events.</summary>
+	IResourceRepository Resources { get; }
 
 	IEnumerable<CMSItem> CMSItems { get; }
 
@@ -69,60 +76,29 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 	Task SaveAsync();
 
 	void UpdateGitSettings(bool? enabled = null, bool? push = null);
-	
+
+	/// <summary>
+	/// Registers the CMS database that the repository publishes, or unregisters it when <paramref name="databaseID"/> is null. What was pulled stays, so
+	/// registering the same database again restores its website. A repository opened before keeps its kind until it is opened again.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">The repository has another CMS database or keeps what was pulled from one.</exception>
+	void UpdateCMSDatabase(string databaseID);
+
+	/// <summary>
+	/// Removes what was pulled from the registered or unregistered CMS database and the website composed of it, and forgets the database. Objects, renders
+	/// and the files that no other page names are deleted from the repository, and nothing changes in Notion.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">The database is neither.</exception>
+	CMSDatabaseRemoval RemoveCMSDatabase(string databaseID);
+
+	/// <summary>Changes where the pages rendered from now on load their theme files from. Other pages keep their addresses until they are rendered again.</summary>
+	void UpdateThemeHosting(ThemeHosting hosting);
+
 	Task ClearAsync();
 
 	Task CleanAsync();
 
 	//void IdentifyPrimaryDataSourceID(string dataSourceID);
-
-	bool ContainsObject(string objectID);
-
-	bool TryGetObject(string objectID, out IObject @object);
-
-	void AddObject(IObject @object);
-
-	void UpdateObject(IObject @object);
-
-	void RemoveObject(string objectID);
-
-	bool ContainsResourceGraph(string objectID);
-
-	bool TryGetResourceGraph(string resourceID, out NotionObjectGraph graph);
-
-	void UpdateResourceGraph(NotionObjectGraph @object);
-
-	void AddResourceGraph(NotionObjectGraph pageGraph);
-
-	void RemoveResourceGraph(string resourceID);
-
-	bool ContainsResource(string resourceID);
-
-	bool ContainsResourceByName(string name);
-
-	bool TryGetResource(string resourceID, out LocalNotionResource resource);
-
-	bool TryGetResourceByName(string name, out LocalNotionEditableResource resource);
-
-	void AddResource(LocalNotionResource resource);
-
-	void UpdateResource(LocalNotionResource resource);
-
-	void RemoveResource(string resourceID, bool removeChildren);
-
-	bool TryGetParentResource(string objectID, out LocalNotionResource parent);
-
-	IEnumerable<LocalNotionResource> GetChildResources(string resourceID);
-
-	bool ContainsResourceRender(string resourceID, RenderType renderType);
-
-	bool TryFindRenderBySlug(string slug, out CachedSlug result);
-	
-	string ImportResourceRender(string resourceID, RenderType renderType, string renderedFile);
-
-	void RemoveResourceRender(string resourceID, RenderType renderType);
-
-	string CalculateRenderSlug(LocalNotionResource resource, RenderType render, string renderedFilename);
 
 	/// <summary>
 	/// Keeps <paramref name="from"/> as a redirect to <paramref name="to"/>. Earlier addresses that led to
@@ -135,116 +111,4 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 	bool RemoveRedirect(string from);
 
 	public static bool IsValidObjectID(string objectID) => LocalNotionHelper.TryCovertObjectIdToGuid(objectID, out _);
-}
-
-public static class ILocalNotionRepositoryExtensions {
-
-	public static IScope EnterUpdateScope(this ILocalNotionRepository repository) 
-		=> new TaskContextScope(repository.SaveAsync, ContextScopePolicy.None, "[LocalNotion Scope]:" + repository.Paths.GetRegistryFilePath(FileSystemPathType.Absolute));
-
-	public static LocalNotionResource GetResource(this ILocalNotionRepository repository, string objectID)
-		=> repository.TryGetResource(objectID, out var resource) ? resource : throw new InvalidOperationException($"Resource '{objectID}' not found");
-
-	public static IDictionary<string, IObject> LoadObjects(this ILocalNotionRepository repository, NotionObjectGraph graph)
-		=> graph
-			.VisitAll()
-			.Select(x => x.ObjectID)
-			.Select(repository.GetObject)
-			.ToDictionary(x => x.Id, x => x);
-
-	public static IObject GetObject(this ILocalNotionRepository repository, string objectID)
-		=> repository.TryGetObject(objectID, out var @object) ? @object : throw new InvalidOperationException($"Object '{objectID}' not found");
-
-	public static void SaveObject(this ILocalNotionRepository repository, IObject @object) {
-		if (repository.ContainsObject(@object.Id)) {
-			repository.UpdateObject(@object);
-		}  else
-			repository.AddObject(@object);
-	}
-
-	public static NotionObjectGraph GetEditableResourceGraph(this ILocalNotionRepository repository, string pageID)
-		=> repository.TryGetResourceGraph(pageID, out var pageGraph) ? pageGraph : throw new InvalidOperationException($"Page '{pageID}' not found");
-
-	public static void SavePageGraph(this ILocalNotionRepository repository, NotionObjectGraph graph) {
-		if (repository.ContainsResourceGraph(graph.ObjectID))
-			repository.UpdateResourceGraph(graph);
-		else
-			repository.AddResourceGraph(graph);
-	}
-
-	public static LocalNotionEditableResource GetResourceByName(this ILocalNotionRepository repository, string name)
-		=> repository.TryGetResourceByName(name, out var resource) ? resource : throw new InvalidOperationException($"Resource '{name}' not found");
-
-	public static bool TryGetPage(this ILocalNotionRepository repository, string pageID, out LocalNotionPage page) {
-		page = null;
-		if (!repository.TryGetResource(pageID, out var resource))
-			return false;
-
-		if (resource is not LocalNotionPage lnp)
-			return false;
-
-		page = lnp;
-		return true;
-	}
-
-	public static LocalNotionPage GetPage(this ILocalNotionRepository repository, string pageID)
-		=> repository.TryGetPage(pageID, out var resource) ? resource : throw new InvalidOperationException($"Page '{pageID}' not found");
-
-	public static bool TryGetDatabase(this ILocalNotionRepository repository, string databaseID, out LocalNotionDatabase database) {
-		database = null;
-		if (!repository.TryGetResource(databaseID, out var resource))
-			return false;
-
-		if (resource is not LocalNotionDatabase lndb)
-			return false;
-
-		database = lndb;
-		return true;
-	}
-
-	public static LocalNotionDatabase GetDatabase(this ILocalNotionRepository repository, string databaseID)
-		=> repository.TryGetDatabase(databaseID, out var resource) ? resource : throw new InvalidOperationException($"Database '{databaseID}' not found");
-
-	public static bool TryGetFile(this ILocalNotionRepository repository, string fileID, out LocalNotionFile file) {
-		file = null;
-		if (!repository.TryGetResource(fileID, out var resource))
-			return false;
-
-		if (resource is not LocalNotionFile lnf)
-			return false;
-
-		file = lnf;
-		return true;
-	}
-	
-	public static void SaveResource(this ILocalNotionRepository repository, LocalNotionResource resource) {
-		if (repository.ContainsResource(resource.ID))
-			repository.UpdateResource(resource);
-		else
-			repository.AddResource(resource);
-	}
-
-	public static LocalNotionFile GetFile(this ILocalNotionRepository repository, string fileID)
-		=> repository.TryGetFile(fileID, out var resource) ? resource : throw new InvalidOperationException($"File '{fileID}' not found");
-
-	public static void ImportBlankResourceRender(this ILocalNotionRepository repository, string resourceID, RenderType renderType) {
-		var tmpFile = Path.GetTempFileName();
-		using var disposables = new Disposables();
-		disposables.Add( () => File.Delete(tmpFile));
-		repository.ImportResourceRender(resourceID, renderType, tmpFile);
-	}
-
-	public static IEnumerable<LocalNotionResource> GetResourceAncestry(this ILocalNotionRepository repository, LocalNotionResource resource) {
-		do {
-			yield return resource;
-		} while (repository.TryGetResource(resource.ParentResourceID, out resource));
-	}
-
-	public static RenderEntry FindRenderBySlug(this ILocalNotionRepository repository, string slug, out LocalNotionResource resource) {
-		if (!repository.TryFindRenderBySlug(slug, out var render))
-			throw new InvalidOperationException($"No render with slug '{slug}' was found");
-		resource = repository.GetResource(slug);
-		return resource.Renders[render.RenderType];
-	}
-
 }

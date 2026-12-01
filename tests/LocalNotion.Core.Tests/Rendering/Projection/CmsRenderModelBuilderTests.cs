@@ -16,7 +16,7 @@ using LocalNotion.Core;
 using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -51,14 +51,14 @@ public class CmsRenderModelBuilderTests {
 	public async Task ArticleFeatureProjectsOnlyTheExplicitCoverFitModifier([Values(false, true)] bool selected) {
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var item = _repository.GetCMSItem("docs");
-		var first = _repository.GetPage(item.Parts[0]);
-		var second = _repository.GetPage(item.Parts[1]);
+		var first = _repository.Resources.GetPage(item.Parts[0]);
+		var second = _repository.Resources.GetPage(item.Parts[1]);
 		first.CMSProperties.Themes = selected ? ["header_small", "header_cover_contain", "table_scroll"] : ["header_small", "table_scroll"];
 		second.CMSProperties.Themes = ["header_small"];
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
 		var summaries = Templates(document).Where(block => block.Template is "articles_summary" or "articles_summary_alt").ToArray();
-		var firstFeature = (R.TemplateBlock)summaries[0].Slots["feature"];
-		var secondFeature = (R.TemplateBlock)summaries[1].Slots["feature"];
+		var firstFeature = (Sphere10.Framework.Web.VisualRenderer.TemplateBlock)summaries[0].Slots["feature"];
+		var secondFeature = (Sphere10.Framework.Web.VisualRenderer.TemplateBlock)summaries[1].Slots["feature"];
 		Assert.That(firstFeature.Themes, Is.EqualTo(selected ? new[] { "cms_articles", "header_cover_contain" } : Array.Empty<string>()));
 		Assert.That(secondFeature.Themes, Is.Empty, "Another article must retain its existing feature crop.");
 		Assert.That(summaries.SelectMany(summary => summary.Themes), Is.Empty, "The modifier is scoped to the feature widget.");
@@ -73,13 +73,13 @@ public class CmsRenderModelBuilderTests {
 		Directory.CreateDirectory(modifierDirectory);
 		await File.WriteAllTextAsync(Path.Combine(modifierDirectory, ".config.json"), "{\"type\":\"html\"}");
 		await File.WriteAllTextAsync(Path.Combine(modifierDirectory, "articles_summary_feature.html"), "<div data-test-feature-fit=\"contain\" data-feature-url=\"{url}\">{thumbnail}</div>");
-		var renderer = new R.HtmlRenderer(new R.ThemeCatalog(new R.ThemeOptions { ThemesDirectory = themesDirectory }));
-		var html = renderer.Render(document, new R.RenderOptions { Environment = R.RenderEnvironment.Online }).Html;
+		var renderer = new HtmlRenderer(new ThemeCatalog(new ThemeOptions { ThemesDirectory = themesDirectory }));
+		var html = renderer.Render(document, new RenderOptions { Environment = RenderEnvironment.Online }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
 		Assert.That(parsed.QuerySelectorAll("[data-test-feature-fit=contain]"), Has.Length.EqualTo(selected ? 1 : 0));
 		Assert.That(parsed.QuerySelectorAll(".article-summary"), Has.Length.EqualTo(2));
 		if (!selected)
-			Assert.That(html, Is.EqualTo(new R.HtmlRenderer().Render(document, new R.RenderOptions { Environment = R.RenderEnvironment.Online }).Html),
+			Assert.That(html, Is.EqualTo(new HtmlRenderer().Render(document, new RenderOptions { Environment = RenderEnvironment.Online }).Html),
 				"Installing the modifier must leave an unselected collection's full HTML unchanged.");
 	}
 
@@ -88,7 +88,7 @@ public class CmsRenderModelBuilderTests {
 		// Use real repository graphs so the inherited Internal token and native parent are projected together.
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var item = _repository.GetCMSItem("docs/first");
-		var page = _repository.GetPage(item.Parts[0]);
+		var page = _repository.Resources.GetPage(item.Parts[0]);
 		var parent = AddArticle(page.ParentResourceID, "Parent section", "docs#parent", 3);
 		parent.CMSProperties.PageType = CMSPageType.Section;
 		parent.CMSProperties.Themes = ["business1", "shape_lineup"];
@@ -98,15 +98,15 @@ public class CmsRenderModelBuilderTests {
 			page.ParentResourceID = parent.ID;
 		var source = new Page { Id = page.ID };
 		var paragraph = new global::Notion.Client.ParagraphBlock { Id = Guid.NewGuid().ToString(), Paragraph = new() { RichText = [Run("Independent destination body")] } };
-		_repository.AddObject(source);
-		_repository.AddObject(paragraph);
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = source.Id, Children = [new() { ObjectID = paragraph.Id }] });
+		_repository.Objects.Create(source);
+		_repository.Objects.Create(paragraph);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = source.Id, Children = [new() { ObjectID = paragraph.Id }] });
 		var internalId = Guid.NewGuid().ToString();
 		var setting = new global::Notion.Client.CodeBlock { Id = Guid.NewGuid().ToString(), Code = new() {
 			Language = "plain text", Caption = [Run("embedded_page_themes")], RichText = [Run("h3_typed, h3_color_aux, h3_typed,,")]
 		} };
-		_repository.AddObject(setting);
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = internalId, Children = [new() { ObjectID = setting.Id }] });
+		_repository.Objects.Create(setting);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = internalId, Children = [new() { ObjectID = setting.Id }] });
 		item.InternalID = internalId;
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
 		Assert.That(document.Themes, Is.EqualTo(nativeChild
@@ -114,7 +114,7 @@ public class CmsRenderModelBuilderTests {
 			: new[] { "cms" }));
 		Assert.That(document.HideEmbeddedPages, Is.True);
 		Assert.That(document.RenderFrame, Is.True, "A hidden reference must not hide the independently rendered child document.");
-		Assert.That(document.Children.OfType<R.ParagraphBlock>().Count(), Is.EqualTo(1));
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>().Count(), Is.EqualTo(1));
 		Assert.That(document.Tokens["embedded_page_themes"], Is.EqualTo("h3_typed, h3_color_aux, h3_typed,,"), "Source settings remain intact.");
 	}
 
@@ -123,8 +123,8 @@ public class CmsRenderModelBuilderTests {
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var firstItem = _repository.GetCMSItem("docs/first");
 		var secondItem = _repository.GetCMSItem("docs/second");
-		var first = _repository.GetPage(firstItem.Parts[0]);
-		var second = _repository.GetPage(secondItem.Parts[0]);
+		var first = _repository.Resources.GetPage(firstItem.Parts[0]);
+		var second = _repository.Resources.GetPage(secondItem.Parts[0]);
 		var parent = AddArticle(first.ParentResourceID, "Parent section", "docs#parent", 3);
 		parent.CMSProperties.PageType = CMSPageType.Section;
 		foreach (var page in new[] { first, second }) {
@@ -166,15 +166,15 @@ public class CmsRenderModelBuilderTests {
 	public async Task HideEmbeddedPagesTagAppliesToSectionWithoutHidingSectionContent(string tagName, bool hidesEmbeddedPages) {
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var item = _repository.GetCMSItem("docs/first");
-		var page = _repository.GetPage(item.Parts[0]);
+		var page = _repository.Resources.GetPage(item.Parts[0]);
 		page.CMSProperties.PageType = CMSPageType.Section;
 		page.CMSProperties.Tags = [tagName];
 		var source = new Page { Id = page.ID };
-		_repository.AddObject(source);
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = source.Id });
+		_repository.Objects.Create(source);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = source.Id });
 		item.ItemType = CMSItemType.SectionedPage;
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
-		var section = (R.DocumentBlock)document.Children.Single();
+		var section = (DocumentBlock)document.Children.Single();
 		Assert.That(section.HideEmbeddedPages, Is.EqualTo(hidesEmbeddedPages));
 		Assert.That(section.Themes, Does.Not.Contain(Constants.TagHideEmbeddedPages));
 		Assert.That(section.Themes, Does.Contain("cms_section"));
@@ -188,11 +188,11 @@ public class CmsRenderModelBuilderTests {
 	public async Task ThemeSelectionDoesNotActAsAControlTag(string themeName) {
 		await CreateDocument(LocalNotionMode.Online, "/");
 		var item = _repository.GetCMSItem("docs/first");
-		var page = _repository.GetPage(item.Parts[0]);
+		var page = _repository.Resources.GetPage(item.Parts[0]);
 		page.CMSProperties.Themes = [themeName];
 		page.CMSProperties.Tags = [];
-		_repository.AddObject(new Page { Id = page.ID });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = page.ID });
+		_repository.Objects.Create(new Page { Id = page.ID });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID });
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
 		Assert.That(document.HideEmbeddedPages, Is.False, "A Theme name must not be interpreted as a behavior Tag; old selections need explicit CMS migration.");
 		Assert.That(document.Themes, Does.Contain(themeName), "Projection preserves authored Theme names without silently moving them between fields.");
@@ -224,8 +224,8 @@ public class CmsRenderModelBuilderTests {
 		var templatePath = Path.Combine(themeDirectory, templateName + ".html");
 		const string legacyTemplate = "<a href=\"/{slug}\">{title}</a>";
 		await File.WriteAllTextAsync(templatePath, legacyTemplate);
-		var renderer = new R.HtmlRenderer(new R.ThemeCatalog(new R.ThemeOptions { ThemesDirectory = themesDirectory }));
-		var html = renderer.Render(Fragment(template), new R.RenderOptions { Environment = R.RenderEnvironment.Online }).Html;
+		var renderer = new HtmlRenderer(new ThemeCatalog(new ThemeOptions { ThemesDirectory = themesDirectory }));
+		var html = renderer.Render(Fragment(template), new RenderOptions { Environment = RenderEnvironment.Online }).Html;
 		var links = new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href]");
 		Assert.That(links, Has.Length.EqualTo(1));
 		Assert.That(links[0].GetAttribute("href"), Is.EqualTo("/" + ExpectedSlug(templateName)));
@@ -241,7 +241,7 @@ public class CmsRenderModelBuilderTests {
 	public async Task AuthorUsesLegacyDefaultOnlyWhenMissing(string author, string expectedAuthor) {
 		var document = await CreateDocument(LocalNotionMode.Online, "/", author);
 		Assert.That(document.Author, Is.EqualTo(expectedAuthor));
-		var html = new R.HtmlRenderer().Render(document, new R.RenderOptions { Environment = R.RenderEnvironment.Online }).Html;
+		var html = new HtmlRenderer().Render(document, new RenderOptions { Environment = RenderEnvironment.Online }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
 		Assert.That(parsed.QuerySelector("meta[name=author]")?.GetAttribute("content"), Is.EqualTo(expectedAuthor));
 		Assert.That(_repository.GetCMSItem("docs").Author, Is.EqualTo(author), "Rendering defaults must not mutate the stored author.");
@@ -251,24 +251,24 @@ public class CmsRenderModelBuilderTests {
 	public async Task EmbeddedArticleTemplatesUseResolvedUrls(string templateName, LocalNotionMode mode, string baseUrl, string expectedUrl) {
 		var document = await CreateDocument(mode, baseUrl);
 		var template = Templates(document).Single(block => block.Template == templateName);
-		var options = new R.RenderOptions {
-			Environment = mode == LocalNotionMode.Online ? R.RenderEnvironment.Online : R.RenderEnvironment.Offline
+		var options = new RenderOptions {
+			Environment = mode == LocalNotionMode.Online ? RenderEnvironment.Online : RenderEnvironment.Offline
 		};
-		var html = new R.HtmlRenderer().Render(Fragment(template), options).Html;
+		var html = new HtmlRenderer().Render(Fragment(template), options).Html;
 		var links = new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href]");
 		Assert.That(links, Has.Length.EqualTo(1));
 		Assert.That(links.Select(link => link.GetAttribute("href")), Is.All.EqualTo(expectedUrl));
 	}
 
-	private async Task<R.DocumentBlock> CreateDocument(LocalNotionMode mode, string baseUrl, string author = null) {
+	private async Task<DocumentBlock> CreateDocument(LocalNotionMode mode, string baseUrl, string author = null) {
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(
 			_fixtureRoot, cmsDatabaseID: databaseId,
 			pathProfile: new LocalNotionPathProfile { Mode = mode, BaseUrl = baseUrl }, logger: new NoOpLogger()
 		);
-		_repository.AddObject(new Database { Id = databaseId });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseId });
-		_repository.AddResource(new LocalNotionDatabase { ID = databaseId, Name = "cms", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString("N") });
+		_repository.Objects.Create(new Database { Id = databaseId });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
+		_repository.Resources.Create(new LocalNotionDatabase { ID = databaseId, Name = "cms", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString("N") });
 		var first = AddArticle(databaseId, "First article", "docs/first", 1);
 		var second = AddArticle(databaseId, "Second article", "docs/second", 2);
 		var items = new[] {
@@ -284,8 +284,8 @@ public class CmsRenderModelBuilderTests {
 	}
 
 	private void AddSourcePage(LocalNotionPage page) {
-		_repository.AddObject(new Page { Id = page.ID });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = page.ID });
+		_repository.Objects.Create(new Page { Id = page.ID });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID });
 	}
 
 	private void SetInternal(CMSItem item, params (string Caption, string Themes)[] settings) {
@@ -295,8 +295,8 @@ public class CmsRenderModelBuilderTests {
 			Code = new() { Language = "plain text", Caption = [Run(setting.Caption)], RichText = [Run(setting.Themes)] }
 		}).ToArray();
 		foreach (var block in blocks)
-			_repository.AddObject(block);
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = internalId, Children = blocks.Select(block => new NotionObjectGraph { ObjectID = block.Id }).ToArray() });
+			_repository.Objects.Create(block);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = internalId, Children = blocks.Select(block => new NotionObjectGraph { ObjectID = block.Id }).ToArray() });
 		item.InternalID = internalId;
 	}
 
@@ -306,7 +306,7 @@ public class CmsRenderModelBuilderTests {
 			ID = pageId, Name = title, Title = title, ParentResourceID = databaseId, Keywords = [],
 			CreatedOn = new DateTime(2026, 1, 1), LastEditedOn = new DateTime(2026, 1, 2)
 		};
-		_repository.AddResource(page);
+		_repository.Resources.Create(page);
 		page.CMSProperties = new CMSProperties {
 			PageType = CMSPageType.Page, CustomSlug = slug, Root = "Docs", Category1 = "Articles",
 			Status = CMSPageStatus.Published, Themes = [], Tags = [], Summary = "Article summary", Sequence = sequence
@@ -314,22 +314,22 @@ public class CmsRenderModelBuilderTests {
 		return page;
 	}
 
-	private static R.DocumentBlock Fragment(R.TemplateBlock template) => new() {
+	private static DocumentBlock Fragment(Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) => new() {
 		RenderFrame = false, ShowPageHeader = false, Themes = ["cms_articles"], Children = [template]
 	};
 
 	private static RichTextText Run(string text) => new() { Text = new() { Content = text }, PlainText = text };
 
-	private static IEnumerable<R.TemplateBlock> Templates(R.VisualNode node) {
-		if (node is R.TemplateBlock template) {
+	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
+		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
 			yield return template;
 			foreach (var nested in template.Slots.Values.SelectMany(Templates))
 				yield return nested;
 		}
 		var children = node switch {
-			R.DocumentBlock document => document.Children,
-			R.GroupBlock group => group.Children,
-			_ => Array.Empty<R.VisualNode>()
+			DocumentBlock document => document.Children,
+			GroupBlock group => group.Children,
+			_ => Array.Empty<VisualNode>()
 		};
 		foreach (var nested in children.SelectMany(Templates))
 			yield return nested;

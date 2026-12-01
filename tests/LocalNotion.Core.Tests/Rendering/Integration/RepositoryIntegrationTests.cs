@@ -22,8 +22,6 @@ using Newtonsoft.Json;
 using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
-using CoreRenderMode = LocalNotion.Core.RenderMode;
-using R = Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -82,7 +80,7 @@ public class RepositoryIntegrationTests {
 			Assert.That(logger.Errors.Select(copy.Sanitize), Is.Empty, "Rendering must not log hidden failures.");
 			foreach (var comparison in comparisons) {
 				comparison.AfterPath = comparison.Category == "Source"
-					? repository.GetResource(comparison.Id).Renders[RenderType.HTML].LocalPath
+					? repository.Resources.Get(comparison.Id).Renders[RenderType.HTML].LocalPath
 					: repository.CMSItems.Single(item => item.Slug == comparison.Id).RenderPath;
 				comparison.Compare(baseline, clone);
 			}
@@ -167,7 +165,7 @@ public class RepositoryIntegrationTests {
 		manager.PrepareRenderPaths(resources.Select(resource => resource.ID), RenderType.HTML, cmsItems);
 		var outputFiles = new List<string>();
 		foreach (var resource in resources)
-			outputFiles.Add(manager.RenderLocalResource(resource.ID, RenderType.HTML, CoreRenderMode.ReadOnly));
+			outputFiles.Add(manager.RenderLocalResource(resource.ID, RenderType.HTML, RenderMode.ReadOnly));
 		foreach (var item in repository.CMSItems.ToArray()) {
 			manager.RenderCMSItem(item);
 			outputFiles.Add(Path.GetFullPath(item.RenderPath, root));
@@ -201,7 +199,7 @@ public class RepositoryIntegrationTests {
 		Assert.That(resources, Is.Not.Empty, "The repository fixture must contain renderable resources.");
 		var first = resources.First();
 		var renderPath = Path.GetFullPath(first.Renders[RenderType.HTML].LocalPath, root);
-		R.DocumentBlock model = new NotionRenderModelBuilder(repository).Build(first.ID, Path.GetDirectoryName(renderPath));
+		DocumentBlock model = new NotionRenderModelBuilder(repository).Build(first.ID, Path.GetDirectoryName(renderPath));
 		Assert.That(new Sphere10.Framework.Web.VisualRenderer.HtmlRenderer().Render(model).Html, Is.Not.Empty, "Projected data must render independently.");
 		await repository.SaveAsync();
 		TestContext.Progress.WriteLine($"Rendered {resources.Length} source documents and {repository.CMSItems.Count()} CMS documents in the isolated copy.");

@@ -47,9 +47,9 @@ public class DatabaseRowCleanupTests {
 			CreatedTime = _edited.AddDays(-1), LastEditedTime = _edited,
 			DataSources = [new DataSourceReferenceResponse { DataSourceId = _primarySourceID }, new DataSourceReferenceResponse { DataSourceId = _secondarySourceID }]
 		};
-		_repository.AddObject(_database);
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = _databaseID });
-		_repository.AddResource(new LocalNotionDatabase {
+		_repository.Objects.Create(_database);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = _databaseID });
+		_repository.Resources.Create(new LocalNotionDatabase {
 			ID = _databaseID, PrimaryDataSourceID = _primarySourceID, Name = "cms", Title = "CMS", Keywords = [],
 			LastEditedOn = _edited, LastSyncedOn = _edited.AddMinutes(10)
 		});
@@ -75,11 +75,11 @@ public class DatabaseRowCleanupTests {
 		var transport = Transport(kept.Native);
 		await Download(transport, suppliedTimestamp);
 
-		Assert.That(_repository.ContainsResource(removed.Resource.ID), Is.False);
+		Assert.That(_repository.Resources.Contains(removed.Resource.ID), Is.False);
 		Assert.That(_repository.ContainsCmsItem(removed.Resource.CMSProperties.CustomSlug), Is.False);
 		Assert.That(File.Exists(removed.RenderPath), Is.False);
 		Assert.That(CaptureRow(kept.Resource), Is.EqualTo(before), "Retained body, parent, raw output, CMS authentication and metadata stay unchanged.");
-		Assert.That(_repository.GetPage(kept.Resource.ID).ParentResourceID, Is.EqualTo(_primarySourceID));
+		Assert.That(_repository.Resources.GetPage(kept.Resource.ID).ParentResourceID, Is.EqualTo(_primarySourceID));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
 		Assert.That(transport.PageReads, Is.EqualTo(new[] { kept.Resource.ID }), "No extra per-row requests are added for deleted cached rows.");
 		Assert.That(transport.OtherRequests, Is.Empty);
@@ -92,7 +92,7 @@ public class DatabaseRowCleanupTests {
 		var transport = Transport(kept.Native);
 		await Download(transport);
 
-		Assert.That(_repository.GetPage(kept.Resource.ID), Is.SameAs(kept.Resource));
+		Assert.That(_repository.Resources.GetPage(kept.Resource.ID), Is.SameAs(kept.Resource));
 		Assert.That(CaptureRow(kept.Resource), Is.EqualTo(before));
 		Assert.That(_repository.GetCMSItem(kept.Resource.CMSProperties.CustomSlug).Auth, Is.EqualTo("fixture-user:fixture-password"));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
@@ -106,7 +106,7 @@ public class DatabaseRowCleanupTests {
 		var transport = returnedByQuery ? Transport(row.Native) : Transport();
 		await Download(transport);
 
-		Assert.That(_repository.ContainsResource(row.Resource.ID), Is.EqualTo(returnedByQuery));
+		Assert.That(_repository.Resources.Contains(row.Resource.ID), Is.EqualTo(returnedByQuery));
 		Assert.That(_repository.ContainsCmsItem(row.Resource.CMSProperties.CustomSlug), Is.EqualTo(returnedByQuery));
 		Assert.That(File.Exists(row.RenderPath), Is.EqualTo(returnedByQuery));
 		if (returnedByQuery)
@@ -124,7 +124,7 @@ public class DatabaseRowCleanupTests {
 		await Download(transport, suppliedTimestamp: false);
 
 		Assert.That(CaptureRow(secondary.Resource), Is.EqualTo(before));
-		Assert.That(_repository.GetPage(secondary.Resource.ID).ParentResourceID, Is.EqualTo(_secondarySourceID));
+		Assert.That(_repository.Resources.GetPage(secondary.Resource.ID).ParentResourceID, Is.EqualTo(_secondarySourceID));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
 		Assert.That(transport.PageReads, Is.EqualTo(new[] { keptPrimary.Resource.ID }));
 		Assert.That(transport.OtherRequests, Is.Empty);
@@ -134,7 +134,9 @@ public class DatabaseRowCleanupTests {
 	public async Task RowsOfAnotherDatabaseRemainUnchanged([Values(false, true)] bool modernParent) {
 		var otherDatabaseID = Guid.NewGuid().ToString();
 		var otherSourceID = Guid.NewGuid().ToString();
-		_repository.AddResource(new LocalNotionDatabase { ID = otherDatabaseID, PrimaryDataSourceID = otherSourceID, Name = "other", Title = "Other", Keywords = [] });
+		_repository.Resources.Create(
+			new LocalNotionDatabase { ID = otherDatabaseID, PrimaryDataSourceID = otherSourceID, Name = "other", Title = "Other", Keywords = [] }
+		);
 		var parent = modernParent
 			? (IParentOfPage)new DatasourceParent { DatabaseId = otherDatabaseID, DataSourceId = otherSourceID }
 			: new DatabaseParent { DatabaseId = otherDatabaseID };
@@ -144,7 +146,7 @@ public class DatabaseRowCleanupTests {
 		var transport = Transport();
 		await Download(transport);
 
-		Assert.That(_repository.ContainsResource(removed.Resource.ID), Is.False);
+		Assert.That(_repository.Resources.Contains(removed.Resource.ID), Is.False);
 		Assert.That(CaptureRow(other.Resource), Is.EqualTo(before));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
 		Assert.That(transport.PageReads, Is.Empty);
@@ -155,18 +157,18 @@ public class DatabaseRowCleanupTests {
 	public async Task NonPageResourcesAreNotDatabaseRows([Values(false, true)] bool sourceParent) {
 		var fileID = Guid.NewGuid().ToString();
 		var file = LocalNotionFile.Parse(fileID, "keep.bin", sourceParent ? _primarySourceID : _databaseID, "application/octet-stream");
-		_repository.AddResource(file);
+		_repository.Resources.Create(file);
 		var temporary = Path.Combine(_root, "file.tmp");
 		await File.WriteAllTextAsync(temporary, "Keep this unrelated resource.");
-		_repository.ImportResourceRender(fileID, RenderType.File, temporary);
+		_repository.Resources.ImportRender(fileID, RenderType.File, temporary);
 		var filePath = Path.GetFullPath(file.GetRender(RenderType.File).LocalPath, _root);
 		var before = File.ReadAllBytes(filePath);
 		var removed = await AddCachedRow(PrimaryParent(), _primarySourceID);
 		var transport = Transport();
 		await Download(transport);
 
-		Assert.That(_repository.ContainsResource(removed.Resource.ID), Is.False);
-		Assert.That(_repository.GetFile(fileID), Is.SameAs(file));
+		Assert.That(_repository.Resources.Contains(removed.Resource.ID), Is.False);
+		Assert.That(_repository.Resources.GetFile(fileID), Is.SameAs(file));
 		Assert.That(File.ReadAllBytes(filePath), Is.EqualTo(before));
 		Assert.That(transport.QueriedSources, Is.EqualTo(new[] { _primarySourceID }));
 		Assert.That(transport.OtherRequests, Is.Empty);
@@ -222,9 +224,9 @@ public class DatabaseRowCleanupTests {
 			Paragraph = new() { RichText = [Text("Keep this technical content.")] }
 		};
 		_bodyIDs[id] = paragraph.Id;
-		_repository.AddObject(native);
-		_repository.AddObject(paragraph);
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = id, Children = [new() { ObjectID = paragraph.Id }] });
+		_repository.Objects.Create(native);
+		_repository.Objects.Create(paragraph);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = id, Children = [new() { ObjectID = paragraph.Id }] });
 		var local = LocalNotionHelper.ParsePage(native);
 		local.ParentResourceID = localParentID;
 		local.LastSyncedOn = _edited.AddMinutes(10);
@@ -233,17 +235,17 @@ public class DatabaseRowCleanupTests {
 			PageType = CMSPageType.Page, Status = CMSPageStatus.Published, Root = "services", CustomSlug = "services/row-" + id,
 			Authentication = "fixture-user:fixture-password", Tags = [], Themes = []
 		};
-		_repository.AddResource(local);
+		_repository.Resources.Create(local);
 		var temporary = Path.Combine(_root, "row.tmp");
 		await File.WriteAllTextAsync(temporary, "<main>Prior authored output " + id + "</main>");
-		_repository.ImportResourceRender(id, RenderType.HTML, temporary);
+		_repository.Resources.ImportRender(id, RenderType.HTML, temporary);
 		await _repository.SaveAsync();
 		return new CachedRow(local, native, Path.GetFullPath(local.GetRender(RenderType.HTML).LocalPath, _root));
 	}
 
 	private string CaptureRow(LocalNotionPage row) => JsonConvert.SerializeObject(new {
-		Resource = _repository.GetPage(row.ID), Root = _repository.GetObject(row.ID),
-		Body = _repository.GetObject(_bodyIDs[row.ID]), Graph = _repository.GetEditableResourceGraph(row.ID),
+		Resource = _repository.Resources.GetPage(row.ID), Root = _repository.Objects.Get(row.ID),
+		Body = _repository.Objects.Get(_bodyIDs[row.ID]), Graph = _repository.Graphs.Get(row.ID),
 		Html = File.ReadAllText(Path.GetFullPath(row.GetRender(RenderType.HTML).LocalPath, _root)),
 		Auth = row.CMSProperties != null ? _repository.GetCMSItem(row.CMSProperties.CustomSlug).Auth : null
 	});

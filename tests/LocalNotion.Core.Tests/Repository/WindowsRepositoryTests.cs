@@ -135,7 +135,7 @@ public class WindowsRepositoryTests {
 		using var repository = await LocalNotionRepository.OpenRegistry(_registryFile);
 		var replacement = Path.Combine(_fixtureRoot, "replacement.txt");
 		await File.WriteAllTextAsync(replacement, "replacement render");
-		var actualRender = repository.ImportResourceRender(_resourceId, RenderType.File, replacement);
+		var actualRender = repository.Resources.ImportRender(_resourceId, RenderType.File, replacement);
 		Assert.That(Path.GetFullPath(actualRender), Is.EqualTo(Path.GetFullPath(_resourceRender)));
 		Assert.That(await File.ReadAllTextAsync(_resourceRender), Is.EqualTo("replacement render"));
 	}
@@ -185,7 +185,7 @@ public class WindowsRepositoryTests {
 		using var repository = await LocalNotionRepository.OpenRegistry(_registryFile);
 		var replacement = Path.Combine(_fixtureRoot, "replacement.txt");
 		await File.WriteAllTextAsync(replacement, "replacement render");
-		repository.ImportResourceRender(_resourceId, RenderType.File, replacement);
+		repository.Resources.ImportRender(_resourceId, RenderType.File, replacement);
 		await repository.SaveAsync();
 	}
 }

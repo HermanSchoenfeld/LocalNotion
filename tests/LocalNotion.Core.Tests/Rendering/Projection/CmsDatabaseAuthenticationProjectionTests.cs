@@ -15,7 +15,7 @@ using LocalNotion.Core;
 using Newtonsoft.Json;
 using Notion.Client;
 using NUnit.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -32,12 +32,12 @@ public class CmsDatabaseAuthenticationProjectionTests {
 		repository.CMSDatabaseIdentifier = compactRegistrationID ? resource.ID.Replace("-", "").ToUpperInvariant() : resource.ID;
 		var before = JsonConvert.SerializeObject(new { resource, graph, repository.ObjectMap });
 		var document = new NotionRenderModelBuilder(repository).Build(resource, graph, repository.ObjectMap, Path.GetTempPath());
-		var database = (R.DatabaseBlock)document.Children.Single();
+		var database = (DatabaseBlock)document.Children.Single();
 		Assert.That(database.Columns.Select(column => column.Key), Is.EqualTo(new[] { "Item", "Summary", "Count" }));
 		Assert.That(database.Rows.Select(row => row.Cells.Length), Is.EqualTo(new[] { 3, 3 }));
-		Assert.That(((R.NumberValue)database.Rows[0].Cells[2]).Number, Is.EqualTo(10));
-		Assert.That(database.Rows[1].Cells[2], Is.TypeOf<R.EmptyValue>(), "Filtering must preserve alignment and absent-property cells.");
-		var html = new R.HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
+		Assert.That(((NumberValue)database.Rows[0].Cells[2]).Number, Is.EqualTo(10));
+		Assert.That(database.Rows[1].Cells[2], Is.TypeOf<EmptyValue>(), "Filtering must preserve alignment and absent-property cells.");
+		var html = new HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
 		Assert.That(parsed.QuerySelectorAll("thead th").Select(cell => cell.TextContent), Is.EqualTo(new[] { "Item", "Summary", "Count" }));
 		Assert.That(html, Does.Not.Contain("private-user:private-password").And.Not.Contain("other-user:other-password").And.Not.Contain("Authentication"));
@@ -45,15 +45,29 @@ public class CmsDatabaseAuthenticationProjectionTests {
 		Assert.That(JsonConvert.SerializeObject(new { resource, graph, repository.ObjectMap }), Is.EqualTo(before), "The source and hosting credentials must remain unchanged.");
 	}
 
+	/// <summary>A CMS database that is no longer published still holds the credentials of its pages, which are hosted with them.</summary>
+	[TestCase(false)]
+	[TestCase(true)]
+	public void UnregisteredCmsDatabaseOmitsAuthentication(bool compactID) {
+		// The repository keeps the database without publishing it.
+		var (repository, resource, graph) = Fixture();
+		repository.UnregisteredCMSDatabase = new UnregisteredCMS { Database = compactID ? resource.ID.Replace("-", "").ToUpperInvariant() : resource.ID, Items = [] };
+		var document = new NotionRenderModelBuilder(repository).Build(resource, graph, repository.ObjectMap, Path.GetTempPath());
+		Assert.That(((DatabaseBlock)document.Children.Single()).Columns.Select(column => column.Key), Is.EqualTo(new[] { "Item", "Summary", "Count" }));
+		var html = new HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
+		Assert.That(html, Does.Not.Contain("private-user:private-password").And.Not.Contain("other-user:other-password").And.Not.Contain("Authentication"));
+	}
+
 	[TestCase(false)]
 	[TestCase(true)]
 	public void GenericDatabaseRetainsAuthenticationAsOrdinaryContent(bool anotherCmsIsRegistered) {
 		var (repository, resource, graph) = Fixture();
 		repository.CMSDatabaseIdentifier = anotherCmsIsRegistered ? Guid.NewGuid().ToString() : null;
+		repository.UnregisteredCMSDatabase = anotherCmsIsRegistered ? null : new UnregisteredCMS { Database = Guid.NewGuid().ToString(), Items = [] };
 		var document = new NotionRenderModelBuilder(repository).Build(resource, graph, repository.ObjectMap, Path.GetTempPath());
-		var database = (R.DatabaseBlock)document.Children.Single();
+		var database = (DatabaseBlock)document.Children.Single();
 		Assert.That(database.Columns.Select(column => column.Key), Is.EqualTo(new[] { "Item", "Authentication", "Summary", "Count" }));
-		var html = new R.HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
+		var html = new HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
 		Assert.That(html, Does.Contain("Authentication").And.Contain("private-user:private-password").And.Contain("First public summary"));
 	}
 
@@ -62,9 +76,9 @@ public class CmsDatabaseAuthenticationProjectionTests {
 		var (repository, resource, graph) = Fixture();
 		var builder = new NotionRenderModelBuilder(new UnavailableRepository());
 		var document = builder.Build(resource, graph, repository.ObjectMap, purpose: ProjectionPurpose.Text);
-		var database = (R.DatabaseBlock)document.Children.Single();
+		var database = (DatabaseBlock)document.Children.Single();
 		Assert.That(database.Columns.Select(column => column.Key), Is.EqualTo(new[] { "Item", "Authentication", "Summary", "Count" }));
-		Assert.That(new R.TextRenderer().Render(document), Is.Empty, "The existing database text omission remains intact.");
+		Assert.That(new TextRenderer().Render(document), Is.Empty, "The existing database text omission remains intact.");
 	}
 
 	private static DatabaseFixture Fixture() {

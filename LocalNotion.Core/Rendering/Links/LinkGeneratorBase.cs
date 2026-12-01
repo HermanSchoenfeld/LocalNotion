@@ -29,7 +29,7 @@ public abstract class LinkGeneratorBase : ILinkGenerator {
 		if (LocalNotionRenderLink.TryParse(url, out var link)) {
 			// Try to resolve by local notion resource link
 
-			if (!Repository.TryGetResource(link.ResourceID, out resource))
+			if (!Repository.Resources.TryGet(link.ResourceID, out resource))
 				return false;
 
 			if (!resource.TryGetRender(link.RenderType, out entry)) 
@@ -39,10 +39,10 @@ public abstract class LinkGeneratorBase : ILinkGenerator {
 		} else {
 			// Try to resolve by slug
 
-			if (!Repository.TryFindRenderBySlug(url, out var result))
+			if (!Repository.Resources.TryFindRenderBySlug(url, out var result))
 				return false;
 			
-			if (!Repository.TryGetResource(result.ResourceID, out resource))
+			if (!Repository.Resources.TryGet(result.ResourceID, out resource))
 				return false;
 
 			if (!resource.TryGetRender(result.RenderType, out entry))

@@ -82,7 +82,7 @@ public class SitemapGeneratorTests {
 		Directory.CreateDirectory(_root);
 		var databaseID = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: databaseID, pathProfile: new LocalNotionPathProfile { BaseUrl = baseUrl }, logger: new NoOpLogger());
-		_repository.AddResource(new LocalNotionDatabase {
+		_repository.Resources.Create(new LocalNotionDatabase {
 			ID = databaseID, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "example-invalid", Title = title
 		});
 	}
@@ -94,7 +94,7 @@ public class SitemapGeneratorTests {
 		var page = new LocalNotionPage {
 			ID = Guid.NewGuid().ToString(), ParentResourceID = _repository.CMSDatabaseID, Name = Guid.NewGuid().ToString(), Title = slug, LastEditedOn = lastEdited
 		};
-		_repository.AddResource(page);
+		_repository.Resources.Create(page);
 		page.CMSProperties = new CMSProperties { CustomSlug = slug, PageType = CMSPageType.Page, Status = CMSPageStatus.Published, Tags = tags };
 		return page;
 	}

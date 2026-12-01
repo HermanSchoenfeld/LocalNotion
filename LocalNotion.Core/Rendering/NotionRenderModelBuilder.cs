@@ -17,7 +17,6 @@ using System.Threading.Tasks;
 using Sphere10.Framework.Web.VisualRenderer;
 using Notion.Client;
 using Sphere10.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core;
 
@@ -42,16 +41,16 @@ public sealed partial class NotionRenderModelBuilder {
 
 	private ILinkGenerator Links => _linkGenerator ??= _repository is null ? null : LinkGeneratorFactory.Create(_repository);
 
-	public R.DocumentBlock Build(string resourceID, string outputDirectory) {
+	public DocumentBlock Build(string resourceID, string outputDirectory) {
 		if (_repository is null)
 			throw new InvalidOperationException("A repository is required when projecting a stored resource.");
 		var resource = (TryGetResource(resourceID, out var stored) ? stored : null) as LocalNotionEditableResource
 			?? throw new InvalidOperationException($"Resource '{resourceID}' is not renderable.");
-		var graph = _repository.GetEditableResourceGraph(resource.ID);
+		var graph = _repository.Graphs.Get(resource.ID);
 		return Build(resource, graph, LoadProjectionObjects(graph), outputDirectory);
 	}
 
-	public R.DocumentBlock Build(LocalNotionEditableResource resource, NotionObjectGraph graph, IDictionary<string, IObject> objects,
+	public DocumentBlock Build(LocalNotionEditableResource resource, NotionObjectGraph graph, IDictionary<string, IObject> objects,
 				string outputDirectory = null, ProjectionPurpose purpose = ProjectionPurpose.Html) {
 		ArgumentNullException.ThrowIfNull(resource);
 		ArgumentNullException.ThrowIfNull(graph);
@@ -60,7 +59,7 @@ public sealed partial class NotionRenderModelBuilder {
 			throw new InvalidOperationException("HTML source projection requires a repository; use the visual model directly for independent rendering.");
 		var context = new ProjectionContext(resource, objects, outputDirectory, purpose);
 		var root = FindObject(context, graph.ObjectID);
-		R.Metadata metadata = this.Metadata(context, root, graph.ObjectID);
+		Metadata metadata = this.Metadata(context, root, graph.ObjectID);
 		context.Active.Add(NormalizeID(graph.ObjectID));
 		var children = root is Database databaseValue
 			? new VisualNode[] { MapDatabase(context, databaseValue, graph) }
@@ -68,7 +67,7 @@ public sealed partial class NotionRenderModelBuilder {
 		var ancestors = purpose == ProjectionPurpose.Html ? GetAncestry(resource) : Array.Empty<LocalNotionResource>();
 		var tags = resource.CMSProperties?.Tags ?? [];
 		var isSubPage = ancestors.Skip(1).FirstOrDefault()?.Type == LocalNotionResourceType.Page;
-		return new R.DocumentBlock {
+		return new DocumentBlock {
 			Metadata = metadata,
 			Title = resource.Title ?? string.Empty,
 			Name = resource.Name ?? string.Empty,
@@ -88,12 +87,12 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
-	public R.Reference ResolveReference(LocalNotionEditableResource source, string objectID, string outputDirectory,
+	public Sphere10.Framework.Web.VisualRenderer.Reference ResolveReference(LocalNotionEditableResource source, string objectID, string outputDirectory,
 				bool inline = false, bool omitIndicator = false) {
 		if (!TryResolveResourceUrl(source, objectID, RenderType.HTML, outputDirectory, out var url, out var target))
-			return new R.Reference { Label = $"Unresolved child resource {objectID}", IsAvailable = false, PlainTextOverride = Environment.NewLine };
-		R.Icon icon = target is LocalNotionEditableResource editable ? MapThumbnail(editable, editable.Thumbnail, outputDirectory) : null;
-		return new R.Reference {
+			return new Sphere10.Framework.Web.VisualRenderer.Reference { Label = $"Unresolved child resource {objectID}", IsAvailable = false, PlainTextOverride = Environment.NewLine };
+		Icon icon = target is LocalNotionEditableResource editable ? MapThumbnail(editable, editable.Thumbnail, outputDirectory) : null;
+		return new Sphere10.Framework.Web.VisualRenderer.Reference {
 			Url = url,
 			Label = target.Title ?? string.Empty,
 			Icon = icon,
@@ -102,7 +101,7 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
-	internal R.BreadcrumbBlock BuildBreadcrumb(string resourceID, string outputDirectory) {
+	internal Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock BuildBreadcrumb(string resourceID, string outputDirectory) {
 		var resource = (TryGetResource(resourceID, out var stored) ? stored : null) as LocalNotionEditableResource
 			?? throw new InvalidOperationException($"Resource '{resourceID}' is not renderable.");
 		return MapBreadcrumb(new ProjectionContext(resource, new Dictionary<string, IObject>(), outputDirectory, ProjectionPurpose.Html));
@@ -119,7 +118,7 @@ public sealed partial class NotionRenderModelBuilder {
 				continue;
 			if (attemptedIDs.Add(NormalizeID(entry.Node.ObjectID)))
 				foreach (var candidate in IDCandidates(entry.Node.ObjectID))
-					if (_repository.TryGetObject(candidate, out var source) && source is not null) {
+					if (_repository.Objects.TryGet(candidate, out var source) && source is not null) {
 						objects[candidate] = source;
 						break;
 					}
@@ -140,13 +139,13 @@ public sealed partial class NotionRenderModelBuilder {
 			var sourceObject = FindObject(context, children[index]?.ObjectID);
 			var numbered = sourceObject is NumberedListItemBlock;
 			if (numbered || sourceObject is BulletedListItemBlock) {
-				var items = new List<R.ListItemBlock>();
+				var items = new List<ListItemBlock>();
 				do {
 					var mapped = MapNode(context, children[index++], depth + 1);
-					items.Add(mapped as R.ListItemBlock ?? new R.ListItemBlock { Children = [mapped] });
+					items.Add(mapped as ListItemBlock ?? new ListItemBlock { Children = [mapped] });
 					sourceObject = index < children.Length ? FindObject(context, children[index]?.ObjectID) : null;
 				} while (numbered ? sourceObject is NumberedListItemBlock : sourceObject is BulletedListItemBlock);
-				result.Add(new R.ListBlock { Type = numbered ? R.ListType.Numbered : R.ListType.Bulleted, Items = items.ToArray() });
+				result.Add(new ListBlock { Type = numbered ? ListType.Numbered : ListType.Bulleted, Items = items.ToArray() });
 			} else
 				result.Add(MapNode(context, children[index++], depth + 1));
 		}
@@ -155,47 +154,47 @@ public sealed partial class NotionRenderModelBuilder {
 
 	private VisualNode MapNode(ProjectionContext context, NotionObjectGraph graph, int depth) {
 		if (graph is null)
-			return new R.UnsupportedBlock { Type = "missing", Diagnostic = "Missing graph node.", PlainTextOverride = Environment.NewLine };
+			return new Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock { Type = "missing", Diagnostic = "Missing graph node.", PlainTextOverride = Environment.NewLine };
 		var source = FindObject(context, graph.ObjectID);
-		R.Metadata metadata = this.Metadata(context, source, graph.ObjectID);
+		Metadata metadata = this.Metadata(context, source, graph.ObjectID);
 		if (depth > MaximumDepth || !context.Active.Add(NormalizeID(graph.ObjectID)))
-			return new R.UnsupportedBlock { Metadata = metadata, Type = "cyclic-reference", Diagnostic = "Source content exceeds the traversal depth or contains a cycle.", PlainTextOverride = Environment.NewLine };
+			return new Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock { Metadata = metadata, Type = "cyclic-reference", Diagnostic = "Source content exceeds the traversal depth or contains a cycle.", PlainTextOverride = Environment.NewLine };
 		try {
 			VisualNode[] Children() => MapChildren(context, graph, depth);
 			VisualNode[] OwnedChildren() => source is Block { HasChildren: true } ? Children() : [];
 			VisualNode node = source switch {
-				global::Notion.Client.ParagraphBlock item => new R.ParagraphBlock { Text = MapRichText(context, item.Paragraph?.RichText), Color = MapColor(item.Paragraph?.Color), Children = OwnedChildren() },
-				HeadingOneBlock item => new R.HeadingBlock { Level = 1, Text = MapRichText(context, item.Heading_1?.RichText), Color = MapColor(item.Heading_1?.Color), IsToggleable = item.Heading_1?.IsToggleable ?? false, Children = OwnedChildren() },
-				HeadingTwoBlock item => new R.HeadingBlock { Level = 2, Text = MapRichText(context, item.Heading_2?.RichText), Color = MapColor(item.Heading_2?.Color), IsToggleable = item.Heading_2?.IsToggleable ?? false, Children = OwnedChildren() },
-				HeadingThreeBlock item => new R.HeadingBlock { Level = 3, Text = MapRichText(context, item.Heading_3?.RichText), Color = MapColor(item.Heading_3?.Color), IsToggleable = item.Heading_3?.IsToggleable ?? false, Children = OwnedChildren() },
-				global::Notion.Client.QuoteBlock item => new R.QuoteBlock { Text = MapRichText(context, item.Quote?.RichText), Color = MapColor(item.Quote?.Color), Children = OwnedChildren(), PlainTextOverride = "\"" + PlainText(item.Quote?.RichText) + "\"" + Environment.NewLine },
-				global::Notion.Client.CalloutBlock item => new R.CalloutBlock { Text = MapRichText(context, item.Callout?.RichText), Color = MapColor(item.Callout?.Color), Icon = MapIcon(context, item.Callout?.Icon), Children = OwnedChildren() },
-				global::Notion.Client.ToDoBlock item => new R.ToDoBlock { Text = MapRichText(context, item.ToDo?.RichText), Color = MapColor(item.ToDo?.Color), IsChecked = item.ToDo?.IsChecked ?? false, Children = OwnedChildren() },
-				global::Notion.Client.ToggleBlock item => new R.ToggleBlock { Text = MapRichText(context, item.Toggle?.RichText), Color = MapColor(item.Toggle?.Color), Children = OwnedChildren() },
-				BulletedListItemBlock item => new R.ListItemBlock { Text = MapRichText(context, item.BulletedListItem?.RichText), Color = MapColor(item.BulletedListItem?.Color), Children = OwnedChildren() },
-				NumberedListItemBlock item => new R.ListItemBlock { Text = MapRichText(context, item.NumberedListItem?.RichText), Color = MapColor(item.NumberedListItem?.Color), Children = OwnedChildren() },
+				global::Notion.Client.ParagraphBlock item => new Sphere10.Framework.Web.VisualRenderer.ParagraphBlock { Text = MapRichText(context, item.Paragraph?.RichText), Color = MapColor(item.Paragraph?.Color), Children = OwnedChildren() },
+				HeadingOneBlock item => new HeadingBlock { Level = 1, Text = MapRichText(context, item.Heading_1?.RichText), Color = MapColor(item.Heading_1?.Color), IsToggleable = item.Heading_1?.IsToggleable ?? false, Children = OwnedChildren() },
+				HeadingTwoBlock item => new HeadingBlock { Level = 2, Text = MapRichText(context, item.Heading_2?.RichText), Color = MapColor(item.Heading_2?.Color), IsToggleable = item.Heading_2?.IsToggleable ?? false, Children = OwnedChildren() },
+				HeadingThreeBlock item => new HeadingBlock { Level = 3, Text = MapRichText(context, item.Heading_3?.RichText), Color = MapColor(item.Heading_3?.Color), IsToggleable = item.Heading_3?.IsToggleable ?? false, Children = OwnedChildren() },
+				global::Notion.Client.QuoteBlock item => new Sphere10.Framework.Web.VisualRenderer.QuoteBlock { Text = MapRichText(context, item.Quote?.RichText), Color = MapColor(item.Quote?.Color), Children = OwnedChildren(), PlainTextOverride = "\"" + PlainText(item.Quote?.RichText) + "\"" + Environment.NewLine },
+				global::Notion.Client.CalloutBlock item => new Sphere10.Framework.Web.VisualRenderer.CalloutBlock { Text = MapRichText(context, item.Callout?.RichText), Color = MapColor(item.Callout?.Color), Icon = MapIcon(context, item.Callout?.Icon), Children = OwnedChildren() },
+				global::Notion.Client.ToDoBlock item => new Sphere10.Framework.Web.VisualRenderer.ToDoBlock { Text = MapRichText(context, item.ToDo?.RichText), Color = MapColor(item.ToDo?.Color), IsChecked = item.ToDo?.IsChecked ?? false, Children = OwnedChildren() },
+				global::Notion.Client.ToggleBlock item => new Sphere10.Framework.Web.VisualRenderer.ToggleBlock { Text = MapRichText(context, item.Toggle?.RichText), Color = MapColor(item.Toggle?.Color), Children = OwnedChildren() },
+				BulletedListItemBlock item => new ListItemBlock { Text = MapRichText(context, item.BulletedListItem?.RichText), Color = MapColor(item.BulletedListItem?.Color), Children = OwnedChildren() },
+				NumberedListItemBlock item => new ListItemBlock { Text = MapRichText(context, item.NumberedListItem?.RichText), Color = MapColor(item.NumberedListItem?.Color), Children = OwnedChildren() },
 				global::Notion.Client.TabBlock => MapTabs(context, graph, depth),
-				global::Notion.Client.ColumnBlock => new R.ColumnBlock { Children = OwnedChildren() },
+				global::Notion.Client.ColumnBlock => new Sphere10.Framework.Web.VisualRenderer.ColumnBlock { Children = OwnedChildren() },
 				global::Notion.Client.ColumnListBlock => MapColumns(context, graph, depth),
 				global::Notion.Client.TableBlock item => MapTable(context, graph, item, depth),
-				global::Notion.Client.TableRowBlock item => new R.TableRowBlock { Cells = (item.TableRow?.Cells ?? []).Select(cell => new R.TableCellBlock { Text = MapRichText(context, cell) }).ToArray() },
+				global::Notion.Client.TableRowBlock item => new Sphere10.Framework.Web.VisualRenderer.TableRowBlock { Cells = (item.TableRow?.Cells ?? []).Select(cell => new TableCellBlock { Text = MapRichText(context, cell) }).ToArray() },
 				global::Notion.Client.CodeBlock item => MapCode(context, item),
-				global::Notion.Client.EquationBlock item => new R.EquationBlock { Expression = item.Equation?.Expression ?? string.Empty },
-				global::Notion.Client.DividerBlock => new R.DividerBlock(),
-				Page item => new R.ReferenceBlock { Reference = Reference(context, item.Id, true), IsEmbeddedPage = true, PlainTextOverride = Environment.NewLine },
-				ChildPageBlock item => new R.ReferenceBlock { Reference = Reference(context, item.Id, true), IsEmbeddedPage = true, PlainTextOverride = Environment.NewLine },
-				LinkToPageBlock item => new R.ReferenceBlock { Reference = Reference(context, item.LinkToPage?.GetId(), false), PlainTextOverride = Environment.NewLine },
+				global::Notion.Client.EquationBlock item => new Sphere10.Framework.Web.VisualRenderer.EquationBlock { Expression = item.Equation?.Expression ?? string.Empty },
+				global::Notion.Client.DividerBlock => new Sphere10.Framework.Web.VisualRenderer.DividerBlock(),
+				Page item => new ReferenceBlock { Reference = Reference(context, item.Id, true), IsEmbeddedPage = true, PlainTextOverride = Environment.NewLine },
+				ChildPageBlock item => new ReferenceBlock { Reference = Reference(context, item.Id, true), IsEmbeddedPage = true, PlainTextOverride = Environment.NewLine },
+				LinkToPageBlock item => new ReferenceBlock { Reference = Reference(context, item.LinkToPage?.GetId(), false), PlainTextOverride = Environment.NewLine },
 				Database item => MapDatabase(context, item, graph),
 				global::Notion.Client.BreadcrumbBlock => MapBreadcrumb(context),
-				global::Notion.Client.TableOfContentsBlock item => new R.TableOfContentsBlock { Color = MapColor(item.TableOfContents?.Color), PlainTextOverride = "Table of Contents" + Environment.NewLine },
-				AudioBlock item => MapMedia(context, item.Audio, R.MediaType.Audio) with { PlainTextOverride = $"Audio ({item.Audio})" + Environment.NewLine },
-				ImageBlock item => MapMedia(context, item.Image, R.MediaType.Image) with { PlainTextOverride = $"Image ({item.Image}) {item.Image?.Caption}" + Environment.NewLine },
-				FileBlock item => MapMedia(context, item.File, R.MediaType.File) with { PlainTextOverride = PlainText(item.File?.Caption) + Environment.NewLine },
-				PDFBlock item => MapMedia(context, item.PDF, R.MediaType.Pdf) with { PlainTextOverride = PlainText(item.PDF?.Caption) + $"PDF: {item.PDF}" },
+				global::Notion.Client.TableOfContentsBlock item => new Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock { Color = MapColor(item.TableOfContents?.Color), PlainTextOverride = "Table of Contents" + Environment.NewLine },
+				AudioBlock item => MapMedia(context, item.Audio, MediaType.Audio) with { PlainTextOverride = $"Audio ({item.Audio})" + Environment.NewLine },
+				ImageBlock item => MapMedia(context, item.Image, MediaType.Image) with { PlainTextOverride = $"Image ({item.Image}) {item.Image?.Caption}" + Environment.NewLine },
+				FileBlock item => MapMedia(context, item.File, MediaType.File) with { PlainTextOverride = PlainText(item.File?.Caption) + Environment.NewLine },
+				PDFBlock item => MapMedia(context, item.PDF, MediaType.Pdf) with { PlainTextOverride = PlainText(item.PDF?.Caption) + $"PDF: {item.PDF}" },
 				VideoBlock item => MapVideo(context, item),
 				EmbedBlock item => MapEmbed(context, item),
 				global::Notion.Client.BookmarkBlock item => MapBookmark(context, item),
-				User item => new R.ParagraphBlock { Text = [new PersonInline { Person = MapPerson(item) }], PlainTextOverride = PersonText(item) },
+				User item => new Sphere10.Framework.Web.VisualRenderer.ParagraphBlock { Text = [new PersonInline { Person = MapPerson(item) }], PlainTextOverride = PersonText(item) },
 				_ => Unsupported(source)
 			};
 			return node with { Metadata = metadata };
@@ -204,10 +203,10 @@ public sealed partial class NotionRenderModelBuilder {
 		}
 	}
 
-	private R.BookmarkBlock MapBookmark(ProjectionContext context, global::Notion.Client.BookmarkBlock block) {
+	private Sphere10.Framework.Web.VisualRenderer.BookmarkBlock MapBookmark(ProjectionContext context, global::Notion.Client.BookmarkBlock block) {
 		var url = block.Bookmark?.Url ?? string.Empty;
 		var bookmark = context.Resource.Bookmarks?.FirstOrDefault(item => item.Url == url);
-		return new R.BookmarkBlock {
+		return new Sphere10.Framework.Web.VisualRenderer.BookmarkBlock {
 			Url = url,
 			Title = bookmark?.Title ?? url,
 			Description = bookmark?.Summary ?? string.Empty,
@@ -217,13 +216,13 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
-	private R.TabsBlock MapTabs(ProjectionContext context, NotionObjectGraph graph, int depth) {
+	private TabsBlock MapTabs(ProjectionContext context, NotionObjectGraph graph, int depth) {
 		var panels = (graph.Children ?? []).Select(child => {
 			var node = MapNode(context, child, depth + 1);
-			if (node is not R.ParagraphBlock paragraph)
+			if (node is not Sphere10.Framework.Web.VisualRenderer.ParagraphBlock paragraph)
 				return node; // Preserve unexpected source content rather than dropping it.
 			var source = FindObject(context, child.ObjectID) as global::Notion.Client.ParagraphBlock;
-			return (VisualNode)new R.TabBlock {
+			return (VisualNode)new Sphere10.Framework.Web.VisualRenderer.TabBlock {
 				Metadata = paragraph.Metadata,
 				Text = paragraph.Text,
 				Color = paragraph.Color,
@@ -231,18 +230,18 @@ public sealed partial class NotionRenderModelBuilder {
 				Children = paragraph.Children
 			};
 		}).ToArray();
-		return new R.TabsBlock { Children = panels };
+		return new TabsBlock { Children = panels };
 	}
 
-	private R.ColumnListBlock MapColumns(ProjectionContext context, NotionObjectGraph graph, int depth) {
+	private Sphere10.Framework.Web.VisualRenderer.ColumnListBlock MapColumns(ProjectionContext context, NotionObjectGraph graph, int depth) {
 		var columns = (graph.Children ?? []).Select(child => MapNode(context, child, depth + 1)).Select(node =>
-			node as R.ColumnBlock ?? new R.ColumnBlock { Metadata = node.Metadata, Children = [node] }).ToArray();
-		return new R.ColumnListBlock { Columns = columns };
+			node as Sphere10.Framework.Web.VisualRenderer.ColumnBlock ?? new Sphere10.Framework.Web.VisualRenderer.ColumnBlock { Metadata = node.Metadata, Children = [node] }).ToArray();
+		return new Sphere10.Framework.Web.VisualRenderer.ColumnListBlock { Columns = columns };
 	}
 
-	private R.TableBlock MapTable(ProjectionContext context, NotionObjectGraph graph, global::Notion.Client.TableBlock table, int depth) {
-		var rows = table.HasChildren ? (graph.Children ?? []).Select(child => MapNode(context, child, depth + 1)).OfType<R.TableRowBlock>().ToArray() : [];
-		return new R.TableBlock {
+	private Sphere10.Framework.Web.VisualRenderer.TableBlock MapTable(ProjectionContext context, NotionObjectGraph graph, global::Notion.Client.TableBlock table, int depth) {
+		var rows = table.HasChildren ? (graph.Children ?? []).Select(child => MapNode(context, child, depth + 1)).OfType<Sphere10.Framework.Web.VisualRenderer.TableRowBlock>().ToArray() : [];
+		return new Sphere10.Framework.Web.VisualRenderer.TableBlock {
 			ColumnCount = table.Table?.TableWidth ?? 0,
 			// Preserve the existing renderer's interpretation, independent of the API names.
 			FirstRowIsHeader = table.Table?.HasRowHeader ?? false,
@@ -255,8 +254,8 @@ public sealed partial class NotionRenderModelBuilder {
 	private VisualNode MapCode(ProjectionContext context, global::Notion.Client.CodeBlock blockValue) {
 		var code = Plain(blockValue.Code?.RichText);
 		if (blockValue.Code?.Language == "html" && Plain(blockValue.Code.Caption).Trim() == "{INJECT}")
-			return new R.RawHtmlBlock { Html = code, Text = PlainText(blockValue.Code.RichText), PlainTextOverride = PlainText(blockValue.Code.RichText) + Environment.NewLine };
-		return new R.CodeBlock { Code = code, Language = MapCodeLanguage(blockValue.Code?.Language), Caption = MapRichText(context, blockValue.Code?.Caption), PlainTextOverride = PlainText(blockValue.Code?.RichText) + Environment.NewLine };
+			return new RawHtmlBlock { Html = code, Text = PlainText(blockValue.Code.RichText), PlainTextOverride = PlainText(blockValue.Code.RichText) + Environment.NewLine };
+		return new Sphere10.Framework.Web.VisualRenderer.CodeBlock { Code = code, Language = MapCodeLanguage(blockValue.Code?.Language), Caption = MapRichText(context, blockValue.Code?.Caption), PlainTextOverride = PlainText(blockValue.Code?.RichText) + Environment.NewLine };
 	}
 
 	private static CodeLanguage MapCodeLanguage(string language) {
@@ -268,16 +267,16 @@ public sealed partial class NotionRenderModelBuilder {
 			: CodeLanguage.Text;
 	}
 
-	private R.Reference Reference(ProjectionContext context, string id, bool omitIndicator)
+	private Sphere10.Framework.Web.VisualRenderer.Reference Reference(ProjectionContext context, string id, bool omitIndicator)
 		=> context.Purpose == ProjectionPurpose.Text
-					? new R.Reference { Label = string.Empty, IsAvailable = false, PlainTextOverride = Environment.NewLine }
+					? new Sphere10.Framework.Web.VisualRenderer.Reference { Label = string.Empty, IsAvailable = false, PlainTextOverride = Environment.NewLine }
 					: ResolveReference(context.Resource, id, context.OutputDirectory, omitIndicator: omitIndicator);
 
-	private R.Metadata Metadata(ProjectionContext context, IObject source, string id) {
+	private Metadata Metadata(ProjectionContext context, IObject source, string id) {
 		var normalized = NormalizeID(id);
 		var count = context.Occurrences.TryGetValue(normalized, out var seen) ? seen : 0;
 		context.Occurrences[normalized] = count + 1;
-		return new R.Metadata {
+		return new Metadata {
 			SourceId = id,
 			Anchor = count == 0 ? normalized : normalized + "-" + (count + 1),
 			ObjectType = source?.Object.ToString().ToLowerInvariant().Replace('_', '-') ?? "block",
@@ -285,7 +284,7 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
-	private static R.UnsupportedBlock Unsupported(object source) => new() {
+	private static Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock Unsupported(object source) => new() {
 		Type = source?.GetType().Name ?? "missing",
 		Diagnostic = Diagnostic(source),
 		PlainTextOverride = Environment.NewLine
@@ -297,7 +296,7 @@ public sealed partial class NotionRenderModelBuilder {
 				return source;
 		if (context.Purpose == ProjectionPurpose.Html)
 			foreach (var candidate in IDCandidates(id))
-				if (_repository.TryGetObject(candidate, out var source))
+				if (_repository.Objects.TryGet(candidate, out var source))
 					return source;
 		return null;
 	}
@@ -315,9 +314,9 @@ public sealed partial class NotionRenderModelBuilder {
 
 	private static DateTimeOffset? Timestamp(DateTime value) => value == default ? null : new DateTimeOffset(value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value);
 
-	private static R.Color MapColor(global::Notion.Client.Color? colorValue) => MapColor(colorValue?.ToString());
+	private static Sphere10.Framework.Web.VisualRenderer.Color MapColor(global::Notion.Client.Color? colorValue) => MapColor(colorValue?.ToString());
 
-	private static R.Color MapColor(string colorValue) => Enum.TryParse<R.Color>(colorValue?.Replace("_", string.Empty), true, out R.Color visual) ? visual : R.Color.Default;
+	private static Sphere10.Framework.Web.VisualRenderer.Color MapColor(string colorValue) => Enum.TryParse<Sphere10.Framework.Web.VisualRenderer.Color>(colorValue?.Replace("_", string.Empty), true, out Sphere10.Framework.Web.VisualRenderer.Color visual) ? visual : Sphere10.Framework.Web.VisualRenderer.Color.Default;
 
 	private static string EnumToken<T>(T value) where T : struct, Enum => value.GetAttribute<EnumMemberAttribute>()?.Value?.Replace('_', '-') ?? value.ToString().ToLowerInvariant();
 

@@ -50,6 +50,7 @@ public static class Constants {
 	public const string DefaultWorkspacesFolderName = "workspaces";
 	public const string DefaultCMSFolderName = "cms";
 	public const string DefaultRenderAssetsFolderName = "render-assets";
+	public const string SitemapFileName = "sitemap.xml";
 	public const string DefaultLogsFolderName = "logs";
 	public const string DefaultLogFilename = "localnotion.log";
 	public const bool DefaultUseObjectIDFolders = true;
@@ -83,6 +84,8 @@ public static class Constants {
 	public const int ERRORCODE_REPO_ERROR = -4;
 	public const int ERRORCODE_REPO_NO_APIKEY = -5;
 	public const int ERRORCODE_NOT_IMPLEMENTED = -6;
-	public const int ERRORCODE_LICENSE_ERROR = -7;
 	public const int ERRORCODE_FAIL = -8;
+
+	// The command went on to its end, and something in it failed
+	public const int ERRORCODE_INCOMPLETE = -9;
 }

@@ -11,23 +11,55 @@ using Notion.Client;
 
 namespace LocalNotion.Core.Tests;
 
+/// <summary>Counts how often the objects and the graphs of a repository are read through it.</summary>
 internal sealed class ProjectionReadCountingRepository : LocalNotionRepositoryDecorator {
 
+	private readonly CountingObjectRepository _objects;
+
+	private readonly CountingGraphRepository _graphs;
+
+	/// <summary>Wraps the repository whose reads are counted.</summary>
 	public ProjectionReadCountingRepository(ILocalNotionRepository repository)
 		: base(repository) {
+		_objects = new CountingObjectRepository(this, repository.Objects);
+		_graphs = new CountingGraphRepository(this, repository.Graphs);
 	}
 
+	/// <summary>How often an object was read.</summary>
 	public int ObjectReads { get; private set; }
 
+	/// <summary>How often a graph was read.</summary>
 	public int GraphReads { get; private set; }
 
-	public override bool TryGetObject(string objectID, out IObject source) {
-		ObjectReads++;
-		return base.TryGetObject(objectID, out source);
+	/// <summary>The objects of the repository, with every read counted.</summary>
+	public override IObjectRepository Objects => _objects;
+
+	/// <summary>The graphs of the repository, with every read counted.</summary>
+	public override IGraphRepository Graphs => _graphs;
+
+	#region Inner Types
+
+	/// <summary>Counts a read and forwards it.</summary>
+	private sealed class CountingObjectRepository(ProjectionReadCountingRepository owner, IObjectRepository objects) : ObjectRepositoryDecorator(objects) {
+
+		/// <inheritdoc />
+		public override bool TryGet(string identity, out IObject entity) {
+			// Count, then forward.
+			owner.ObjectReads++;
+			return base.TryGet(identity, out entity);
+		}
 	}
 
-	public override bool TryGetResourceGraph(string resourceID, out NotionObjectGraph graph) {
-		GraphReads++;
-		return base.TryGetResourceGraph(resourceID, out graph);
+	/// <summary>Counts a read and forwards it.</summary>
+	private sealed class CountingGraphRepository(ProjectionReadCountingRepository owner, IGraphRepository graphs) : GraphRepositoryDecorator(graphs) {
+
+		/// <inheritdoc />
+		public override bool TryGet(string identity, out NotionObjectGraph entity) {
+			// Count, then forward.
+			owner.GraphReads++;
+			return base.TryGet(identity, out entity);
+		}
 	}
+
+	#endregion
 }

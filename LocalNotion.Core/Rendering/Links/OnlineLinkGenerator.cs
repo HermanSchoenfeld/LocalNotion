@@ -29,12 +29,12 @@ public class OnlineLinkGenerator : LinkGeneratorBase {
 			return true;
 		}
 
-		if (!Repository.TryGetResource(toResourceID, out toResource)) {
-			if (!Repository.ContainsObject(toResourceID)) {
+		if (!Repository.Resources.TryGet(toResourceID, out toResource)) {
+			if (!Repository.Objects.Contains(toResourceID)) {
 				return false;
 			} 
 			// Try to link to an object, so link to it's parent resource and try to attach anchor
-			if (!Repository.TryGetParentResource(toResourceID, out var parentResource))
+			if (!Repository.Resources.TryGetParent(toResourceID, out var parentResource))
 				return false;
 			
 			if (!TryGenerate(from, parentResource.ID, renderType, out url, out toResource)) 
@@ -59,7 +59,7 @@ public class OnlineLinkGenerator : LinkGeneratorBase {
 					var expectedRenderPath = Repository.Paths.CalculateResourceFilePath(toResource.Type, toResourceID, toResource.Title, renderType.Value, FileSystemPathType.Relative);
 					render = new RenderEntry {
 						LocalPath = expectedRenderPath,
-						Slug = Repository.CalculateRenderSlug(toResource, renderType.Value, expectedRenderPath)
+						Slug = Repository.Resources.CalculateRenderSlug(toResource, renderType.Value, expectedRenderPath)
 					};
 				} else return false;
 			url = render.Slug;
@@ -89,7 +89,7 @@ public class OnlineLinkGenerator : LinkGeneratorBase {
 		var anchor = splits.Length > 1 ? splits[1] : null;
 
 		// Resolve the page resource
-		if (!Repository.TryGetResource(pageID, out var toResource))
+		if (!Repository.Resources.TryGet(pageID, out var toResource))
 			return url; // Unable to resolve, return original
 
 		// Generate URL to the page

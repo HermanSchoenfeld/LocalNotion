@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using LocalNotion.Core;
 using NUnit.Framework;
 using Sphere10.Framework;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -34,7 +35,9 @@ public class NginxMappingsGeneratorTests {
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_fixtureRoot, cmsDatabaseID: databaseId, logger: new NoOpLogger());
-		_repository.AddResource(new LocalNotionDatabase { ID = databaseId, Name = "example.invalid", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString() });
+		_repository.Resources.Create(
+			new LocalNotionDatabase { ID = databaseId, Name = "example.invalid", Title = "CMS", PrimaryDataSourceID = Guid.NewGuid().ToString() }
+		);
 		_cmsPath = _repository.Paths.GetResourceTypeFolderPath(LocalNotionResourceType.CMS, FileSystemPathType.Absolute);
 		_generator = new NginxMappingsGenerator(_repository);
 	}
@@ -291,8 +294,8 @@ public class NginxMappingsGeneratorTests {
 		var parent = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "parent", CMSProperties = new CMSProperties { Authentication = "fixture-user:fixture-password" } };
 		var child = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "child", ParentResourceID = parent.ID };
 		child.Renders[RenderType.HTML] = new RenderEntry { Slug = "pages/child", LocalPath = "pages/child.html" };
-		repository.AddResource(parent);
-		repository.AddResource(child);
+		repository.Resources.Create(parent);
+		repository.Resources.Create(child);
 		var generator = new NginxMappingsGenerator(repository);
 		await generator.GenerateNGinxFolder();
 		await generator.GenerateUrlMappingsFile();
@@ -310,8 +313,8 @@ public class NginxMappingsGeneratorTests {
 		var parent = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "parent", CMSProperties = new CMSProperties { Authentication = "fixture-user:fixture-password" } };
 		var file = new LocalNotionFile { ID = Guid.NewGuid().ToString(), Title = "attachment", ParentResourceID = parent.ID, MimeType = "application/pdf" };
 		file.Renders[RenderType.File] = new RenderEntry { Slug = "files/private-document", LocalPath = "files/Private Document.pdf" };
-		repository.AddResource(parent);
-		repository.AddResource(file);
+		repository.Resources.Create(parent);
+		repository.Resources.Create(file);
 		var generator = new NginxMappingsGenerator(repository);
 		await generator.GenerateNGinxFolder();
 		await generator.GenerateUrlMappingsFile();
@@ -319,6 +322,77 @@ public class NginxMappingsGeneratorTests {
 		Assert.That(Locations(mappings, "/files/Private Document.pdf"), Has.Length.EqualTo(1));
 		Assert.That(Locations(mappings, "/files/Private Document.pdf")[0], Is.EqualTo(Locations(mappings, "/files/private-document")[0]));
 		Assert.That(Locations(mappings, "/files/Private Document.pdf")[0], Does.Contain("default_type application/pdf;"));
+	}
+
+	/// <summary>
+	/// The website address, the raw page and the files behind both ask for the same credential, which is one that a browser can send. One word is both the
+	/// user name and the password, and only the first colon separates them.
+	/// </summary>
+	[TestCase("word", "word:word")]
+	[TestCase(" word ", "word:word")]
+	[TestCase("user:password", "user:password")]
+	[TestCase("user : password ", "user:password")]
+	[TestCase("user:pass:word", "user:pass:word")]
+	[TestCase("user:", "user:")]
+	[TestCase(":password", ":password")]
+	[TestCase("first;second:one;two", "first;second:one;two")]
+	[TestCase(" ", null)]
+	public async Task AuthenticationIsReadTheSameWayAtEveryAddress(string authentication, string credential) {
+		// The repository keeps the value as the page has it.
+		var root = Path.Combine(_fixtureRoot, "online");
+		Directory.CreateDirectory(root);
+		using var repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(root, cmsDatabaseID: Guid.NewGuid().ToString(),
+			pathProfile: new LocalNotionPathProfile { Mode = LocalNotionMode.Online }, logger: new NoOpLogger());
+		var page = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "page", CMSProperties = new CMSProperties { Authentication = authentication } };
+		page.Renders[RenderType.HTML] = new RenderEntry { Slug = "pages/raw", LocalPath = "pages/raw.html" };
+		repository.Resources.Create(page);
+		repository.AddOrUpdateCMSItem(new CMSItem { Slug = "website", RenderPath = "cms/website.html", Auth = authentication });
+		repository.AddOrUpdateCMSItem(new CMSItem { Slug = "listing", RenderPath = "cms/1.html", ListingRenderPaths = ["cms/1.html", "cms/2.html"], Auth = authentication });
+		var generator = new NginxMappingsGenerator(repository);
+		await generator.GenerateNGinxFolder();
+		await generator.GenerateUrlMappingsFile();
+		var mappings = await File.ReadAllTextAsync(Path.Combine(generator.CalculateNGinxFolderPath(), "conf", NginxMappingsGenerator.MappingFileName));
+
+		// A blank value protects nothing, so the stored files need no location of their own.
+		foreach (var address in new[] { "/website", "/pages/raw", "/listing" })
+			if (credential is null)
+				Assert.That(Locations(mappings, address).Single(), Does.Not.Contain("$http_authorization"));
+			else
+				Assert.That(Locations(mappings, address).Single(), Does.Contain($"if ($http_authorization != \"Basic {credential.ToBase64()}\") {{"));
+		foreach (var address in new[] { "/cms/website.html", "/pages/raw.html", "/cms/1.html", "/cms/2.html" })
+			if (credential is null)
+				Assert.That(Locations(mappings, address), Is.Empty);
+			else
+				Assert.That(Locations(mappings, address).Single(), Does.Contain($"if ($http_authorization != \"Basic {credential.ToBase64()}\") {{"));
+	}
+
+	/// <summary>A page that combines others asks for all their user names and passwords, read the same way.</summary>
+	[Test]
+	public void CombinedAuthenticationReadsEveryValueTheSameWay() {
+		// Equal values count once, and blank ones do not count.
+		Assert.That(LocalNotionHelper.CombineMultiPageAuthentication(["word", null, "user:pass:word", " ", "word"]), Is.EqualTo("word;user:word;pass:word"));
+		Assert.That(LocalNotionHelper.CombineMultiPageAuthentication([null, " "]), Is.Empty);
+		Assert.That(LocalNotionHelper.CombineMultiPageAuthentication([":"]), Is.EqualTo(":"), "It is not public.");
+	}
+
+	/// <summary>A site that hosts its theme files serves them from its root, and lets browsers keep files whose address names their content.</summary>
+	[Test]
+	public async Task ThemeFilesHaveALocationOnlyOnASiteThatHostsThem() {
+		// A site that uses the CDN keeps the mappings it has.
+		var cdn = await GenerateMappings();
+		Assert.That(cdn, Does.Not.Contain("/render-assets/"));
+
+		// Hosting the files adds one location, which no route and no pattern can take over.
+		_repository.UpdateThemeHosting(ThemeHosting.Local);
+		var local = await GenerateMappings();
+		var location = Regex.Matches(local, @"^location \^~ /render-assets/ \{\r?\n(.*?)^\}", RegexOptions.Multiline | RegexOptions.Singleline).Single().Groups[1].Value;
+		Assert.That(location, Does.Contain("try_files $uri =404;").And.Contain("expires max;"));
+		Assert.That(location, Does.Not.Contain("{"));
+		Assert.That(new RenderingManager(_repository).AssetsDirectory, Is.EqualTo(Path.Combine(_fixtureRoot, "render-assets")), "Rendering fills the served folder.");
+
+		// Returning to the CDN restores the mappings.
+		_repository.UpdateThemeHosting(ThemeHosting.Cdn);
+		Assert.That(await GenerateMappings(), Is.EqualTo(cdn));
 	}
 
 	[Test]
@@ -478,7 +552,7 @@ public class NginxMappingsGeneratorTests {
 		repository.AddOrUpdateCMSItem(new CMSItem { Slug = "articles", RenderPath = "cms/articles.html", ListingRenderPaths = ["cms/articles.html"] });
 		var page = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "other" };
 		page.Renders[RenderType.HTML] = new RenderEntry { Slug = "articles", LocalPath = "pages/other.html" };
-		repository.AddResource(page);
+		repository.Resources.Create(page);
 		var generator = new NginxMappingsGenerator(repository);
 		await generator.GenerateNGinxFolder();
 		await Assert.ThatAsync(async () => await generator.GenerateUrlMappingsFile(), Throws.TypeOf<InvalidOperationException>());

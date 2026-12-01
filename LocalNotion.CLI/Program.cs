@@ -9,7 +9,6 @@
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
 using Notion.Client;
-using CommandLine;
 using System.Runtime.Serialization;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -40,8 +39,8 @@ public static partial class Program {
 		System.Console.WriteLine(
 $@"Local Notion Status:
 	Total Resources: {repo.Resources.Count()}
-	Total Objects: {repo.Objects.Count()}
-	Total Graphs: {repo.Graphs.Count()}");
+	Total Objects: {repo.Objects.IDs.Count()}
+	Total Graphs: {repo.Graphs.IDs.Count()}");
 
 		Console.WriteLine();
 		Console.WriteLine($"\tLocal Notion Resource Paths (relative):");
@@ -107,6 +106,38 @@ $@"Local Notion Status:
 		} catch (InvalidOperationException) {
 			Console.Error.WriteLine("Unable to open or save the Local Notion repository. Check its configuration and stop other repository writers before retrying.");
 			return Constants.ERRORCODE_REPO_ERROR;
+		}
+	}
+
+	/// <summary>Displays where a repository's online pages load their theme files from, after changing it if the command asks for that.</summary>
+	public static async Task<int> ExecuteThemesCommandAsync(ThemesCommandArguments arguments, CancellationToken cancellationToken) {
+		Guard.ArgumentNotNull(arguments, nameof(arguments));
+		try {
+			// Save a changed setting. Without one the command only reads.
+			cancellationToken.ThrowIfCancellationRequested();
+			await using var repo = await OpenRepository(arguments.Path);
+			cancellationToken.ThrowIfCancellationRequested();
+			var hosting = repo.ThemeHosting;
+			foreach (var value in arguments.Hosting ?? [])
+				repo.UpdateThemeHosting(value);
+			await repo.SaveAsync();
+
+			// Report the setting, and what applies a changed one to the pages that exist.
+			Console.WriteLine($"{{\"themes\":{{\"hosting\":\"{repo.ThemeHosting.ToString().ToLowerInvariant()}\"}}}}");
+			if (repo.ThemeHosting != hosting)
+				Console.Error.WriteLine("Pages keep their current theme addresses until they are rendered again: localnotion render --all");
+
+			// A site serves its own copies of the themes, which may be older than what the CDN serves.
+			var changed = repo.ThemeHosting == hosting ? [] : RepositoryThemeDeployment.FindChangedResources(repo);
+			if (repo.ThemeHosting == Sphere10.Framework.Web.VisualRenderer.ThemeHosting.Local && changed.Length > 0) {
+				Console.Error.WriteLine("These files of the repository differ from the built-in themes and are hosted as they are. Delete a file to host the built-in one:");
+				foreach (var name in changed)
+					Console.Error.WriteLine("  " + name);
+			}
+			return Constants.ERRORCODE_OK;
+		} catch (Exception error) when (TryDescribeSettingsError(error, "theme", out var description, out var exitCode)) {
+			Console.Error.WriteLine(description);
+			return exitCode;
 		}
 	}
 
@@ -192,13 +223,15 @@ $@"Local Notion Status:
 				return Constants.ERRORCODE_FAIL;
 			}
 
-			consoleLogger.Info("Blank CMS database verified with 20 properties, all preset Type/Status/Tags/Themes options, and zero active rows.");
+			const string verified = "all preset Type/Status/Tags/Themes options, and zero active rows";
+			consoleLogger.Info($"Blank CMS database verified with {CMSDatabaseTemplate.PropertyCount} properties, {verified}.");
 			consoleLogger.Info("One temporary Hidden setup row was created and moved to Notion's trash to add presets beyond the API's 100-option request limit.");
 			consoleLogger.Info($"Database ID: {databaseID:D}");
 			// Construct the URL from the validated ID rather than echoing arbitrary response content.
 			consoleLogger.Info($"Database URL: https://www.notion.so/{databaseID:N}");
 			consoleLogger.Info("Next: create an empty local folder, then run:");
 			consoleLogger.Info($"localnotion init --cms {databaseID:D} --profile website --path <empty-local-folder>");
+			consoleLogger.Info($"Or publish it from an existing repository: localnotion cms --register {databaseID:D} --path <repository>");
 			consoleLogger.Info("Then configure credentials and create your homepage in Notion before running pull. No local repository was initialized or published.");
 			return Constants.ERRORCODE_OK;
 		} catch (CMSDatabaseCreationException error) {
@@ -262,300 +295,217 @@ $@"Local Notion Status:
 
 	public abstract class CommandArgumentsBase {
 
-		[Option("cancel-trigger", Hidden = true)]
 		public string CancelTriggerPath { get; set; } = null;
 
 	}
 
-	[Verb("status", HelpText = "Provides status of the Local Notion repository")]
 	public class StatusRepositoryCommandArguments : CommandArgumentsBase {
 
-		[Option('p', "path", HelpText = "Path to Local Notion repository")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
 	}
 
-	[Verb("init", HelpText = "Creates a Local Notion repository")]
 	public class InitRepositoryCommandArguments : CommandArgumentsBase {
 
-		[Option('p', "path", HelpText = "Path to Local Notion repository")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option('k', "key", HelpText = "Notion API key to use when contacting notion (do not pass in low security environment)")]
 		public string APIKey { get; set; } = null;
 
-		[Option('c', "cms", HelpText = "Specifies that this repo will mirror Notion CMS database")]
 		public string CMSDatabase { get; set; } = null;
 
-		[Option('l', "log-level", Default = LogLevel.Info, HelpText = $"Logging level in log files (Options: debug, info, warning, error)")]
 		public LogLevel LogLevel { get; set; }
 
-		[Option('x', "profile", Default = LocalNotionProfileDescriptor.Backup, HelpText = $"Determines how to organizes files and generate links in your repository (options: backup, offline, publishing, website)")]
 		public LocalNotionProfileDescriptor Profile { get; set; }
 
-		[Option('t', "themes", HelpText = $"Built-in or custom theme(s) used for rendering")]
 		public IEnumerable<string> Themes { get; set; } = new[] { "default" };
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
+		/// <summary>Where the online pages of the new repository load their theme files from.</summary>
+		public Sphere10.Framework.Web.VisualRenderer.ThemeHosting ThemeHosting { get; set; } = Sphere10.Framework.Web.VisualRenderer.ThemeHosting.Cdn;
+
 		public bool Verbose { get; set; } = false;
 
-		[Option("git", Default = (bool)false, HelpText = "Enable change tracking via git")]
 		public bool EnableGit { get; set; }
 
-		[Option("git-push", Default = (bool)false, HelpText = "Push changes to default git remote/branch when committed")]
 		public bool PushRemote { get; set; }
 
-		[Option("nginx", Default = (bool)false, HelpText = "Enable NGINX hosting")]
 		public bool EnableNginx { get; set; }
 
-		[Option("nginx-reload-cmd", Default = null, HelpText = "Command line used to reload NGINX web server (executed from the \".localnotion/nginx\" dir)")]
 		public string NginxReloadCommand { get; set; }
 
-		[Option("apache", Default = false, HelpText = "Generate .htaccess file for Apache hosting")]
 		public bool EnableApache { get; set; }
 
-		[Option("override-objects-path", HelpText = $"Override path where notion objects are stored")]
 		public string ObjectsPathOverride { get; set; } = null;
 
-		[Option("override-pages-path", HelpText = $"Override path where rendered pages are stored")]
 		public string PagesPathOverride { get; set; } = null;
 
-		[Option("override-db-path", HelpText = $"Override path where rendered databases are stored")]
 		public string DatabasePathOverride { get; set; } = null;
 
-		[Option("override-workspace-path", HelpText = $"Override path where rendered workspace pages are stored")]
 		public string WorkspacePathOverride { get; set; } = null;
 
-		[Option("override-cms-path", HelpText = $"Override path where rendered cms pages are stored")]
 		public string CMSPathOverride { get; set; } = null;
 
-		[Option("override-files-path", HelpText = $"Override path where files are stored")]
 		public string FilesPathOverride { get; set; } = null;
 
-		[Option("override-themes-path", HelpText = $"Optional theme override folder (missing files use embedded defaults)")]
 		public string ThemesPathOverride { get; set; } = null;
 
-		[Option("override-logs-path", HelpText = $"Override path that stores the log files")]
 		public string LogsPathOverride { get; set; } = null;
 
-		[Option("override-mode", HelpText = "Override the link generation mode (\"offline\" generates links to local files whereas \"online\" links to remote web server")]
 		public LocalNotionMode? ModeOverride { get; set; } = null;
 
-		[Option("override-base-url", HelpText = $"Override base URL for generated content links")]
 		public string BaseUrlOverride { get; set; } = null;
 
 	}
 
-	[Verb("git", HelpText = "Displays or changes repository Git settings without committing or pushing")]
 	public class GitRepositoryCommandArguments : CommandArgumentsBase {
 
-		[Option('p', "path", HelpText = "Path to an existing Local Notion repository (default is current directory)")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option("enabled", Min = 1, Max = 1, HelpText = "Set automatic Git staging/commits for later commands: true or false")]
 		public IEnumerable<string> Enabled { get; set; }
 
-		[Option("push", Min = 1, Max = 1, HelpText = "Set automatic push after later commits: true or false (requires enabled=true to take effect)")]
 		public IEnumerable<string> Push { get; set; }
 	}
 
-	[Verb("redirects", HelpText = "Lists, adds or removes the redirects a repository keeps for changed page and file addresses")]
-	public class RedirectsCommandArguments : CommandArgumentsBase {
+	/// <summary>The options of the themes command.</summary>
+	public class ThemesCommandArguments : CommandArgumentsBase {
 
-		[Option('p', "path", HelpText = "Path to an existing Local Notion repository (default is current directory)")]
+		/// <summary>The folder of the repository.</summary>
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option("add", Min = 2, Max = 2, HelpText = "Add a redirect: the old address, then the new address, both site-relative")]
+		/// <summary>The setting to change to. Without one the command displays the current setting.</summary>
+		public IEnumerable<Sphere10.Framework.Web.VisualRenderer.ThemeHosting> Hosting { get; set; }
+	}
+
+	public class RedirectsCommandArguments : CommandArgumentsBase {
+
+		public string Path { get; set; } = GetDefaultRepoFolder();
+
 		public IEnumerable<string> Add { get; set; }
 
-		[Option("soft", HelpText = "With --add, answer with 302 (temporary) instead of 301 (permanent)")]
 		public bool Soft { get; set; }
 
-		[Option("remove", HelpText = "Remove the redirect from this old address")]
 		public string Remove { get; set; }
 	}
 
-	[Verb("create-cms", HelpText = "Creates one blank Notion CMS database with the website schema and preset options")]
 	public class CreateCMSCommandArguments : CommandArgumentsBase {
 
-		[Option("parent", Required = true, HelpText = "ID of the Notion parent page shared with your integration")]
 		public string Parent { get; set; }
 
-		[Option("title", Default = "My Website", HelpText = "Title of the new CMS database")]
 		public string Title { get; set; } = "My Website";
 
-		[Option('k', "key", HelpText = "Notion API key (prefer NOTION_API_KEY_FILE to keep it out of shell history)")]
 		public string APIKey { get; set; }
 
-		[Option('p', "path", HelpText = "Optional existing repository to read an API key from; no repository files are changed")]
 		public string Path { get; set; }
 
-		[Option('v', "verbose", HelpText = "Display debug information in console output")]
 		public bool Verbose { get; set; }
 	}
 
-	[Verb("clean", HelpText = "Cleans your local Notion repository by removing dangling pages, files and databases")]
 	public class CleanRepositoryCommandArguments : CommandArgumentsBase {
 
-		[Option('p', "path", HelpText = "Path to Local Notion repository")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
 
 	}
 
-	[Verb("remove", HelpText = "Remove resources from a Local Notion repository")]
 	public class RemoveRepositoryCommandArguments : CommandArgumentsBase {
 
-		[Option('p', "path", HelpText = "Path to Local Notion repository (default is current working dir)")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option("all", HelpText = "Removes entire repository")]
 		public bool All { get; set; }
 
-		[Option('o', "objects", HelpText = "List of Notion objects to remove (i.e. pages, databases, workspaces)")]
-		public IEnumerable<Guid> Objects { get; set; } = null;
+		public IEnumerable<Guid> Objects { get; set; } = [];
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
 
 	}
 
-	[Verb("list", HelpText = "Lists objects from Notion which can be pulled into Local Notion")]
 	public class ListContentsCommandArguments : CommandArgumentsBase {
 
-		[Option('o', "objects", HelpText = "List only these objects")]
-		public IEnumerable<Guid> Objects { get; set; } = null;
+		public IEnumerable<Guid> Objects { get; set; } = [];
 
-		[Option('a', "all", HelpText = "Lists all objects your integration has access to (in CMS mode lists only CMS items)")]
 		public bool All { get; set; } = false;
 
-		[Option('f', "filter", HelpText = "Filter by object title")]
 		public string Filter { get; set; } = null;
 
-		[Option('k', "key", HelpText = "Notion API key to (overrides key specified in repository)")]
 		public string APIKey { get; set; } = null;
 
-		[Option('p', "path", HelpText = "Path to Local Notion repository (default is current working dir)")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
 	}
 
-	[Verb("pull", HelpText = "Pulls Notion objects into a Local Notion repository")]
 	public class PullRepositoryCommandArguments : CommandArgumentsBase {
 
-		[Option('o', "objects", Group = "target", HelpText = "List of Notion objects to pull (i.e. pages, databases)")]
-		public IEnumerable<Guid> Objects { get; set; } = null;
+		public IEnumerable<Guid> Objects { get; set; } = [];
 
-		[Option('a', "all", Group = "target", HelpText = "Pull all objects into repository (in CMS mode, all CMS items only)")]
 		public bool PullAll { get; set; }
 
-		[Option('k', "key", HelpText = "Notion API key to use (overrides repository key if any)")]
 		public string APIKey { get; set; } = null;
 
-		[Option('p', "path", HelpText = "Path to Local Notion repository (default is current working dir)")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option("render", Default = true, HelpText = "Renders objects after pull: true or false (a bare option means true)")]
 		public bool? RenderOption { get; set; }
 
 		public bool Render { get => RenderOption ?? true; set => RenderOption = value; }
 
-		[Option("render-type", Default = RenderType.HTML, HelpText = "Type of rendering to use (HTML)")]
 		public RenderType RenderOutput { get; set; }
 
-		[Option("render-mode", Default = RenderMode.ReadOnly, HelpText = "Rendering mode for objects (ReadOnly, Editable)")]
 		public RenderMode RenderMode { get; set; }
 
-		[Option("nginx-reload-force", Default = false, HelpText = "Reloads NGINX server after pull irrespective of updates or not")]
 		public bool NginxReloadForce { get; set; }
 
-		[Option("nginx-reload", Default = false, HelpText = "Reloads NGINX server only on update")]
 		public bool NginxReload { get; set; }
 
-		[Option("fault-tolerant", Default = true, HelpText = "Continues processing on failures: true or false (a bare option means true)")]
 		public bool? FaultTolerantOption { get; set; }
 
 		public bool FaultTolerant { get => FaultTolerantOption ?? true; set => FaultTolerantOption = value; }
 
-		[Option("force", HelpText = "Forces downloading of objects even if unchanged")]
 		public bool Force { get; set; } = false;
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
 
 		// Set by sync between polls: pulling all objects then reads only those edited since, newest first.
 		public DateTime? EditedSince { get; set; }
 
+		// Set by every pull: the objects that failed, in whole or in part. The next poll of a sync pulls them again.
+		public Guid[] FailedObjects { get; set; } = [];
+
 	}
 
-	[Verb("sync", HelpText = "Synchronizes a Local Notion repository with Notion (until process manually terminated)")]
 	public class SyncRepositoryCommandArguments : PullRepositoryCommandArguments {
 
-		[Option('f', "poll-frequency", Default = 30, HelpText = "How often to poll Notion for changes")]
 		public int PollFrequency { get; set; }
 	}
 
-	[Verb("render", HelpText = "Renders a Local Notion object (using local state only)")]
 	public class RenderCommandArguments : CommandArgumentsBase {
 
-		[Option('p', "path", HelpText = "Path to Local Notion repository (default is current working dir)")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option('o', "objects", Required = false, HelpText = "List of object ID's to render (i.e. page(s), database(s), workspace)")]
-		public IEnumerable<Guid> Objects { get; set; } = null;
+		public IEnumerable<Guid> Objects { get; set; } = [];
 
-		[Option('a', "all", HelpText = "Renders all objects in repository")]
 		public bool RenderAll { get; set; }
 
-		[Option("render-type", Default = RenderType.HTML, HelpText = "Type of rendering to use (HTML)")]
 		public RenderType RenderOutput { get; set; }
 
-		[Option("render-mode", Default = RenderMode.ReadOnly, HelpText = "Rendering mode for objects (ReadOnly, Editable)")]
 		public RenderMode RenderMode { get; set; }
 
-		[Option("fault-tolerant", Default = true, HelpText = "Continues processing on failures: true or false (a bare option means true)")]
 		public bool? FaultTolerantOption { get; set; }
 
 		public bool FaultTolerant { get => FaultTolerantOption ?? true; set => FaultTolerantOption = value; }
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
 
 	}
 
-	[Verb("prune", HelpText = "Removes objects from a Local Notion that no longer exist in Notion")]
 	public class PruneCommandArguments : CommandArgumentsBase {
 
-		[Option('r', "path", HelpText = "Path to Local Notion repository (default current working dir)")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		[Option('o', "objects", HelpText = "List of object ID's to keep (i.e. page(s), database(s), workspace)")]
-		public IEnumerable<Guid> Objects { get; set; } = null;
+		public IEnumerable<Guid> Objects { get; set; } = [];
 
-		[Option('v', "verbose", HelpText = $"Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
-
-	}
-
-
-	[Verb("service", HelpText = "Runs as service")]
-	public class ServiceCommandArguments {
-
-		[Option('o', "objects", Required = true, Group = "target", HelpText = "List of Notion objects to pull (i.e. pages, databases)")]
-		public IEnumerable<Guid> Objects { get; set; } = null;
-
-		[Option('p', "path", Required = true, HelpText = "Path to Local Notion repository (or registry)")]
-		public string Path { get; set; }
-
-		[Option('f', "poll-frequency", Default = 30, HelpText = "How often to poll Notion for changes")]
-		public int PollFrequency { get; set; }
 
 	}
 
@@ -574,8 +524,17 @@ $@"Local Notion Status:
 			_ => throw new NotSupportedException(arguments.Profile.ToString())
 		};
 
+		// The parser takes any number for an optional enumeration.
+		if (arguments.ModeOverride is { } requestedMode && !Enum.IsDefined(requestedMode)) {
+			consoleLogger.Error("Provide --override-mode with offline or online.");
+			return Constants.ERRORCODE_COMMANDLINE_ERROR;
+		}
+
+		// Apply the overrides of the profile.
+		if (arguments.ModeOverride is { } mode)
+			pathProfile.Mode = mode;
 		if (!string.IsNullOrWhiteSpace(arguments.BaseUrlOverride))
-			pathProfile.BaseUrl = arguments.BaseUrlOverride; ;
+			pathProfile.BaseUrl = arguments.BaseUrlOverride;
 		if (!string.IsNullOrWhiteSpace(arguments.DatabasePathOverride))
 			pathProfile.DatabasesPathR = GetInputPathRelativeToRepo(arguments.Path, arguments.DatabasePathOverride);
 		if (!string.IsNullOrWhiteSpace(arguments.FilesPathOverride))
@@ -631,7 +590,8 @@ $@"Local Notion Status:
 			gitSettings,
 			nginxSettings,
 			apacheSettings,
-			logger: consoleLogger
+			logger: consoleLogger,
+			themeHosting: arguments.ThemeHosting
 		);
 
 		if (gitSettings.Enabled && !await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken))
@@ -675,13 +635,13 @@ $@"Local Notion Status:
 					consoleLogger.Warning($"ObjectID '{objectID}' was malformed");
 					continue;
 				}
-				if (repo.ContainsResource(objectID)) {
-					repo.RemoveResource(objectID, true);
+				if (repo.Resources.Contains(objectID)) {
+					repo.Resources.Delete(objectID, true);
 					consoleLogger.Info($"Removed resource: {objectID}");
 				}
 
-				if (repo.ContainsObject(objectID)) {
-					repo.RemoveObject(objectID);
+				if (repo.Objects.Contains(objectID)) {
+					repo.Objects.Delete(objectID);
 					consoleLogger.Info($"Removed object: {objectID}");
 				}
 			}
@@ -729,7 +689,7 @@ $@"Local Notion Status:
 			return Constants.ERRORCODE_COMMANDLINE_ERROR;
 		}
 
-		var client = CreateNotionClient(apiKey);
+		var client = CreateRetryingNotionClient(apiKey, consoleLogger);
 
 		if (!arguments.Objects.Any()) {
 			// List workspace level
@@ -792,21 +752,36 @@ $@"Local Notion Status:
 		return Constants.ERRORCODE_OK;
 	}
 
-	public static async Task<int> ExecutePullCommandAsync(PullRepositoryCommandArguments arguments, CancellationToken cancellationToken) {
+	public static Task<int> ExecutePullCommandAsync(PullRepositoryCommandArguments arguments, CancellationToken cancellationToken)
+		=> ExecutePullCommandAsync(arguments, cancellationToken, CreateRetryingNotionClient);
+
+	/// <summary>Pulls objects, and reports at the end what could not be pulled.</summary>
+	/// <param name="arguments">The arguments. <see cref="PullRepositoryCommandArguments.FailedObjects" /> holds the objects that failed afterwards.</param>
+	/// <param name="cancellationToken">Cancels the pull.</param>
+	/// <param name="clientFactory">Creates the client for an API key.</param>
+	public static async Task<int> ExecutePullCommandAsync(
+		PullRepositoryCommandArguments arguments,
+		CancellationToken cancellationToken,
+		Func<string, ILogger, INotionClient> clientFactory
+	) {
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
 		await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 
-		await using (repo.EnterUpdateScope()) {
+		var failures = Array.Empty<PullFailure>();
+		await using (repo.Resources.EnterUpdateScope()) {
 			var apiKey = ResolveNotionApiKey(arguments.APIKey, repo.DefaultNotionApiKey);
 
 			if (string.IsNullOrWhiteSpace(apiKey)) {
 				consoleLogger.Info("No API key was supplied by --key, NOTION_API_KEY_FILE, or the repository");
 				return -1;
 			}
-			var client = CreateNotionClient(apiKey);
+			var client = clientFactory(apiKey, consoleLogger);
 
 			var syncOrchestrator = new NotionSyncOrchestrator(client, repo);
 			using var pullSession = syncOrchestrator.BeginPull();
+
+			// The arguments keep only what was asked for. A sync uses them again for its next poll, which finds its own objects.
+			var objects = arguments.Objects.Union(arguments.FailedObjects).ToArray();
 
 			// If pulling all, add all objects into list of objects to pull
 			if (arguments.PullAll) {
@@ -835,17 +810,19 @@ $@"Local Notion Status:
 					// so this sweep is cheap rather than duplicated work.
 					var nestedItems = visibleObjects.Where(x => !IsWorkspaceRoot(x)).Select(x => Guid.Parse(x.Id));
 
-					arguments.Objects = arguments.Objects.Union(rootItems).Union(nestedItems).ToArray();
+					objects = objects.Union(rootItems).Union(nestedItems).ToArray();
 				} else {
 					consoleLogger.Info($"Pulling from CMS database: {repo.CMSDatabaseID} ");
-					arguments.Objects = arguments.Objects.Union([Guid.Parse(repo.CMSDatabaseID)]).ToArray();
+					objects = objects.Union([Guid.Parse(repo.CMSDatabaseID)]).ToArray();
 				}
 			}
 
 			// Pull explicitly specified objects if applicable
 			var itemsDownloaded = 0L;
-			var failedObjects = 0;
-			foreach (var @obj in arguments.Objects.Select(x => x.ToString())) {
+			var failedObjects = new List<Guid>();
+			foreach (var objectID in objects) {
+				var @obj = objectID.ToString();
+				var failuresBefore = syncOrchestrator.Failures.Length;
 				var downloads = Array.Empty<LocalNotionResource>();
 				// One unusable root must not cost the whole mirror. The download phase reaches into
 				// parsing, CMS, rendering and repository code, each of which throws on data shapes
@@ -859,8 +836,8 @@ $@"Local Notion Status:
 							consoleLogger.Info($"Unrecognized object: {@obj}");
 							break;
 						case (_, _, true):
-							if (repo.ContainsResource(obj))
-								repo.RemoveResource(@obj, true);
+							if (repo.Resources.Contains(obj))
+								repo.Resources.Delete(@obj, true);
 							break;
 						case (LocalNotionResourceType.Database, var lastEditedTime, _):
 							downloads = await syncOrchestrator.DownloadDatabaseAsync(
@@ -894,20 +871,22 @@ $@"Local Notion Status:
 							consoleLogger.Info($"Synchronizing objects of type {objType} is not supported yet");
 							break; ;
 					}
-				} catch (TaskCanceledException) {
+				} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
 					throw;
 				} catch (Exception error) {
-					failedObjects++;
-					consoleLogger.Error($"Failed to pull object '{@obj}'.");
-					consoleLogger.Exception(error);
+					syncOrchestrator.ReportFailure($"Failed to pull object '{@obj}'.", error);
 					if (!arguments.FaultTolerant)
 						throw;
 				}
 				itemsDownloaded += downloads.Length;
+
+				// Something within the object may have failed and left the rest of it pulled.
+				if (syncOrchestrator.Failures.Length > failuresBefore)
+					failedObjects.Add(objectID);
 			}
+			arguments.FailedObjects = failedObjects.ToArray();
+			failures = syncOrchestrator.Failures;
 			consoleLogger.Info($"Updated {itemsDownloaded} items");
-			if (failedObjects > 0)
-				consoleLogger.Error($"{failedObjects} of {arguments.Objects.Count()} requested objects failed to pull");
 
 			// Generate nginx mapping if applicable
 			if (repo.NGinxSettings.Enabled) {
@@ -945,10 +924,28 @@ $@"Local Notion Status:
 				await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken);
 			}
 		}
-		return 0;
+
+		// The failures come last, where they are not lost among the objects that were pulled.
+		if (failures.Length == 0)
+			return Constants.ERRORCODE_OK;
+		consoleLogger.Error($"Not everything could be pulled. {failures.Length} failed in {arguments.FailedObjects.Length} of the requested objects:");
+		foreach (var failure in failures)
+			consoleLogger.Error($"  {failure.Description} {failure.Error.Message}");
+		return Constants.ERRORCODE_INCOMPLETE;
 	}
 
-	public static async Task<int> ExecuteSyncCommandAsync(SyncRepositoryCommandArguments arguments, CancellationToken cancellationToken) {
+	public static Task<int> ExecuteSyncCommandAsync(SyncRepositoryCommandArguments arguments, CancellationToken cancellationToken)
+		=> ExecuteSyncCommandAsync(arguments, cancellationToken, CreateRetryingNotionClient);
+
+	/// <summary>Pulls again and again until it is cancelled.</summary>
+	/// <param name="arguments">The arguments.</param>
+	/// <param name="cancellationToken">Cancels the sync.</param>
+	/// <param name="clientFactory">Creates the client for an API key.</param>
+	public static async Task<int> ExecuteSyncCommandAsync(
+		SyncRepositoryCommandArguments arguments,
+		CancellationToken cancellationToken,
+		Func<string, ILogger, INotionClient> clientFactory
+	) {
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
 
 		Console.WriteLine($"Synchronizing every {arguments.PollFrequency} seconds (send Break or CTRL-C to stop)");
@@ -959,10 +956,12 @@ $@"Local Notion Status:
 			// Notion reports edit times to the minute, so the window reaches two minutes further back.
 			var pollStart = DateTime.UtcNow;
 			arguments.EditedSince = previousPollStart?.AddMinutes(-2);
-			var result = await ExecutePullCommandAsync(arguments, cancellationToken);
+			var result = await ExecutePullCommandAsync(arguments, cancellationToken, clientFactory);
 			if (result != Constants.ERRORCODE_OK && !arguments.FaultTolerant)
 				return result;
-			if (result == Constants.ERRORCODE_OK)
+
+			// The next poll pulls the failed objects by name, so it need not read further back for them.
+			if (result is Constants.ERRORCODE_OK or Constants.ERRORCODE_INCOMPLETE)
 				previousPollStart = pollStart;
 			await Task.Delay(TimeSpan.FromSeconds(arguments.PollFrequency), cancellationToken);
 			GC.Collect();
@@ -975,7 +974,7 @@ $@"Local Notion Status:
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
 		await using var repo = await OpenRepository(arguments.Path, consoleLogger);
 		var hadRenderFailures = false;
-		await using (repo.EnterUpdateScope()) {
+		await using (repo.Resources.EnterUpdateScope()) {
 			var renderer = new RenderingManager(repo, repo.Logger);
 			using var renderBatch = renderer.BeginBatch();
 			var toRender = (arguments.RenderAll ? LocalNotionHelper.FilterRenderableResources(repo.Resources).Select(x => x.ID) : arguments.Objects.Select(x => x.ToString())).ToHashSet();
@@ -1047,14 +1046,6 @@ $@"Local Notion Status:
 		return Constants.ERRORCODE_NOT_IMPLEMENTED;
 	}
 
-	public static async Task<int> ProcessCommandLineErrorsAsync(IEnumerable<Error> errors) {
-		await Task.Delay(200); // give time for output to flush to parent process
-		if (errors.Count() == 1 && errors.Single() is VersionRequestedError)
-			return Constants.ERRORCODE_OK;
-
-		return Constants.ERRORCODE_COMMANDLINE_ERROR;
-	}
-
 	public static async Task<int> ExecuteCommandAsync<T>(T args, Func<T, CancellationToken, Task<int>> command) where T : CommandArgumentsBase {
 		try {
 			Guard.ArgumentNotNull(args, nameof(args));
@@ -1069,7 +1060,7 @@ $@"Local Notion Status:
 
 
 			return await command(args, CancelProgram.Token);
-		} catch (TaskCanceledException tce) {
+		} catch (OperationCanceledException) when (CancelProgram.IsCancellationRequested) {
 			Console.WriteLine("Cancelled successfully");
 			return Constants.ERRORCODE_CANCELLED;
 		} catch (Exception error) {
@@ -1078,59 +1069,6 @@ $@"Local Notion Status:
 			return Constants.ERRORCODE_FAIL;
 		}
 	}
-
-	public static ParserResult<object> ParseCommandLineArguments(string[] args, Parser parser = null) {
-		// Nullable booleans consume explicit values; preserve the existing bare switches by supplying true.
-		if (args.Length > 0 && args[0] is "pull" or "sync" or "render") {
-			var expanded = new List<string>(args.Length);
-			for (var i = 0; i < args.Length; i++) {
-				expanded.Add(args[i]);
-				if (args[i] == "--") {
-					expanded.AddRange(args.Skip(i + 1));
-					break;
-				}
-				if ((args[i] == "--fault-tolerant" || args[i] == "--render" && args[0] != "render")
-					&& (i + 1 == args.Length || args[i + 1].StartsWith("-", StringComparison.Ordinal)))
-					expanded.Add("true");
-			}
-			args = expanded.ToArray();
-		}
-		return (parser ?? Parser.Default).ParseArguments<
-			StatusRepositoryCommandArguments,
-			InitRepositoryCommandArguments,
-			GitRepositoryCommandArguments,
-			RedirectsCommandArguments,
-			CreateCMSCommandArguments,
-			CleanRepositoryCommandArguments,
-			RemoveRepositoryCommandArguments,
-			ListContentsCommandArguments,
-			SyncRepositoryCommandArguments,
-			PullRepositoryCommandArguments,
-			RenderCommandArguments,
-			PruneCommandArguments,
-			int
-		>(args);
-	}
-
-	public static Task<int> ProcessCommandLineAsync(string[] args, Parser parser = null, Func<string, INotionClient> cmsClientFactory = null) {
-		return ParseCommandLineArguments(args, parser).MapResult(
-			(StatusRepositoryCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteStatusCommandAsync),
-			(InitRepositoryCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteInitCommandAsync),
-			(GitRepositoryCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteGitCommandAsync),
-			(RedirectsCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteRedirectsCommandAsync),
-			(CreateCMSCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs,
-				(arguments, token) => ExecuteCreateCMSCommandAsync(arguments, token, cmsClientFactory ?? CreateNotionClient)),
-			(CleanRepositoryCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteCleanCommandAsync),
-			(RemoveRepositoryCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteRemoveCommandAsync),
-			(ListContentsCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteListCommand),
-			(SyncRepositoryCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteSyncCommandAsync),
-			(PullRepositoryCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecutePullCommandAsync),
-			(RenderCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecuteRenderCommandAsync),
-			(PruneCommandArguments commandArgs) => ExecuteCommandAsync(commandArgs, ExecutePruneCommandAsync),
-			ProcessCommandLineErrorsAsync
-		);
-	}
-
 
 	/// <summary>
 	/// The main entry point for the application.
@@ -1185,8 +1123,16 @@ $@"Local Notion Status:
 		return Path.GetRelativePath(repoPath, Path.GetFullPath(userEnteredPath, Environment.CurrentDirectory));
 	}
 
+	// Sends each request once, so that create-cms never creates twice.
 	private static INotionClient CreateNotionClient(string apiKey)
 		=> NotionClientFactory.Create(new ClientOptions { AuthToken = apiKey });
+
+	private static INotionClient CreateRetryingNotionClient(string apiKey, ILogger logger)
+		=> NotionClientFactory.Create(new ClientOptions {
+			AuthToken = apiKey,
+			RetryPolicy = new NotionRetryPolicy(logger),
+			RequestTimeout = TimeSpan.FromSeconds(30)
+		});
 
 	private static async Task<ILocalNotionRepository> OpenRepository(string path, ILogger logger = null)
 		=> await LocalNotionRepository.Open(path, logger);

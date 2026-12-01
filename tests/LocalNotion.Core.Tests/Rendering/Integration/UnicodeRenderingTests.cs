@@ -32,9 +32,9 @@ public class UnicodeRenderingTests {
 		var databaseID = Guid.NewGuid().ToString();
 		using var repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(root, cmsDatabaseID: databaseID,
 			pathProfile: new LocalNotionPathProfile { Mode = mode, BaseUrl = "https://example.invalid/" }, logger: new NoOpLogger());
-		repository.AddObject(new Database { Id = databaseID });
-		repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseID });
-		repository.AddResource(new LocalNotionDatabase {
+		repository.Objects.Create(new Database { Id = databaseID });
+		repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseID });
+		repository.Resources.Create(new LocalNotionDatabase {
 			ID = databaseID, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "example.invalid", Title = "CMS"
 		});
 		var pages = Enumerable.Range(1, 21).Select(index => AddPage(repository, databaseID, index)).ToArray();
@@ -105,9 +105,9 @@ public class UnicodeRenderingTests {
 		};
 		var page = LocalNotionHelper.ParsePage(native);
 		page.ParentResourceID = databaseID;
-		repository.AddObject(native);
-		repository.AddResourceGraph(new NotionObjectGraph { ObjectID = page.ID, Children = [] });
-		repository.AddResource(page);
+		repository.Objects.Create(native);
+		repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID, Children = [] });
+		repository.Resources.Create(page);
 		page.CMSProperties = new CMSProperties {
 			PageType = CMSPageType.Page, Root = "مقالات", Category1 = "تشفير", Status = CMSPageStatus.Published,
 			Summary = "Article summary " + index, Sequence = index, Themes = [], Tags = []

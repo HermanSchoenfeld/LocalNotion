@@ -17,7 +17,7 @@ using LocalNotion.Core;
 using Newtonsoft.Json;
 using Notion.Client;
 using NUnit.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -33,7 +33,7 @@ public class AuthoredKeywordTests {
 	private readonly DateTime _edited = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 	private string _root;
 	private CMSLocalNotionRepository _repository;
-	private ParagraphBlock _paragraph;
+	private Notion.Client.ParagraphBlock _paragraph;
 	private HeadingOneBlock _heading;
 	private NotionObjectGraph _graph;
 
@@ -42,10 +42,10 @@ public class AuthoredKeywordTests {
 		_root = Path.Combine(Path.GetTempPath(), "localnotion-authored-keywords-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(_root);
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: _databaseID);
-		_repository.AddObject(new Database { Id = _databaseID });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = _databaseID });
-		_repository.AddResource(new LocalNotionDatabase { ID = _databaseID, PrimaryDataSourceID = _sourceID, Name = "cms", Title = "CMS", Keywords = [] });
-		_paragraph = new ParagraphBlock { Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Paragraph = new() { RichText = [Text("Warehouse inventory indexing.")] } };
+		_repository.Objects.Create(new Database { Id = _databaseID });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = _databaseID });
+		_repository.Resources.Create(new LocalNotionDatabase { ID = _databaseID, PrimaryDataSourceID = _sourceID, Name = "cms", Title = "CMS", Keywords = [] });
+		_paragraph = new Notion.Client.ParagraphBlock { Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Paragraph = new() { RichText = [Text("Warehouse inventory indexing.")] } };
 		_heading = new HeadingOneBlock { Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Heading_1 = new() { RichText = [Text("Technical workflow")] } };
 		_graph = new NotionObjectGraph { ObjectID = _pageID, Children = [new() { ObjectID = _paragraph.Id }, new() { ObjectID = _heading.Id }] };
 	}
@@ -69,9 +69,9 @@ public class AuthoredKeywordTests {
 		await Cache(null, ["previous automatic metadata"]);
 		var expected = bodyPull ? AutomaticKeywords() : new[] { "previous automatic metadata" };
 		var transport = await Pull(value, bodyPull);
-		Assert.That(_repository.GetPage(_pageID).Keywords, Is.EqualTo(expected));
+		Assert.That(_repository.Resources.GetPage(_pageID).Keywords, Is.EqualTo(expected));
 		Assert.That(transport.BodyReads, Is.EqualTo(bodyPull ? 1 : 0));
-		Assert.That(_repository.GetPage(_pageID).CMSProperties.Summary, Is.EqualTo("Updated summary."));
+		Assert.That(_repository.Resources.GetPage(_pageID).CMSProperties.Summary, Is.EqualTo("Updated summary."));
 	}
 
 	[TestCase(CMSPageType.Page, false)]
@@ -82,7 +82,7 @@ public class AuthoredKeywordTests {
 		await Cache(null, ["previous automatic metadata"], type);
 		var transport = await Pull(" Sphere10 Framework, C#, , ObjectSpaces ", bodyPull, type);
 		var expected = new[] { "Sphere10 Framework", "C#", "ObjectSpaces" };
-		var saved = _repository.GetPage(_pageID);
+		var saved = _repository.Resources.GetPage(_pageID);
 		Assert.That(saved.CMSProperties.Keywords, Is.EqualTo(expected));
 		Assert.That(saved.Keywords, Is.EqualTo(expected));
 		Assert.That(transport.BodyReads, Is.EqualTo(bodyPull ? 1 : 0));
@@ -97,14 +97,14 @@ public class AuthoredKeywordTests {
 			// Gallery shells aggregate their cards, while article pages own their terms.
 			var effective = type == CMSPageType.Page && item == collection ? Array.Empty<string>() : expected;
 			Assert.That(document.Keywords, Is.EqualTo(effective));
-			var html = new R.HtmlRenderer().Render(document, new R.RenderOptions { Environment = R.RenderEnvironment.Online }).Html;
+			var html = new HtmlRenderer().Render(document, new RenderOptions { Environment = RenderEnvironment.Online }).Html;
 			var parsed = new HtmlParser().ParseDocument(html);
 			Assert.That(parsed.QuerySelector("meta[name=keywords]")?.GetAttribute("content"), Is.EqualTo(string.Join(", ", effective)));
 		}
 		if (type == CMSPageType.Page) {
 			var document = builder.Build(pageItem);
-			Assert.That(document.Children.OfType<R.BreadcrumbBlock>().Count(), Is.EqualTo(1));
-			Assert.That(document.Children.OfType<R.TableOfContentsBlock>().Count(), Is.EqualTo(1));
+			Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Count(), Is.EqualTo(1));
+			Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>().Count(), Is.EqualTo(1));
 		}
 	}
 
@@ -115,7 +115,7 @@ public class AuthoredKeywordTests {
 		await Cache("Sphere10 Framework, Old override", ["Sphere10 Framework", "Old override"]);
 		var expected = AutomaticKeywords();
 		var transport = await Pull(value, false);
-		var saved = _repository.GetPage(_pageID);
+		var saved = _repository.Resources.GetPage(_pageID);
 		Assert.That(saved.Keywords, Is.EqualTo(expected));
 		Assert.That(saved.Keywords, Does.Not.Contain("Old override"));
 		Assert.That(transport.BodyReads, Is.Zero, "Clearing the override uses the already cached native body.");
@@ -125,10 +125,10 @@ public class AuthoredKeywordTests {
 	public async Task ClearingAuthoredKeywordsWithoutCachedGraphUsesTheNormalBodyRefresh() {
 		await Cache("Sphere10 Framework, Old override", ["Sphere10 Framework", "Old override"]);
 		var expected = AutomaticKeywords();
-		_repository.RemoveResourceGraph(_pageID);
+		_repository.Graphs.Delete(_pageID);
 		var transport = await Pull("", false);
 		Assert.That(transport.BodyReads, Is.EqualTo(1));
-		Assert.That(_repository.GetPage(_pageID).Keywords, Is.EqualTo(expected));
+		Assert.That(_repository.Resources.GetPage(_pageID).Keywords, Is.EqualTo(expected));
 	}
 
 	[Test]
@@ -136,7 +136,7 @@ public class AuthoredKeywordTests {
 		await Cache(null, []);
 		var expected = Enumerable.Range(1, 12).Select(index => "Authored term " + index).ToArray();
 		await Pull(string.Join(", ", expected), true);
-		Assert.That(_repository.GetPage(_pageID).Keywords, Is.EqualTo(expected));
+		Assert.That(_repository.Resources.GetPage(_pageID).Keywords, Is.EqualTo(expected));
 	}
 
 	[Test]
@@ -150,16 +150,16 @@ public class AuthoredKeywordTests {
 
 	private async Task Cache(string authored, string[] effective, CMSPageType type = CMSPageType.Page) {
 		var native = Native(authored, type);
-		_repository.AddObject(native);
-		_repository.AddObject(_paragraph);
-		_repository.AddObject(_heading);
-		_repository.AddResourceGraph(_graph);
+		_repository.Objects.Create(native);
+		_repository.Objects.Create(_paragraph);
+		_repository.Objects.Create(_heading);
+		_repository.Graphs.Create(_graph);
 		var local = LocalNotionHelper.ParsePage(native);
 		local.ParentResourceID = _sourceID;
 		local.LastSyncedOn = _edited.AddMinutes(10);
 		local.CMSProperties = CMSHelper.ParseCMSProperties(local.Name, native);
 		local.Keywords = effective;
-		_repository.AddResource(local);
+		_repository.Resources.Create(local);
 		await _repository.SaveAsync();
 	}
 

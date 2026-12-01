@@ -35,9 +35,11 @@ public class RedirectTests {
 		Directory.CreateDirectory(_fixtureRoot);
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_fixtureRoot, cmsDatabaseID: databaseId, logger: new NoOpLogger());
-		_repository.AddObject(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
-		_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = databaseId });
-		_repository.AddResource(new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "cms", Title = "CMS", Keywords = [] });
+		_repository.Objects.Create(new Database { Id = databaseId, Title = [Text("CMS")], Description = [], Parent = new WorkspaceParent() });
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = databaseId });
+		_repository.Resources.Create(
+			new LocalNotionDatabase { ID = databaseId, PrimaryDataSourceID = Guid.NewGuid().ToString(), Name = "cms", Title = "CMS", Keywords = [] }
+		);
 	}
 
 	[TearDown]
@@ -54,7 +56,7 @@ public class RedirectTests {
 	public void ChangingAPageAddressKeepsTheOldAddress() {
 		var page = AddPage(CMSPageType.Page, "articles/coding/old-name", "Old Name");
 
-		_repository.UpdateResource(Moved(page, "articles/coding/new-name"));
+		_repository.Resources.Update(Moved(page, "articles/coding/new-name"));
 
 		var redirect = _repository.Redirects.Single();
 		Assert.That(redirect.From, Is.EqualTo("articles/coding/old-name"));
@@ -70,7 +72,7 @@ public class RedirectTests {
 	public void RefreshedPageAtANewAddressKeepsTheOldAddress() {
 		// A pull removes a page and adds the refreshed copy under the same ID.
 		var page = AddPage(CMSPageType.Page, "articles/write-a-serializer-in-c", "Write a Serializer in C#");
-		_repository.RemoveResource(page.ID, false);
+		_repository.Resources.Delete(page.ID, false);
 
 		AddPage(CMSPageType.Page, "articles/write-a-serializer-in-c-sharp", "Write a Serializer in C#", page.ID);
 
@@ -81,7 +83,7 @@ public class RedirectTests {
 	public void RemovedPageKeepsNoRedirect() {
 		var page = AddPage(CMSPageType.Page, "articles/retired", "Retired");
 
-		_repository.RemoveResource(page.ID, false);
+		_repository.Resources.Delete(page.ID, false);
 
 		Assert.That(_repository.Redirects, Is.Empty);
 	}
@@ -89,7 +91,7 @@ public class RedirectTests {
 	[Test]
 	public void UnchangedAddressKeepsNoRedirect() {
 		var page = AddPage(CMSPageType.Page, "articles/stable", "Stable");
-		_repository.RemoveResource(page.ID, false);
+		_repository.Resources.Delete(page.ID, false);
 
 		AddPage(CMSPageType.Page, "articles/stable", "Stable", page.ID);
 
@@ -99,11 +101,11 @@ public class RedirectTests {
 	[Test]
 	public void RedirectChainsCollapseToTheCurrentAddress() {
 		var page = AddPage(CMSPageType.Page, "articles/first", "First");
-		_repository.UpdateResource(Moved(page, "articles/second"));
+		_repository.Resources.Update(Moved(page, "articles/second"));
 		var original = _repository.Redirects.Single();
 		original.CreatedOn = new DateTime(2025, 1, 1);
 
-		_repository.UpdateResource(Moved(page, "articles/third"));
+		_repository.Resources.Update(Moved(page, "articles/third"));
 
 		Assert.That(Pairs(), Is.EquivalentTo(new[] { new Move("articles/first", "articles/third"), new Move("articles/second", "articles/third") }));
 		Assert.That(_repository.Redirects.Single(redirect => redirect.From == "articles/first").CreatedOn, Is.EqualTo(new DateTime(2025, 1, 1)), "A retargeted redirect keeps its date.");
@@ -112,9 +114,9 @@ public class RedirectTests {
 	[Test]
 	public void MovingBackReplacesTheReverseRedirect() {
 		var page = AddPage(CMSPageType.Page, "articles/a", "A");
-		_repository.UpdateResource(Moved(page, "articles/b"));
+		_repository.Resources.Update(Moved(page, "articles/b"));
 
-		_repository.UpdateResource(Moved(page, "articles/a"));
+		_repository.Resources.Update(Moved(page, "articles/a"));
 
 		Assert.That(Pairs(), Is.EqualTo(new[] { new Move("articles/b", "articles/a") }));
 	}
@@ -122,7 +124,7 @@ public class RedirectTests {
 	[Test]
 	public void APageAtARedirectedAddressRemovesTheRedirect() {
 		var page = AddPage(CMSPageType.Page, "articles/old", "Old");
-		_repository.UpdateResource(Moved(page, "articles/new"));
+		_repository.Resources.Update(Moved(page, "articles/new"));
 
 		AddPage(CMSPageType.Page, "articles/old", "Another Old");
 
@@ -145,10 +147,10 @@ public class RedirectTests {
 		var first = AddPage(CMSPageType.Section, "services/old#first", "First");
 		var second = AddPage(CMSPageType.Section, "services/old#second", "Second");
 
-		_repository.UpdateResource(Moved(first, "services/new#first"));
+		_repository.Resources.Update(Moved(first, "services/new#first"));
 		Assert.That(_repository.Redirects, Is.Empty, "The old page is still served by its other section.");
 
-		_repository.UpdateResource(Moved(second, "services/new#second"));
+		_repository.Resources.Update(Moved(second, "services/new#second"));
 		Assert.That(Pairs(), Is.EqualTo(new[] { new Move("services/old", "services/new") }));
 	}
 
@@ -157,10 +159,10 @@ public class RedirectTests {
 		var first = AddPage(CMSPageType.Page, "articles/old-category/first", "First");
 		var second = AddPage(CMSPageType.Page, "articles/old-category/second", "Second");
 
-		_repository.UpdateResource(Moved(first, "articles/new-category/first"));
+		_repository.Resources.Update(Moved(first, "articles/new-category/first"));
 		Assert.That(Pairs(), Is.EqualTo(new[] { new Move("articles/old-category/first", "articles/new-category/first") }));
 
-		_repository.UpdateResource(Moved(second, "articles/new-category/second"));
+		_repository.Resources.Update(Moved(second, "articles/new-category/second"));
 		Assert.That(Pairs(), Is.EquivalentTo(new[] {
 			new Move("articles/old-category/first", "articles/new-category/first"),
 			new Move("articles/old-category/second", "articles/new-category/second"),
@@ -172,7 +174,7 @@ public class RedirectTests {
 	public void GalleryCardsKeepTheirOldAddress() {
 		var card = AddPage(CMSPageType.Gallery, "catalogue/old-card", "Old Card");
 
-		_repository.UpdateResource(Moved(card, "catalogue/new-card"));
+		_repository.Resources.Update(Moved(card, "catalogue/new-card"));
 
 		Assert.That(Pairs(), Is.EqualTo(new[] { new Move("catalogue/old-card", "catalogue/new-card") }));
 	}
@@ -182,13 +184,13 @@ public class RedirectTests {
 		// A page's raw export lives at an address derived from its title.
 		var page = AddRawPage("Old Title");
 		var oldSlug = page.Renders[RenderType.HTML].Slug;
-		_repository.RemoveResource(page.ID, false);
+		_repository.Resources.Delete(page.ID, false);
 
 		var refreshed = new LocalNotionPage { ID = page.ID, Name = "raw-" + page.ID, Title = "New Title", ParentResourceID = _repository.CMSDatabaseID, Keywords = [] };
-		_repository.AddResource(refreshed);
+		_repository.Resources.Create(refreshed);
 		var importedPath = ImportRender(refreshed.ID);
 
-		var newSlug = _repository.GetResource(page.ID).Renders[RenderType.HTML].Slug;
+		var newSlug = _repository.Resources.Get(page.ID).Renders[RenderType.HTML].Slug;
 		Assert.That(oldSlug, Does.EndWith("old-title"));
 		Assert.That(newSlug, Does.EndWith("new-title"));
 		Assert.That(File.Exists(importedPath), Is.True);
@@ -199,7 +201,7 @@ public class RedirectTests {
 	public void ImportedRenderRemovesARedirectFromItsAddress() {
 		var page = AddRawPage("Page");
 		var slug = page.Renders[RenderType.HTML].Slug;
-		_repository.RemoveResourceRender(page.ID, RenderType.HTML);
+		_repository.Resources.RemoveRender(page.ID, RenderType.HTML);
 		Assert.That(_repository.AddRedirect(slug, "articles/elsewhere"), Is.True);
 
 		ImportRender(page.ID);
@@ -242,13 +244,13 @@ public class RedirectTests {
 
 	private LocalNotionPage AddPage(CMSPageType type, string slug, string title, string id = null) {
 		id ??= Guid.NewGuid().ToString();
-		if (!_repository.ContainsObject(id)) {
-			_repository.AddObject(new Page {
+		if (!_repository.Objects.Contains(id)) {
+			_repository.Objects.Create(new Page {
 				Id = id,
 				Parent = new PageParent { PageId = _repository.CMSDatabaseID },
 				Properties = new Dictionary<string, PropertyValue> { ["Name"] = new TitlePropertyValue { Id = "title", Title = [Text(title)] } }
 			});
-			_repository.AddResourceGraph(new NotionObjectGraph { ObjectID = id });
+			_repository.Graphs.Create(new NotionObjectGraph { ObjectID = id });
 		}
 		var page = new LocalNotionPage {
 			ID = id,
@@ -258,22 +260,22 @@ public class RedirectTests {
 			Keywords = [title.ToLowerInvariant()],
 			CMSProperties = Properties(type, slug)
 		};
-		_repository.AddResource(page);
+		_repository.Resources.Create(page);
 		return page;
 	}
 
 	private LocalNotionPage AddRawPage(string title) {
 		var page = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Title = title, ParentResourceID = _repository.CMSDatabaseID, Keywords = [] };
 		page.Name = "raw-" + page.ID;
-		_repository.AddResource(page);
+		_repository.Resources.Create(page);
 		ImportRender(page.ID);
-		return (LocalNotionPage)_repository.GetResource(page.ID);
+		return (LocalNotionPage)_repository.Resources.Get(page.ID);
 	}
 
 	private string ImportRender(string resourceID) {
 		var file = Path.Combine(_fixtureRoot, "render-" + Guid.NewGuid().ToString("N") + ".html");
 		File.WriteAllText(file, "<html></html>");
-		return _repository.ImportResourceRender(resourceID, RenderType.HTML, file);
+		return _repository.Resources.ImportRender(resourceID, RenderType.HTML, file);
 	}
 
 	private static LocalNotionPage Moved(LocalNotionPage page, string slug) => new() {
