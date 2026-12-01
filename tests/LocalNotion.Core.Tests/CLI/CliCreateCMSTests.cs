@@ -13,7 +13,6 @@ using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using CommandLine;
 using LocalNotion.CLI;
 using Notion.Client;
 using NUnit.Framework;
@@ -61,6 +60,7 @@ public class CliCreateCMSTests {
 		Assert.That((string)_transport.Body["title"][0]["text"]["content"], Is.EqualTo("My Website"));
 		Assert.That(result.Output, Does.Contain("Database ID:").And.Contain("https://www.notion.so/").And.Contain("localnotion init --cms"));
 		Assert.That(result.Output, Does.Contain("zero active rows").And.Contain("temporary Hidden setup row").And.Contain("trash"));
+		Assert.That(result.Output, Does.Contain($"verified with {new CMSDatabaseTemplate().CreateProperties().Count} properties"));
 		Assert.That(result.Output, Does.Not.Contain("synthetic-explicit-secret"));
 		Assert.That(Directory.EnumerateFileSystemEntries(_fixtureRoot), Is.Empty);
 	}
@@ -294,12 +294,8 @@ public class CliCreateCMSTests {
 	private Task<(int ExitCode, string Output)> Execute(Program.CreateCMSCommandArguments arguments)
 		=> Capture(() => Program.ExecuteCreateCMSCommandAsync(arguments, CancellationToken.None, CreateClient));
 
-	private Task<(int ExitCode, string Output)> Parse(params string[] arguments) {
-		return Capture(async () => {
-			using var parser = new Parser(settings => settings.HelpWriter = Console.Error);
-			return await Program.ProcessCommandLineAsync(arguments, parser, CreateClient);
-		});
-	}
+	private Task<(int ExitCode, string Output)> Parse(params string[] arguments)
+		=> Capture(() => Program.ProcessCommandLineAsync(arguments, CreateClient));
 
 	private async Task<string> CreateRepository() {
 		var registryDirectory = Path.Combine(_fixtureRoot, ".localnotion");

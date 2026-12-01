@@ -12,7 +12,6 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using CommandLine;
 using LocalNotion.CLI;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
@@ -309,10 +308,7 @@ public class CliGitConfigurationTests {
 	private JObject ReadRegistry() => JObject.Parse(File.ReadAllText(_registryPath));
 
 	private Task<(int ExitCode, string Output)> Parse(params string[] arguments)
-		=> Capture(async () => {
-			using var parser = new Parser(settings => settings.HelpWriter = Console.Error);
-			return await Program.ProcessCommandLineAsync(arguments, parser, _ => throw new AssertionException("Git configuration must not create a Notion client."));
-		});
+		=> Capture(() => Program.ProcessCommandLineAsync(arguments, _ => throw new AssertionException("Git configuration must not create a Notion client.")));
 
 	private static async Task<(int ExitCode, string Output)> Capture(Func<Task<int>> operation) {
 		using var output = new StringWriter();
