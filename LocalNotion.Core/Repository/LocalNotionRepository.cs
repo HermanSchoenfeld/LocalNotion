@@ -523,11 +523,15 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			}
 		}
 
+		// A repository that never stored a resource of a type may have no folder for it (Git keeps no empty folder, so a cloned
+		// repository is of that kind). Such a type has nothing to scan.
 		var resourceFolders = Enumerable.Empty<string>();
-		foreach(var resourceType in Enum.GetValues<LocalNotionResourceType>()) {
-			if (Paths.UsesObjectIDSubFolders(resourceType)) {
-				resourceFolders = resourceFolders.Union(Tools.FileSystem.GetSubDirectories(Paths.GetResourceTypeFolderPath(resourceType, FileSystemPathType.Absolute), FileSystemPathType.Absolute));
-			}
+		foreach (var resourceType in Enum.GetValues<LocalNotionResourceType>()) {
+			if (!Paths.UsesObjectIDSubFolders(resourceType))
+				continue;
+			var typeFolder = Paths.GetResourceTypeFolderPath(resourceType, FileSystemPathType.Absolute);
+			if (Directory.Exists(typeFolder))
+				resourceFolders = resourceFolders.Union(Tools.FileSystem.GetSubDirectories(typeFolder, FileSystemPathType.Absolute));
 		}
 
 		foreach (var resourceFolder in resourceFolders) {

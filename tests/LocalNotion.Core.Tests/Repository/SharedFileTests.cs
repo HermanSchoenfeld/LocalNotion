@@ -327,6 +327,37 @@ public class SharedFileTests {
 		Assert.That(loose.References, Is.Empty);
 	}
 
+	/// <summary>
+	/// Cleaning works on a repository that has no folder for one of its resource types, which is every cloned repository without a
+	/// resource of that type, because Git keeps no empty folder.
+	/// </summary>
+	[Test]
+	public async Task CleaningToleratesAResourceTypeWithoutAFolder() {
+		// A page names a stored file, and every empty folder of a resource type is removed as a clone would leave it.
+		var page = NewID();
+		var named = AddStoredFile("named.txt", "named");
+		AddPage(page, "Page", null, null);
+		NameFile(page, named);
+		ImportPageRender(page);
+		var removed = 0;
+		foreach (var resourceType in Enum.GetValues<LocalNotionResourceType>()) {
+			var typeFolder = _repository.Paths.GetResourceTypeFolderPath(resourceType, FileSystemPathType.Absolute);
+			if (!Directory.Exists(typeFolder) || Directory.EnumerateFileSystemEntries(typeFolder).Any())
+				continue;
+			Directory.Delete(typeFolder);
+			removed++;
+		}
+		Assert.That(removed, Is.GreaterThan(0), "The fixture needs a resource type whose folder is empty.");
+
+		// Clean it.
+		await _repository.CleanAsync();
+
+		// The file is still there, with its hash and its user.
+		Assert.That(_repository.Resources.Contains(named.ID), Is.True);
+		Assert.That(named.ContentHash, Is.Not.Null);
+		Assert.That(named.References, Is.EqualTo(new[] { page }));
+	}
+
 	/// <summary>The synchronized and the monitored repository share files like the repository they wrap.</summary>
 	[Test]
 	public async Task TheDecoratorsShareFilesToo() {
