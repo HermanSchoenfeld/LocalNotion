@@ -36,6 +36,23 @@ Deployment is configured separately. A private Git receiver that updates a check
 
 Pages containing Mermaid definitions also need their emitted public `render-assets/` files, even when the rest of an online site uses CDN-hosted themes. Publish the HTML and its hashed runtime directory together, including license notices. Keep `.localnotion` inaccessible publicly; exposing private configuration is not an asset-hosting fix. Check a diagram and its runtime requests in the served page. See [Mermaid requirements](../renderer.md#mermaid-code-blocks).
 
+## Host the theme files with the website
+
+By default, the pages of a website load their theme files from the Sphere 10 CDN, and theme packages load theirs from the website's own `/themes/` folder. A website can host all of them:
+
+```sh
+localnotion themes --path "./website" --hosting local
+localnotion render --all --path "./website"
+```
+
+The first command changes the repository setting and nothing else. The second writes the theme files to `render-assets/`, one folder per theme, and renders the pages with addresses below it. Commands that render single pages also use the new setting, and the other pages keep their CDN addresses until they are rendered. Both kinds work side by side. With `--hosting cdn` and another full render the website returns to the CDN.
+
+Publish `render-assets/` together with the pages. When Nginx generation is enabled, `ln-urls.conf` gains a location for the folder, which lets browsers keep the files without asking again. This is safe because the folder of a theme is named after the content of its files. Earlier folders are not deleted, since pages that have not been rendered again still use them. A full render of a CMS website renders its `cms/` pages. Raw exports under `pages/` and `databases/` keep their addresses until they are pulled or rendered by their ID.
+
+A website hosts the theme files of its own `.localnotion/themes` folder, which may be older than what the CDN serves. `themes --hosting local` names the built-in stylesheets and scripts that the repository has another version of. Compare the pages before publishing. To take a built-in file, delete the extracted one and open the repository with any command, which extracts it again.
+
+Some things keep their own network requirements: embedded videos and posts, the article search, images of other websites, and scripts or fonts that the website's Internal pages inject. Templates are extracted too and keep the addresses they have. In a website that was created before this setting existed, `carousel_particles/carousel_pre_end.inc`, `link_detect_appstores/section_post.inc` and `cms/resources/css/cms.css` name jsDelivr until they are refreshed. If `base_url` names another host than the one a visitor uses, browsers refuse the fonts of the theme files, so use one host or a relative base URL such as `/`.
+
 ## Nginx activation
 
 For a **new, empty repository folder**, choose hosting generation and the public base URL before its first initialization. For example, after creating the empty folder:

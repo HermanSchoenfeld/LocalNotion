@@ -234,7 +234,7 @@ Use a native Notion tabbed content block to present related content in labelled 
 
 The standard renderer adds mouse and keyboard tab controls. Links into a hidden panel reveal it, including nested tabs. All content remains in the static page: without JavaScript it appears in sequence, and text exports and print styles retain all panels. Tabs do not hide private content or reduce the page's download size.
 
-Tab CSS and JavaScript are included in the default theme's existing `ln.css` and `ln.js`, without additional tab-specific requests. These shared files use the CDN online and the generated `render-assets/` directory offline. Native tabs require an updated executable and renderer; a source change is not a claim about the current installed executable or public release. See [native tab support and hosting](../renderer.md#native-notion-tab-blocks).
+Tab CSS and JavaScript are included in the default theme's existing `ln.css` and `ln.js`, without additional tab-specific requests. These shared files use the CDN online, unless the website [hosts its theme files](publishing.md#host-the-theme-files-with-the-website), and the generated `render-assets/` directory offline. Native tabs require an updated executable and renderer; a source change is not a claim about the current installed executable or public release. See [native tab support and hosting](../renderer.md#native-notion-tab-blocks).
 
 ### Add Mermaid Diagrams
 

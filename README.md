@@ -314,6 +314,21 @@ localnotion render -o 33c6a405-2b1e-4bd6-82a0-236c820cc8a3
 localnotion render --all
 ```
 
+### Theme Hosting
+
+Online pages load the stylesheets, scripts and fonts of their themes from the Sphere 10 CDN. A website can host them instead, so that it works without the CDN, for example on a closed network. Choose this when creating the repository or change it later:
+
+```bash
+localnotion init --profile website --theme-hosting local
+
+# Display the setting, change it, and render the pages that exist
+localnotion themes
+localnotion themes --hosting local
+localnotion render --all
+```
+
+The theme files are written to the public `render-assets/` folder of the repository, one folder per theme. The built-in themes of a website take about 4 MB, and Mermaid diagrams another 3 MB as before. Publish that folder with the pages. The generated NGINX mappings serve it. `--hosting cdn` returns to the CDN. Offline, backup and publishing repositories always load their theme files from beside their pages. See [hosting theme files with the website](docs/cms/publishing.md#host-the-theme-files-with-the-website).
+
 When repository NGINX hosting is enabled, a successful full `render --all` refreshes URL mappings and the sitemap using the final rendered paths, then removes unregistered CMS output files. Hosting artifacts are prepared before optional Git publication. If an item fails under fault tolerance, hosting generation and cleanup are skipped with a warning. Targeted renders retain the previous hosting artifacts until a clean full render completes.
 
 ### Mermaid Diagrams
@@ -330,6 +345,7 @@ See the [CMS authoring example](docs/cms/index.md#add-mermaid-diagrams) and [ren
 status     Provides status of the Local Notion repository
 init       Creates a Local Notion repository
 git        Displays or changes repository Git settings
+themes     Displays or changes where online pages load their theme files from
 redirects  Lists, adds or removes the redirects kept for changed page and file addresses
 create-cms Creates an empty Notion website database with the canonical CMS schema
 clean      Cleans your local Notion repository by removing dangling pages, files and databases
