@@ -24,4 +24,8 @@ public enum CMSItemType {
 	[EnumMember(Value = "gallery_page")]
 	GalleryPage,
 
+	/// <summary>The listing of a library or of one of its topics.</summary>
+	[EnumMember(Value = "library_page")]
+	LibraryPage,
+
 }

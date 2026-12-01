@@ -25,11 +25,15 @@ public enum CMSPageType {
 	Section,
 
 	[EnumMember(Value = "gallery")]
-	Gallery, 
+	Gallery,
 
 	[EnumMember(Value = "footer")]
 	Footer,
 
 	[EnumMember(Value = "internal")]
 	Internal,
+
+	/// <summary>A page of a library, which shows its topics and pages beside every one of them.</summary>
+	[EnumMember(Value = "library")]
+	Library,
 }

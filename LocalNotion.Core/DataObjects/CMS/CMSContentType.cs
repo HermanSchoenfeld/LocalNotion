@@ -28,6 +28,10 @@ public enum CMSContentType {
 	Gallery,
 
 	[EnumMember(Value = "book")]
-	Book
+	Book,
+
+	/// <summary>A library or one of its topics: a branch in which every page is a <see cref="CMSPageType.Library"/> page.</summary>
+	[EnumMember(Value = "library")]
+	Library
 
 }

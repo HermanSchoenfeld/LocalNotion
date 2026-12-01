@@ -2,6 +2,8 @@
 
 Local Notion publishes an article collection as a hierarchy of category listings and independently addressable articles. Each article remains a Notion page with its own content. The listing displays summaries and links to those pages; it does not combine their full bodies into one document.
 
+The same collection can be a [library](libraries.md), which shows its topics and pages beside every page. Its rows have the **Library** Type instead of Page, and every address stays as it is.
+
 ## Organize the collection in Notion
 
 Use ordinary **Page** rows with a common **Root**, then consecutive **Category1** through **Category5** values to organize the articles. Leave **Custom Slug** blank for normal calculated addresses. Write a useful **Summary**, provide a representative image when appropriate, and use **Sequence** to control ordering.

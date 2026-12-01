@@ -36,7 +36,7 @@ The body remains native Notion content. The database properties connect that con
 
 ### Choose the Right Owner
 
-Use **Page** for a complete article or compact page; **Section** for one band of a longer page; **Gallery** for a growing collection of cards with detail pages. Use **Header**, **NavBar** and **Footer** for shared framing. **Internal** is an advanced customization owner.
+Use **Page** for a complete article or compact page; **Section** for one band of a longer page; **Gallery** for a growing collection of cards with detail pages; **Library** for a manual or knowledge base whose pages show its [topics and pages beside them](libraries.md). Use **Header**, **NavBar** and **Footer** for shared framing. **Internal** is an advanced customization owner.
 
 Begin with the row that owns the content you want to change. Editing a Footer's text is different from hiding that Footer on one Page. Styling an image is different from changing the background of its Section.
 
@@ -487,6 +487,7 @@ Select **Type** according to the component the row must produce.
 | A complete About, Services or article page | **Page** | Its headings, words, pictures and links inside one row. |
 | A long homepage assembled from separate parts | **Section** | One row for each part, such as Welcome, Services and Contact. Local Notion combines them in order. |
 | A growing collection of cards that open into pages | **Gallery** | One row per card, with an image, Summary and the page content behind it. |
+| A manual or knowledge base read page after page | **Library** | One row per page. Every row of the branch has this Type, and each page shows the [library's topics and pages](libraries.md) beside it. |
 | A shared navigation menu | **NavBar** | The links and any supported dropdown content. |
 | A banner or slideshow above the main content | **Header** | The banner content, images and slides. |
 | A shared footer | **Footer** | Public contact details, navigation links and closing information. |

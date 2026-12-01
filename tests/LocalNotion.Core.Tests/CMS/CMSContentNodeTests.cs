@@ -94,6 +94,65 @@ public class CMSContentNodeTests {
 		Assert.That(gallery.Header, Is.Null);
 	}
 
+	/// <summary>A branch that holds Library pages alone is a library, with or without framing of its own.</summary>
+	[Test]
+	public void BranchOfLibraryPagesIsALibrary([Values] bool includeFraming) {
+		// A topic of two Library pages inside a library.
+		var library = CreateLibrary(CMSPageType.Library, CMSPageType.Library);
+		var topic = library.Children.Single();
+		if (includeFraming)
+			topic.Content.Add(CreateResource(CMSPageType.Header, []));
+
+		// The topic and the library above it are libraries, and each page stays a page.
+		Assert.That(topic.Type, Is.EqualTo(CMSContentType.Library));
+		Assert.That(library.Type, Is.EqualTo(CMSContentType.Library));
+		Assert.That(library.IsListing, Is.True);
+		Assert.That(topic.Children.Select(page => page.Type), Is.All.EqualTo(CMSContentType.Page));
+	}
+
+	/// <summary>One ordinary page turns the branches above it into an article collection.</summary>
+	[Test]
+	public void OneOrdinaryPageLeavesAnArticleCollection() {
+		// The topic holds a Library page and an ordinary page.
+		var library = CreateLibrary(CMSPageType.Library, CMSPageType.Page);
+
+		// The topic and the branch above it list articles.
+		Assert.That(library.Children.Single().Type, Is.EqualTo(CMSContentType.Book));
+		Assert.That(library.Type, Is.EqualTo(CMSContentType.Book));
+		Assert.That(library.IsListing, Is.True);
+	}
+
+	/// <summary>A Notion page inside a Library row is an ordinary page of that row, so it does not count against the library.</summary>
+	[Test]
+	public void PagesInsideALibraryPageBelongToThatPage() {
+		// A row of the library contains a page of its own.
+		var library = CreateLibrary(CMSPageType.Library, CMSPageType.Library);
+		var topic = library.Children.Single();
+		var row = topic.Children.First();
+		var inside = new CMSContentNode { Slug = row.Slug + "/inside", Parent = row };
+		inside.Content.Add(CreateResource(CMSPageType.Page, []));
+		row.Children.Add(inside);
+
+		// The row is still a page and its topic is still a library.
+		Assert.That(row.Type, Is.EqualTo(CMSContentType.Page));
+		Assert.That(topic.Type, Is.EqualTo(CMSContentType.Library));
+		Assert.That(library.Type, Is.EqualTo(CMSContentType.Library));
+	}
+
+	// A branch with one topic of two pages, of the given types.
+	private static CMSContentNode CreateLibrary(CMSPageType first, CMSPageType second) {
+		var library = new CMSContentNode { Slug = "docs", Parent = new CMSContentNode() };
+		library.Parent.Children.Add(library);
+		var topic = new CMSContentNode { Slug = "docs/guide", Parent = library };
+		library.Children.Add(topic);
+		foreach (var (type, name) in new[] { (first, "first"), (second, "second") }) {
+			var page = new CMSContentNode { Slug = "docs/guide/" + name, Parent = topic };
+			page.Content.Add(CreateResource(type, []));
+			topic.Children.Add(page);
+		}
+		return library;
+	}
+
 	private static CMSContentNode CreateGallery(string[] tags) {
 		// Keep container control tags separate from the cards' filtering tags.
 		var parent = new CMSContentNode();

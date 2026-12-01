@@ -92,6 +92,10 @@ Unicode paths are UTF-8 percent-encoded in sitemap URLs. Private routes and desc
 
 Run `localnotion render --all --path <repository>` to regenerate the sitemap from stored content when Nginx hosting is enabled. This also renders pages and regenerates hosting mappings, and can commit or push according to the repository's Git settings. For a sitemap-only correction, render an isolated copy with Git disabled, validate the XML, and publish only `cms/sitemap.xml`. Compare its route set with the previous sitemap before deployment, then verify the public `/sitemap.xml` response and resubmit it in Search Console.
 
+## Libraries
+
+A Library row has the address of a Page row with the same values: Root, the consecutive categories and its title. The library's own page is at the Root's address and each topic's page is at its category path, with the `?page=N` addresses of an article listing. Changing the Type of the rows of an article collection from Page to Library therefore changes no address. See [libraries](libraries.md).
+
 ## Galleries
 
 Each Gallery row supplies a card and the page it opens. Root groups the cards into a gallery, and the Item title supplies the card page's path. Category1–Category5 become badges/filter values, not nested path segments.

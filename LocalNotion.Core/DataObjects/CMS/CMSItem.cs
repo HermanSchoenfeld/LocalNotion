@@ -67,6 +67,19 @@ public class CMSItem {
 	[JsonProperty("listing_render_paths")]
 	public string[] ListingRenderPaths { get; set; } = Array.Empty<string>();
 
+	/// <summary>The file that holds the whole hierarchy of a library, which its pages load. Only the item of the library itself has one.</summary>
+	[JsonProperty("library_index_path", NullValueHandling = NullValueHandling.Ignore)]
+	public string LibraryIndexPath { get; set; } = null;
+
+	/// <summary>Whether this item lists the pages beneath it, in as many files as its listing needs.</summary>
+	[JsonIgnore]
+	public bool IsListing => ItemType is CMSItemType.CategoryPage or CMSItemType.LibraryPage;
+
+	/// <summary>Every file that rendering this item writes.</summary>
+	[JsonIgnore]
+	public IEnumerable<string> OutputPaths
+		=> (ListingRenderPaths ?? []).Append(RenderPath).Append(LibraryIndexPath).Where(path => !string.IsNullOrWhiteSpace(path)).Distinct();
+
 	public bool ReferencesResource(string resourceID) 
 		=> ReferencesAnyResources([resourceID]);
 

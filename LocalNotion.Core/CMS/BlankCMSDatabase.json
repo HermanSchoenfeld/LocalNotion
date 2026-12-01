@@ -61,6 +61,10 @@
           "color": "purple"
         },
         {
+          "name": "Library",
+          "color": "orange"
+        },
+        {
           "name": "File",
           "color": "default"
         },

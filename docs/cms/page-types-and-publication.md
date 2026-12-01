@@ -9,10 +9,13 @@ Type determines what a Notion row contributes. Its page body remains normal Noti
 | Page | Articles, service pages and a simple homepage | Standalone content at its calculated/custom route |
 | Section | Landing-page introduction, services, contact | Same-route sections combine in Sequence order |
 | Gallery | Cards for products, photographs, articles or profiles | Each row supplies a card and its page, gathered into a gallery |
+| Library | Manuals, knowledge bases and article sets read page after page | Each row is a page that shows its library's topics and pages beside it |
 
 Section titles become anchors rather than extra path segments. Root-level Sections named Welcome and Services can combine into the homepage. `sectioned_page` is a generated composition label, not an editable Type.
 
 Prefer one composition strategy per route. Do not put an unrelated Page and multiple Sections at the same address. Gallery rows sharing Root form a collection of cards; categories become badges/filter values. See [routing](routing.md).
+
+Library rows take the addresses that Page rows with the same Root and categories have. A branch is a library when every page row in it is a Library row, and one ordinary Page row among them leaves an article collection. See [libraries](libraries.md).
 
 File is preserved in the template palette but unsupported by the current CMS parser. Do not select it. Ordinary downloadable attachments within supported pages are separate from that Type choice.
 
@@ -33,7 +36,7 @@ Hide tags belong on ordinary content: `@HideHeader`, `@HideNavBar`, `@HideFooter
 
 ## Publication rules
 
-Ordinary public content requires Published status, a non-Internal Type and no future Publish On date, compared with UTC. Draft, QA, Hidden and blank/unrecognized statuses do not publish ordinary content.
+Ordinary public content, Library rows included, requires Published status, a non-Internal Type and no future Publish On date, compared with UTC. Draft, QA, Hidden and blank/unrecognized statuses do not publish ordinary content.
 
 **Header, NavBar, Footer and Internal are included as framing independently of this gate.** Draft or future-dated framing can still affect the site. Disable its use through a deliberate placement/framing change, then regenerate and check affected routes.
 
@@ -45,6 +48,6 @@ Scheduling takes effect when a pull and regeneration happen after the due time. 
 
 Sequence sorts content at a route; missing values sort after explicit values. Use distinct whole numbers, such as 10, 20, 30. Child nodes have their own sequence-based ordering. Do not depend on a stable tie-breaker for equal values.
 
-A Notion child page inside a CMS row becomes Page content. It inherits publication scheduling, status, tags, authentication and category information; Summary is not inherited. Its parsed Themes are not simply copied, although the render model can layer Page-ancestor themes. Check actual child output when styling nested content.
+A Notion child page inside a CMS row becomes Page content. It inherits publication scheduling, status, tags, authentication and category information; Summary is not inherited. Its parsed Themes are not simply copied, although the render model can layer Page-ancestor themes. Check actual child output when styling nested content. Inside a Library row it belongs to the row's library and has the library's frame, see [Pages inside a row](libraries.md#pages-inside-a-row).
 
 Use separate CMS rows when a page needs its own independent Type, publication settings or category placement.

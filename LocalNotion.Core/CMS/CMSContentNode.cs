@@ -26,11 +26,17 @@ public class CMSContentNode {
 				return CMSContentType.Page;
 			if (Children.Any() && Children.All(x => x.NonFramingContent.Any() && x.NonFramingContent.All(y => y.CMSProperties.PageType == CMSPageType.Gallery)))
 				return CMSContentType.Gallery;
+			// A branch that holds Library pages alone is a library, so one ordinary page in it leaves an article collection.
+			if (IsLibraryBranch)
+				return CMSContentType.Library;
 			if (Children.Any())
 				return CMSContentType.Book;
 			return CMSContentType.None;
 		}
 	}
+
+	/// <summary>Whether this node lists the pages beneath it, as an article collection or as a library.</summary>
+	public bool IsListing => Type is CMSContentType.Book or CMSContentType.Library;
 	
 	public string Title {
 		get {
@@ -49,6 +55,7 @@ public class CMSContentNode {
 				case CMSContentType.Gallery:
 					return rawContent.FirstOrDefault()?.CMSProperties.Root ?? "Untitled";
 				case CMSContentType.Book:
+				case CMSContentType.Library:
 					var firstChild = this.Visit(x => x.Children).FirstOrDefault(child => child.NonFramingContent.Any());
 					if (firstChild != null) {
 						var childCategories = firstChild.NonFramingContent.First().CMSProperties.Categories.ToArray();
@@ -124,6 +131,26 @@ public class CMSContentNode {
 	public List<LocalNotionPage> Content { get; } = [];
 
 	internal IEnumerable<LocalNotionPage> NonFramingContent => Content.Where(x => !CMSHelper.IsFramingContent(x.CMSProperties.PageType));
+
+	/// <summary>Whether this node is a single page of a library.</summary>
+	internal bool IsLibraryPage => Type == CMSContentType.Page && NonFramingContent.Single().CMSProperties.PageType == CMSPageType.Library;
+
+	/// <summary>Whether this node is a page that stands inside another page, as the native child page of a row does.</summary>
+	internal bool IsInsidePage => Type == CMSContentType.Page && Parent?.Type == CMSContentType.Page;
+
+	/// <summary>The pages that stand inside this page at every depth, each before the pages inside it.</summary>
+	internal IEnumerable<CMSContentNode> InsidePages
+		=> Children.Where(child => child.IsInsidePage).SelectMany(child => child.InsidePages.Prepend(child));
+
+	// Whether this node has no page of its own and every page in the nodes beneath it is a Library page. What a page contains belongs to that page.
+	private bool IsLibraryBranch {
+		get {
+			if (NonFramingContent.Any())
+				return false;
+			var members = Children.Where(child => child.Type != CMSContentType.None).ToArray();
+			return members.Length > 0 && members.All(child => child.Type == CMSContentType.Library || child.IsLibraryPage);
+		}
+	}
 
 	public List<CMSContentNode> Children { get; } = [];
 	

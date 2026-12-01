@@ -39,6 +39,7 @@ Created/edited properties are native system columns, not text columns with simil
 | Page | green | Standalone content |
 | Section | gray | Part of a composed page |
 | Gallery | purple | Gallery entry/listing behavior |
+| Library | orange | Page of a [library](libraries.md) |
 | File | default | Reference preset; unsupported by the current CMS parser |
 | NavBar | blue | Navigation framing |
 | Header | yellow | Banner/header framing |
