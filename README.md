@@ -400,7 +400,7 @@ localnotion init -k secret_YourToken -x website
 A Local Notion repository contains:
 
 - `databases/` — rendered database HTML files
-- `files/` — file attachments
+- `files/` — file attachments, each stored once: uploads with the same bytes share one file, which is deleted when the last page that uses it releases it
 - `pages/` — rendered page HTML files
 - `workspaces/` — rendered workspace HTML files
 - `.localnotion/` — internal data (objects, graphs, registry, logs, generated render assets)

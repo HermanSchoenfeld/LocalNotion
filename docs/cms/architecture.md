@@ -55,6 +55,8 @@ No Parent, Menu, Header, Footer or URL relation columns are needed. Local Notion
 | `files/` | Downloaded attachments |
 | Other configured output folders | Rendered resources and assets |
 
+A downloaded attachment is stored once. The registry keeps the SHA-256 hash of each file's bytes (`content_hash`), the uploads that share it when there are several (`sources`) and the pages and databases that use it (`references` and `reference_count`). A pull that meets an upload with the bytes of a stored file links the page to that file instead of saving a copy, and does not download an upload again once the repository holds its content. Removing a page releases its cover and icon, and a file goes when its last user releases it. A repository from before this records the hashes at the first download and, with `localnotion clean`, the hash and the users of every file. Two copies that it already holds stay two files.
+
 Profiles and overrides can change paths. Cached JSON and generated HTML are not the authoring source; a later generation can replace them. Fix editorial content in Notion and rendering changes in themes/configuration.
 
 The repository and its history can contain secrets, including reversible Basic Authorization values in generated mappings. Treat it as private operational material. See [publishing and authentication](publishing.md).
