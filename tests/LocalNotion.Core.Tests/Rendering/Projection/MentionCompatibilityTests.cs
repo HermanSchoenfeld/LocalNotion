@@ -13,7 +13,7 @@ using System.Linq;
 using Newtonsoft.Json;
 using Notion.Client;
 using NUnit.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -42,7 +42,7 @@ public class MentionCompatibilityTests {
 			  }] }
 			}
 			""");
-		var mention = (RichTextMention)((ParagraphBlock)block).Paragraph.RichText.Single();
+		var mention = (RichTextMention)((Notion.Client.ParagraphBlock)block).Paragraph.RichText.Single();
 		Assert.That(mention.Mention.GetObjectID(), Is.Null, "An external mention is not a Notion object to fetch.");
 
 		var resource = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "mentions", Title = "Mentions" };
@@ -55,8 +55,8 @@ public class MentionCompatibilityTests {
 		var repository = new FixtureRepository(new PathResolver(root, new LocalNotionPathProfile()));
 		repository.ResourceMap[resource.ID] = resource;
 		var document = new NotionRenderModelBuilder(repository).Build(resource, graph, objects, root, purpose: purpose);
-		Assert.That(new R.TextRenderer().Render(document), Does.Contain("External document"));
+		Assert.That(new TextRenderer().Render(document), Does.Contain("External document"));
 		if (purpose == ProjectionPurpose.Html)
-			Assert.That(new R.HtmlRenderer().Render(document).Html, Does.Contain("External document"));
+			Assert.That(new HtmlRenderer().Render(document).Html, Does.Contain("External document"));
 	}
 }

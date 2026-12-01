@@ -9,7 +9,7 @@
 using Sphere10.Framework;
 using Notion.Client;
 
-namespace LocalNotion.Core.DataObjects;
+namespace LocalNotion.Core;
 
 
 /// <summary>

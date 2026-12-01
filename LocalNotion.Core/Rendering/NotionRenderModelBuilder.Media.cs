@@ -16,23 +16,22 @@ using System.Threading.Tasks;
 using Sphere10.Framework.Web.VisualRenderer;
 using Notion.Client;
 using Sphere10.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core;
 
 public sealed partial class NotionRenderModelBuilder {
 
-	private R.Icon MapThumbnail(LocalNotionEditableResource owner, LocalNotionThumbnail thumbnail, string outputDirectory) => thumbnail?.Type switch {
-		ThumbnailType.Emoji => new R.Icon { Emoji = thumbnail.Data, AltText = owner.Title ?? string.Empty },
-		ThumbnailType.Image => new R.Icon { Url = ResolveUrl(owner, thumbnail.Data, outputDirectory), AltText = owner.Title ?? string.Empty },
+	private Icon MapThumbnail(LocalNotionEditableResource owner, LocalNotionThumbnail thumbnail, string outputDirectory) => thumbnail?.Type switch {
+		ThumbnailType.Emoji => new Icon { Emoji = thumbnail.Data, AltText = owner.Title ?? string.Empty },
+		ThumbnailType.Image => new Icon { Url = ResolveUrl(owner, thumbnail.Data, outputDirectory), AltText = owner.Title ?? string.Empty },
 		_ => null
 	};
 
-	private R.Icon MapIcon(ProjectionContext context, IPageIcon icon) {
+	private Icon MapIcon(ProjectionContext context, IPageIcon icon) {
 		if (icon is null)
 			return null;
 		if (icon is EmojiPageIcon emoji)
-			return new R.Icon { Emoji = emoji.Emoji };
+			return new Icon { Emoji = emoji.Emoji };
 		if (context.Purpose == ProjectionPurpose.Text)
 			return null;
 		var rawUrl = icon switch {
@@ -43,15 +42,15 @@ public sealed partial class NotionRenderModelBuilder {
 			FileObject file => file switch { ExternalFile external => external.External?.Url, UploadedFile uploaded => uploaded.File?.Url, _ => null },
 			_ => null
 		};
-		return string.IsNullOrWhiteSpace(rawUrl) ? null : new R.Icon { Url = ResolveUrl(context.Resource, rawUrl, context.OutputDirectory) };
+		return string.IsNullOrWhiteSpace(rawUrl) ? null : new Icon { Url = ResolveUrl(context.Resource, rawUrl, context.OutputDirectory) };
 	}
 
-	private R.MediaBlock MapMedia(ProjectionContext context, FileObject file, R.MediaType type) {
+	private MediaBlock MapMedia(ProjectionContext context, FileObject file, MediaType type) {
 		var rawUrl = FileUrl(file);
 		var urlValue = context.Purpose == ProjectionPurpose.Text ? rawUrl : ResolveMediaUrl(context.Resource, file, context.OutputDirectory);
 		var displayUrl = urlValue ?? string.Empty;
 		var pathValue = Uri.TryCreate(displayUrl, UriKind.Absolute, out var uriValue) && uriValue.Scheme is "http" or "https" ? uriValue.AbsolutePath : displayUrl.Split('?', '#')[0];
-		return new R.MediaBlock {
+		return new MediaBlock {
 			Type = type,
 			Url = urlValue ?? string.Empty,
 			FileName = Uri.UnescapeDataString(Path.GetFileName(pathValue) ?? string.Empty),
@@ -64,7 +63,7 @@ public sealed partial class NotionRenderModelBuilder {
 		var rawUrl = FileUrl(block.Video);
 		if (string.IsNullOrWhiteSpace(rawUrl))
 			return Unsupported(block) with { PlainTextOverride = string.Empty };
-		R.MediaBlock media = MapMedia(context, block.Video, R.MediaType.Video);
+		MediaBlock media = MapMedia(context, block.Video, MediaType.Video);
 		if (block.Video is ExternalFile && Tools.Url.IsVideoSharingUrl(rawUrl, out var platform, out var videoID)
 			&& Enum.TryParse<EmbedProvider>(platform.ToString(), out var provider))
 			return media with {
@@ -80,8 +79,8 @@ public sealed partial class NotionRenderModelBuilder {
 		if (string.IsNullOrWhiteSpace(rawUrl))
 			return Unsupported(block) with { PlainTextOverride = string.Empty };
 		if (rawUrl.Contains("twitter", StringComparison.OrdinalIgnoreCase) || rawUrl.Contains("x.com", StringComparison.OrdinalIgnoreCase))
-			return new R.MediaBlock {
-				Type = R.MediaType.Embed,
+			return new MediaBlock {
+				Type = MediaType.Embed,
 				Provider = EmbedProvider.Twitter,
 				Caption = MapRichText(context, block.Embed.Caption),
 				Url = context.Purpose == ProjectionPurpose.Text ? rawUrl : ResolveUrl(context.Resource, rawUrl.Replace("https://x.com", "https://twitter.com"), context.OutputDirectory),
@@ -89,8 +88,8 @@ public sealed partial class NotionRenderModelBuilder {
 			};
 		if (Tools.Url.IsVideoSharingUrl(rawUrl, out var platform, out var videoID)
 			&& Enum.TryParse<EmbedProvider>(platform.ToString(), out var provider))
-			return new R.MediaBlock {
-				Type = R.MediaType.Embed,
+			return new MediaBlock {
+				Type = MediaType.Embed,
 				Provider = provider,
 				ProviderId = videoID,
 				Url = context.Purpose == ProjectionPurpose.Text ? rawUrl : ResolveUrl(context.Resource, rawUrl, context.OutputDirectory),
@@ -106,9 +105,9 @@ public sealed partial class NotionRenderModelBuilder {
 		_ => string.Empty
 	};
 
-	private R.BreadcrumbBlock MapBreadcrumb(ProjectionContext context) {
+	private Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock MapBreadcrumb(ProjectionContext context) {
 		if (context.Purpose == ProjectionPurpose.Text)
-			return new R.BreadcrumbBlock { PlainTextOverride = string.Empty };
+			return new Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock { PlainTextOverride = string.Empty };
 		var ancestry = GetAncestry(context.Resource);
 		var last = ancestry.LastOrDefault();
 		// The legacy generator walks repository ancestry without a cycle guard.
@@ -116,15 +115,15 @@ public sealed partial class NotionRenderModelBuilder {
 			return Fallback();
 		try {
 			var breadcrumb = new BreadCrumbGenerator(_repository, Links).CalculateBreadcrumb(context.Resource);
-			return new R.BreadcrumbBlock {
+			return new Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock {
 				Items = breadcrumb.Trail.Select(item => {
 					var thumbnailOwner = ancestry.OfType<LocalNotionEditableResource>().FirstOrDefault(ancestor => ancestor.Thumbnail?.Data == item.Data) ?? context.Resource;
-					R.Icon icon = item.Traits.HasFlag(BreadCrumbItemTraits.HasEmojiIcon)
-						? new R.Icon { Emoji = item.Data }
-						: item.Traits.HasFlag(BreadCrumbItemTraits.HasImageIcon) ? new R.Icon { Url = ResolveUrl(thumbnailOwner, item.Data, context.OutputDirectory) } : null;
-					return new R.BreadcrumbItem {
+					Icon icon = item.Traits.HasFlag(BreadCrumbItemTraits.HasEmojiIcon)
+						? new Icon { Emoji = item.Data }
+						: item.Traits.HasFlag(BreadCrumbItemTraits.HasImageIcon) ? new Icon { Url = ResolveUrl(thumbnailOwner, item.Data, context.OutputDirectory) } : null;
+					return new BreadcrumbItem {
 						IsCurrent = item.Traits.HasFlag(BreadCrumbItemTraits.IsCurrentPage),
-						Reference = new R.Reference {
+						Reference = new Sphere10.Framework.Web.VisualRenderer.Reference {
 							Label = item.Text ?? string.Empty,
 							Url = _repository.Paths.Mode == LocalNotionMode.Offline ? RebaseRelativeUrl(context.Resource, item.Url, context.OutputDirectory, true) : ResolveUrl(context.Resource, item.Url, context.OutputDirectory),
 							Icon = icon,
@@ -138,8 +137,8 @@ public sealed partial class NotionRenderModelBuilder {
 			_logger?.Warning($"Unable to project complete breadcrumbs for '{context.Resource.Title}': {error.Message}");
 			return Fallback();
 		}
-		R.BreadcrumbBlock Fallback() => new() {
-			Items = ancestry.Reverse().Select(item => new R.BreadcrumbItem {
+		Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock Fallback() => new() {
+			Items = ancestry.Reverse().Select(item => new BreadcrumbItem {
 				IsCurrent = item.ID == context.Resource.ID,
 				Reference = ResolveReference(context.Resource, item.ID, context.OutputDirectory, omitIndicator: true)
 			}).ToArray(),

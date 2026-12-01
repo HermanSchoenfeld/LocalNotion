@@ -12,7 +12,7 @@ using System.IO;
 using System.Linq;
 using Notion.Client;
 using NUnit.Framework;
-using R = Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -118,12 +118,12 @@ public class RichTextLinkProjectionTests {
 		return source;
 	}
 
-	private R.TextInline Project(FixtureRepository repository, LocalNotionPage source, string rawUrl) {
+	private TextInline Project(FixtureRepository repository, LocalNotionPage source, string rawUrl) {
 		var run = new RichTextText { Text = new Text { Content = "[2]", Link = rawUrl == null ? null : new Link { Url = rawUrl } }, PlainText = "[2]", Href = rawUrl };
-		var paragraph = new ParagraphBlock { Id = Guid.NewGuid().ToString("D"), Paragraph = new ParagraphBlock.Info { RichText = [run] } };
+		var paragraph = new Notion.Client.ParagraphBlock { Id = Guid.NewGuid().ToString("D"), Paragraph = new Notion.Client.ParagraphBlock.Info { RichText = [run] } };
 		var graph = new NotionObjectGraph { ObjectID = source.ID, Children = [new NotionObjectGraph { ObjectID = paragraph.Id, Children = [] }] };
 		var objects = new Dictionary<string, IObject> { [source.ID] = new Page { Id = source.ID }, [paragraph.Id] = paragraph };
 		var document = new NotionRenderModelBuilder(repository).Build(source, graph, objects, Path.Combine(_fixtureRoot, "cms"));
-		return (R.TextInline)((R.ParagraphBlock)document.Children.Single()).Text.Single();
+		return (TextInline)((Sphere10.Framework.Web.VisualRenderer.ParagraphBlock)document.Children.Single()).Text.Single();
 	}
 }

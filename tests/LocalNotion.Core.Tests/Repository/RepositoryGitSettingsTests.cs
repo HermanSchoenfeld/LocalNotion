@@ -11,7 +11,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using LocalNotion.Core;
-using LocalNotion.Repository;
 using Newtonsoft.Json.Linq;
 using NUnit.Framework;
 using Sphere10.Framework;
