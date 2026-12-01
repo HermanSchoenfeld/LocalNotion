@@ -25,7 +25,7 @@ public static class INotionClientExtensions {
 		if (!LocalNotionHelper.TryCovertObjectIdToGuid(objectID, out _))
 			return new NotionObjectQualification(default, default, false);
 
-		// Primary: Use GET /v1/blocks/{id} — Notion's universal retrieve-by-ID endpoint.
+		// Primary: Use GET /v1/blocks/{id} â€” Notion's universal retrieve-by-ID endpoint.
 		// Pages return as ChildPageBlock, databases as ChildDatabaseBlock.
 		try {
 			var block = await client.Blocks.RetrieveAsync(objectID, cancellationToken);
@@ -35,8 +35,8 @@ public static class INotionClientExtensions {
 				case BlockType.ChildDatabaseValue:
 					return new NotionObjectQualification(LocalNotionResourceType.Database, block.LastEditedTime, block.InTrash);
 			}
-		} catch (NotionApiException) {
-			// Not a block — fall through to other object types
+		} catch (NotionApiException error) when (!IsUnavailable(error)) {
+			// Not a block â€” fall through to other object types
 		}
 
 		// Fallback: Try as a DataSource
@@ -44,12 +44,17 @@ public static class INotionClientExtensions {
 			var dataSource = await client.DataSources.RetrieveAsync(objectID, cancellationToken);
 			if (dataSource != null)
 				return new NotionObjectQualification(LocalNotionResourceType.Database, dataSource.LastEditedTime, false);
-		} catch (NotionApiException) {
-			// Not a datasource — fall through
+		} catch (NotionApiException error) when (!IsUnavailable(error)) {
+			// Not a datasource â€” fall through
 		}
 
 		return new NotionObjectQualification(default, default, false);
 	}
+
+	/// <summary>Whether Notion could not answer, which says nothing about the object that was asked for.</summary>
+	/// <param name="error">The error.</param>
+	private static bool IsUnavailable(NotionApiException error)
+		=> (int)error.StatusCode is 429 or >= 500;
 
 	/// <summary>Enumerates the pages and data sources Search can see, with each data source's database before it.</summary>
 	/// <remarks>

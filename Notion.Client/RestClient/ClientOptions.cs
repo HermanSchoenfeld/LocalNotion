@@ -1,3 +1,4 @@
+using System;
 using System.Net.Http;
 
 namespace Notion.Client
@@ -24,6 +25,13 @@ namespace Notion.Client
         /// </para>
         /// </summary>
         public IRetryPolicy RetryPolicy { get; set; }
+
+        /// <summary>
+        /// The time allowed for each attempt of a request, including its response body.
+        /// When null (default), the timeout of the <see cref="HttpClient"/> applies.
+        /// An attempt that exceeds either fails with a <see cref="TimeoutException"/>.
+        /// </summary>
+        public TimeSpan? RequestTimeout { get; set; }
 
         /// <summary>
         /// An <see cref="HttpClient"/> instance to use for all requests.

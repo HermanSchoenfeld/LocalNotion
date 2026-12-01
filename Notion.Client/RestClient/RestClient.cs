@@ -195,7 +195,8 @@ namespace Notion.Client
             {
                 AuthToken = options.AuthToken,
                 BaseUrl = options.BaseUrl ?? Constants.BaseUrl,
-                NotionVersion = options.NotionVersion ?? Constants.DefaultNotionVersion
+                NotionVersion = options.NotionVersion ?? Constants.DefaultNotionVersion,
+                RequestTimeout = options.RequestTimeout
             };
         }
 
@@ -213,7 +214,7 @@ namespace Notion.Client
 
                     if (errorResponse.ErrorCode == NotionAPIErrorCode.RateLimited)
                     {
-                        var retryAfter = response.Headers.RetryAfter.Delta;
+                        var retryAfter = response.Headers.RetryAfter?.Delta;
 
                         return new NotionApiRateLimitException(
                             response.StatusCode,
@@ -262,7 +263,32 @@ namespace Notion.Client
 
                 attachContent?.Invoke(httpRequest);
 
-                var response = await client.SendAsync(httpRequest, cancellationToken);
+                HttpResponseMessage response;
+
+                try
+                {
+                    response = await SendAttemptAsync(client, httpRequest, cancellationToken);
+                }
+                catch (Exception error) when (error is HttpRequestException || error is TimeoutException)
+                {
+                    if (!(_retryPolicy is ITransportRetryPolicy transportRetryPolicy)
+                        || !transportRetryPolicy.ShouldRetry(error, httpRequest, attempt))
+                    {
+                        throw;
+                    }
+
+                    var transportDelay = transportRetryPolicy.GetDelay(error, httpRequest, attempt);
+
+                    Log.Trace(
+                        "Retry attempt {attempt} after {delay}ms ({error})",
+                        attempt + 1,
+                        (int)transportDelay.TotalMilliseconds,
+                        error.GetType().Name);
+
+                    await Task.Delay(transportDelay, cancellationToken);
+
+                    continue;
+                }
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -285,6 +311,30 @@ namespace Notion.Client
                 response.Dispose();
 
                 await Task.Delay(delay, cancellationToken);
+            }
+        }
+
+        // HttpClient reports an elapsed timeout as a cancellation, which a caller cannot tell from its own.
+        private async Task<HttpResponseMessage> SendAttemptAsync(
+            HttpClient client,
+            HttpRequestMessage httpRequest,
+            CancellationToken cancellationToken)
+        {
+            using var attemptSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+
+            if (_options.RequestTimeout.HasValue)
+            {
+                attemptSource.CancelAfter(_options.RequestTimeout.Value);
+            }
+
+            try
+            {
+                return await client.SendAsync(httpRequest, attemptSource.Token);
+            }
+            catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException(
+                    $"Notion did not answer {httpRequest.Method} {httpRequest.RequestUri} in time.", error);
             }
         }
 

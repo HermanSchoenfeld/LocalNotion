@@ -275,6 +275,8 @@ localnotion pull --all --render false --fault-tolerant false
 
 `pull` and `sync` accept `--render true|false`; `pull`, `sync`, and `render` accept `--fault-tolerant true|false`. Both options default to `true`, and a bare option also means `true`. The equivalent `--render=false` and `--fault-tolerant=false` forms are supported. Invalid boolean values are rejected before the command runs. Check the selected executable's command help for explicit `true or false` support when using an older installation.
 
+A request that Notion rate-limits, fails or does not answer is repeated up to four times before it counts as a failure. A fault-tolerant `pull` goes on past an object, page, file or rendering that fails, lists every failure at the end and returns the exit code -9 (247 on Linux and macOS). Without failures it returns 0. `sync` pulls the failed objects again in its next poll.
+
 ### Sync (Auto-Backup)
 
 ```bash

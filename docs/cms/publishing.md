@@ -18,7 +18,7 @@ After verifying the Notion save:
 localnotion pull --all --path "./website"
 ```
 
-In CMS mode, all targets the configured CMS. Pull renders by default. Keep credentials available through the supported key source; creation access does not prove access to every linked resource. Use installed help for supported options before choosing force-download or rendering overrides.
+In CMS mode, all targets the configured CMS. Pull renders by default. Keep credentials available through the supported key source; creation access does not prove access to every linked resource. A pull that could not download or render something lists it at the end and returns the exit code -9; what it did pull is kept and follows the configured Git behavior, so read the list before publishing. Use installed help for supported options before choosing force-download or rendering overrides.
 
 To rebuild from stored state without fetching Notion changes:
 

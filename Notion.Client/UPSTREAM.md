@@ -23,6 +23,18 @@ connections over repeated successful and failed requests. The server leaves
 the connection open, so EOF proves disposal by the SDK. A separate test verifies
 that an injected client remains usable until its caller disposes it.
 
+## Retry of network errors and timeouts
+
+Upstream's `IRetryPolicy` sees only responses. The local `ITransportRetryPolicy`, which
+`DefaultRetryPolicy` implements, also decides about requests that received none, and
+`RestClient.SendAsync` asks it. `ClientOptions.RequestTimeout` limits one attempt. An elapsed
+timeout, also `HttpClient`'s own, is a `TimeoutException` and not a cancellation, so that a hung
+request fails what was being pulled instead of cancelling the pull. A rate-limited response
+without a `Retry-After` header no longer fails while its exception is built. Retry remains
+opt-in: `pull`, `sync` and `list` use LocalNotion's `NotionRetryPolicy`, and `create-cms` sends
+each request once. `NotionClientRetryTests` covers it. The idea, and the cases it covers, are
+Urs Hanselmann's (https://github.com/komastudios/LocalNotion, commit `76e52c5`).
+
 ## Other preserved changes
 
 - Page/DataSource query discriminators and page-cover deserialization use the

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Repeat the requests of `pull`, `sync` and `list` that Notion rate-limits, fails with a 500, 502, 503 or 504, drops or does not answer within 30 seconds, up to four times with growing delays and for as long as Notion asks, a minute at most. Only reads are repeated, and rate-limited requests, which Notion has not processed. `create-cms` still sends each request once. Thanks to Urs Hanselmann, whose fork this is adapted from.
+- List what could not be downloaded or rendered at the end of a fault-tolerant `pull`, and return -9 instead of 0 when there is anything to list. A request or file download that times out fails its own object instead of cancelling the pull, and cancelling no longer counts as a failure.
+- Report an object that Notion cannot answer for as a failure instead of an unrecognized object.
+
 ## 1.7.0
 
 - Build on the public Sphere10 Framework 3.2.0 NuGet packages by default, including the visual renderer, instead of a pinned Framework source commit. `-p:UseSphere10FrameworkSource=true` still builds against a Framework checkout.

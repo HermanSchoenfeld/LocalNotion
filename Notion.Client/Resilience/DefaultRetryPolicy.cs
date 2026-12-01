@@ -12,11 +12,12 @@ namespace Notion.Client
     ///   <item><description>HTTP 429 (rate limited) — retried for all HTTP methods; honours the <c>Retry-After</c> header when present.</description></item>
     ///   <item><description>HTTP 500 (internal server error) — retried only for idempotent methods (GET, DELETE).</description></item>
     ///   <item><description>HTTP 503 (service unavailable) — retried only for idempotent methods (GET, DELETE).</description></item>
+    ///   <item><description>Network errors and timeouts — retried only for idempotent methods (GET, DELETE).</description></item>
     /// </list>
     /// Subclass and override <see cref="ShouldRetry"/> or <see cref="GetDelay"/> to customise individual aspects
     /// while reusing the rest of the default behaviour.
     /// </summary>
-    public class DefaultRetryPolicy : IRetryPolicy
+    public class DefaultRetryPolicy : ITransportRetryPolicy
     {
         private static readonly ISet<HttpMethod> IdempotentMethods = new HashSet<HttpMethod>
         {
@@ -76,6 +77,25 @@ namespace Notion.Client
                 return serverDelay;
             }
 
+            return GetBackoff(attempt);
+        }
+
+        /// <inheritdoc/>
+        public virtual bool ShouldRetry(Exception error, HttpRequestMessage request, int attempt)
+        {
+            return attempt < MaxRetries && IdempotentMethods.Contains(request.Method);
+        }
+
+        /// <inheritdoc/>
+        public virtual TimeSpan GetDelay(Exception error, HttpRequestMessage request, int attempt)
+        {
+            return GetBackoff(attempt);
+        }
+
+        /// <summary>Returns the delay after the given attempt, which doubles each time up to <see cref="MaxDelay"/>.</summary>
+        /// <param name="attempt">Zero-based attempt index (0 = first failure).</param>
+        protected TimeSpan GetBackoff(int attempt)
+        {
             // Exponential backoff: initialDelay * 2^attempt, capped at MaxDelay, plus random jitter.
             var exponential = TimeSpan.FromMilliseconds(
                 InitialDelay.TotalMilliseconds * Math.Pow(2, attempt));
