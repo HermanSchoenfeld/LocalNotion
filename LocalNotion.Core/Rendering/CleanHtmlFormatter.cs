@@ -62,8 +62,12 @@ internal class CleanHtmlFormatter : HtmlMarkupFormatter {
 	#region Methods
 
 	/// <inheritdoc />
-	public override String Comment(IComment comment) =>
-		(CanFormatChildren(comment.ParentElement) ? IndentBefore(comment) : String.Empty) + base.Comment(comment);
+	public override String Comment(IComment comment) {
+		// A comment outside the root element, such as the generator comment before it and the document comment after it, takes a line of its own.
+		if (comment.Parent is IDocument)
+			return (comment.PreviousSibling is IElement ? NewLine : String.Empty) + base.Comment(comment) + NewLine;
+		return (CanFormatChildren(comment.ParentElement) ? IndentBefore(comment) : String.Empty) + base.Comment(comment);
+	}
 
 	/// <inheritdoc />
 	public override String Doctype(IDocumentType doctype) {
