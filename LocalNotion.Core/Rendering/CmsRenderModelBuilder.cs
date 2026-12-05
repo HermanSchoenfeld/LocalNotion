@@ -383,6 +383,8 @@ public sealed partial class CmsRenderModelBuilder {
 			["html_head_start"] = "",
 			["html_head_end"] = "",
 			["google_tag"] = "",
+			// The site navigation of the pages: empty for its defaults, "off" for ordinary page loads, or a JSON object of its settings.
+			["page_navigation"] = "",
 			["page_header"] = "",
 			["page_navbar"] = "",
 			["page_footer"] = "",

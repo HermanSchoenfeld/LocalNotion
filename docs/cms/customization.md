@@ -13,6 +13,7 @@ An Internal row is route-based framing. Code-block **captions** become token nam
 | `html_body_start` | Start of body |
 | `html_body_end` | End of body |
 | `google_tag` | Tracking-related template token when consumed |
+| `page_navigation` | Settings of the site navigation (see below) |
 
 The selected template must consume a token. Preserve exact spelling and use one deliberate block per token; later encountered duplicate captions can replace earlier values.
 
@@ -27,6 +28,38 @@ For example, put this code in a root Internal row with caption `html_head_end`:
 That is a token value, not a body paragraph. Preserve existing head content and inspect final HTML. A nearer Internal row replaces the inherited source; ancestor token sets are not automatically merged.
 
 Internal bypasses ordinary publication gating, and its own Tags/Summary are cleared. Put `@HideInternal` on ordinary content that should omit it.
+
+## Site navigation
+
+Online CMS pages move between the pages of the site without a full page load. A link to another page fetches that page in the background with [Swup](https://swup.js.org) and swaps its menu and content into the open document: the content fades out and in, a thin bar at the top shows a page that takes a while, and a page under the pointer is fetched before it is clicked. The browser keeps the scripts, styles and fonts it has loaded. Back and forward restore the scroll position, the title and head follow the page, and screen readers announce the new page. The fade preloader of the `cms` theme shows only on the first page that a visitor opens.
+
+These links load their page as before: links to other sites, files and downloads, links into the same page, links marked `data-no-swup`, and pages whose content does not fit the open page, such as a protected page or a page of another shell. Pages viewed from disk (offline mode) always load as before.
+
+It is on by default. A code block captioned `page_navigation` in the root Internal row sets it for the whole site, and in a nearer Internal row for the pages below it:
+
+| Value | Effect |
+| --- | --- |
+| *(empty)* | The defaults below |
+| `off` | Every link loads its page as before |
+| A JSON object | The defaults with the settings it names |
+
+```json
+{"transition": "fade", "duration": 200, "progress": true, "preload": true}
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `transition` | `"fade"` | `"fade"` or `"none"` |
+| `duration` | `200` | Milliseconds of the fade out; the fade in takes half as long again |
+| `progress` | `true` | The bar at the top while a page is loading |
+| `progressDelay` | `150` | Milliseconds after the fade before the bar shows, so a page fetched in advance never shows it |
+| `preload` | `true` | Fetch a page when the pointer rests on its link or the link has the focus |
+| `ignore` | `""` | A CSS selector of further links that load their page as before, such as `.no-transition a` |
+| `pageViews` | `false` | Send a Google Analytics `page_view` for each page shown; Google Analytics 4 counts these page changes by itself, so leave it off unless the tag's history-change tracking is disabled |
+
+A value that is neither `off` nor a JSON object leaves the defaults in place and logs a warning in the browser console. Visitors who ask their system for reduced motion see no fade.
+
+Theme and package scripts that set up a page register with `LocalNotion.onPage(start)` instead of `DOMContentLoaded`, and stop timers, observers and window listeners with `LocalNotion.onLeave(stop)`, so that they work on pages that arrive this way.
 
 ## Ordinary code and explicit HTML injection
 
