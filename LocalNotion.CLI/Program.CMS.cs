@@ -6,7 +6,6 @@
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
-using System.Text;
 using LocalNotion.Core;
 using Newtonsoft.Json.Linq;
 using Notion.Client;
@@ -14,8 +13,123 @@ using Sphere10.Framework;
 
 namespace LocalNotion.CLI;
 
-// The cms command.
+// The cms command, and the creation of a CMS database that cms --add runs.
 public static partial class Program {
+
+	public static Task<int> ExecuteCreateCMSCommandAsync(CreateCMSCommandArguments arguments, CancellationToken cancellationToken)
+		=> ExecuteCreateCMSCommandAsync(arguments, cancellationToken, CreateNotionClient);
+
+	/// <summary>Creates a blank CMS database in Notion beneath a parent page and tells how to publish it. No repository is created or changed.</summary>
+	/// <param name="arguments">The arguments.</param>
+	/// <param name="cancellationToken">Cancels the creation.</param>
+	/// <param name="clientFactory">Creates the client for an API key.</param>
+	public static async Task<int> ExecuteCreateCMSCommandAsync(
+		CreateCMSCommandArguments arguments,
+		CancellationToken cancellationToken,
+		Func<string, INotionClient> clientFactory
+	) {
+		// Refuse a parent that is no page identifier and a title of an unusable length before anything is sent.
+		Guard.ArgumentNotNull(arguments, nameof(arguments));
+		Guard.ArgumentNotNull(clientFactory, nameof(clientFactory));
+		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
+		if (!Guid.TryParse(arguments.ParentPage, out var parentPageID) || parentPageID == Guid.Empty) {
+			consoleLogger.Error("Provide --parent with a valid, non-empty Notion page UUID shared with your integration.");
+			return Constants.ERRORCODE_COMMANDLINE_ERROR;
+		}
+		if (string.IsNullOrWhiteSpace(arguments.Title) || arguments.Title.Length > 2000) {
+			consoleLogger.Error("Provide --title with between 1 and 2000 characters.");
+			return Constants.ERRORCODE_COMMANDLINE_ERROR;
+		}
+
+		// Once the request has been sent, a failure may have left a database in Notion, and the messages say so.
+		var creationRequested = false;
+		try {
+			cancellationToken.ThrowIfCancellationRequested();
+			// Read credentials only. Opening a repository can deploy themes and is unnecessary for creation.
+			var apiKey = ResolveNotionApiKey(arguments.APIKey);
+			if (string.IsNullOrWhiteSpace(apiKey) && !string.IsNullOrWhiteSpace(arguments.Path)) {
+				var registryFile = System.IO.Path.Combine(ToFullPath(arguments.Path), Constants.DefaultRegistryFolderName, Constants.DefaultRegistryFileName);
+				if (!File.Exists(registryFile)) {
+					consoleLogger.Error("The --path repository has no .localnotion/registry.json. Supply an existing repository or another API key source.");
+					return Constants.ERRORCODE_COMMANDLINE_ERROR;
+				}
+				var registry = JObject.Parse(await File.ReadAllTextAsync(registryFile, cancellationToken));
+				apiKey = ResolveNotionApiKey(null, (string)registry["notion_api_key"]);
+			}
+			if (string.IsNullOrWhiteSpace(apiKey)) {
+				consoleLogger.Error("Provide an API key through --key, NOTION_API_KEY_FILE, or --path to an existing repository.");
+				return Constants.ERRORCODE_COMMANDLINE_ERROR;
+			}
+
+			// Create the database. An answer without a usable identifier cannot be reported as a database.
+			var client = clientFactory(apiKey);
+			creationRequested = true;
+			var database = await new CMSDatabaseCreator(client).CreateAsync(parentPageID, arguments.Title, cancellationToken);
+			if (database == null || !Guid.TryParse(database.Id, out var databaseID) || databaseID == Guid.Empty) {
+				consoleLogger.Error("Notion returned no usable database ID. Check the parent page before retrying; a database may have been created.");
+				return Constants.ERRORCODE_FAIL;
+			}
+
+			// Report what was created and how to publish it.
+			const string verified = "all preset Type/Status/Tags/Themes options, and zero active rows";
+			consoleLogger.Info($"Blank CMS database verified with {CMSDatabaseTemplate.PropertyCount} properties, {verified}.");
+			consoleLogger.Info("One temporary Hidden setup row was created and moved to Notion's trash to add presets beyond the API's 100-option request limit.");
+			consoleLogger.Info($"Database ID: {databaseID:D}");
+			// Construct the URL from the validated ID rather than echoing arbitrary response content.
+			consoleLogger.Info($"Database URL: https://www.notion.so/{databaseID:N}");
+			consoleLogger.Info("Next: create an empty local folder, then run:");
+			consoleLogger.Info($"localnotion init --cms {databaseID:D} --profile website --path <empty-local-folder>");
+			consoleLogger.Info($"Or publish it from an existing repository: localnotion cms --register {databaseID:D} --path <repository>");
+			consoleLogger.Info("Then configure credentials and create your homepage in Notion before running pull. No local repository was initialized or published.");
+			return Constants.ERRORCODE_OK;
+		} catch (CMSDatabaseCreationException error) {
+			consoleLogger.Error("A CMS database was created, but setup or verification is incomplete. No create request was retried.");
+			consoleLogger.Info($"Database ID: {error.DatabaseID:D}");
+			consoleLogger.Info($"Database URL: https://www.notion.so/{error.DatabaseID:N}");
+			if (error.SetupPageID != Guid.Empty) {
+				consoleLogger.Info($"Temporary setup row: https://www.notion.so/{error.SetupPageID:N}");
+				consoleLogger.Warning(error.SetupPageArchived
+					? "The temporary setup row was moved to the trash."
+					: "The temporary Hidden setup row could not be confirmed in the trash; move it there before publishing.");
+			} else {
+				consoleLogger.Warning("If setup-row creation was interrupted, inspect the database for a temporary Hidden row and move it to the trash.");
+			}
+			consoleLogger.Warning(
+				"Inspect and recover this database before rerunning cms --add, which would create another database. " +
+				"Read-content, insert-content and update-content capabilities are required."
+			);
+			return error.InnerException is OperationCanceledException ? Constants.ERRORCODE_CANCELLED : Constants.ERRORCODE_FAIL;
+		} catch (OperationCanceledException) {
+			consoleLogger.Warning("CMS creation cancelled. Check the parent page before retrying if a request was sent; it may have completed in Notion.");
+			return Constants.ERRORCODE_CANCELLED;
+		} catch (NotionApiException error) {
+			// API messages may echo input. Keep authentication data and raw responses out of output/logs.
+			var guidance = (int)error.StatusCode switch {
+				401 => "Check the selected integration API key; Notion did not accept it.",
+				403 => "Check the integration's read-content, insert-content and update-content capabilities and access to the parent page.",
+				404 => "Check the parent page ID and share that page with the integration.",
+				429 => "Notion's rate limit was reached. Wait before retrying.",
+				_ => "Check the parent page, integration capabilities and compatibility with the CMS schema."
+			};
+			consoleLogger.Error($"Notion rejected CMS creation (HTTP {(int)error.StatusCode}). {guidance}");
+			consoleLogger.Warning("No retry was attempted. Check the parent page before retrying after a server error.");
+			return Constants.ERRORCODE_FAIL;
+		} catch (IOException) {
+			consoleLogger.Error(creationRequested
+				? "CMS creation encountered an I/O failure. No retry was attempted. Check the parent page before retrying; a database may have been created."
+				: "Unable to read the API-key file or repository registry. Check the configured file and its read permissions.");
+			return Constants.ERRORCODE_FAIL;
+		} catch (UnauthorizedAccessException) {
+			consoleLogger.Error("Unable to read the API-key file or repository registry. Check its read permissions.");
+			return Constants.ERRORCODE_FAIL;
+		} catch (Newtonsoft.Json.JsonException) {
+			consoleLogger.Error("Unable to read the CMS template, repository registry, or Notion response. Check the parent page before retrying if a request was sent.");
+			return Constants.ERRORCODE_FAIL;
+		} catch (Exception) {
+			consoleLogger.Error("CMS creation failed. No retry was attempted. Check connectivity and the parent page before retrying; a database may have been created.");
+			return Constants.ERRORCODE_FAIL;
+		}
+	}
 
 	/// <summary>Displays the CMS database of a repository, or adds, registers, unregisters, removes or fixes one.</summary>
 	/// <param name="arguments">The arguments.</param>
@@ -32,7 +146,7 @@ public static partial class Program {
 		var database = arguments.Database?.FirstOrDefault();
 		var problem = new[] { arguments.Add, register != null, arguments.Unregister, arguments.Remove, arguments.Fix }.Count(action => action) > 1
 			? "Choose one of --add, --register, --unregister, --remove and --fix."
-			: (arguments.Parent ?? arguments.Title) != null && !arguments.Add
+			: (arguments.ParentPage ?? arguments.Title) != null && !arguments.Add
 				? "--parent and --title apply to --add."
 				: database != null && !arguments.Remove && !arguments.Fix
 					? "--database applies to --remove and --fix."
@@ -62,27 +176,11 @@ public static partial class Program {
 		}
 	}
 
-	/// <summary>Describes why a command could not read or change the settings of a repository, without their content.</summary>
-	private static bool TryDescribeSettingsError(Exception error, string settings, out string description, out int exitCode) {
-		// Anything else is a fault of the command.
-		const string notOpened = "Unable to open or save the Local Notion repository. Check its permissions and stop other repository writers before retrying.";
-		(description, exitCode) = error switch {
-			OperationCanceledException => ($"The {settings} configuration was cancelled. No change was saved.", Constants.ERRORCODE_CANCELLED),
-			FileNotFoundException or DirectoryNotFoundException =>
-				("Repository not found: select a folder containing .localnotion/registry.json with --path.", Constants.ERRORCODE_REPO_NOT_FOUND),
-			Newtonsoft.Json.JsonException or InvalidDataException or DecoderFallbackException =>
-				($"Unable to read {settings} settings: the registry must contain a valid Local Notion repository configuration.", Constants.ERRORCODE_REPO_ERROR),
-			IOException or UnauthorizedAccessException or InvalidOperationException => (notOpened, Constants.ERRORCODE_REPO_ERROR),
-			_ => (null, Constants.ERRORCODE_FAIL)
-		};
-		return description != null;
-	}
-
 	private static Task<int> ExecuteAddCMSAsync(CMSCommandArguments arguments, CancellationToken cancellationToken, Func<string, INotionClient> clientFactory) {
 		// The repository is only a source of the API key, and need not exist unless it was asked for.
 		var path = arguments.Path ?? GetDefaultRepoFolder();
 		var creation = new CreateCMSCommandArguments {
-			Parent = arguments.Parent,
+			ParentPage = arguments.ParentPage,
 			APIKey = arguments.APIKey,
 			Path = arguments.Path != null || LocalNotionRepository.Exists(ToFullPath(path)) ? path : null,
 			Verbose = arguments.Verbose
@@ -222,44 +320,4 @@ public static partial class Program {
 		}
 	}
 
-	#region Inner Types
-
-	/// <summary>The options of the cms command.</summary>
-	public class CMSCommandArguments : CommandArgumentsBase {
-
-		/// <summary>Creates a blank CMS database in Notion.</summary>
-		public bool Add { get; set; }
-
-		/// <summary>The Notion page to create the database beneath.</summary>
-		public string Parent { get; set; }
-
-		/// <summary>The title of the new database.</summary>
-		public string Title { get; set; }
-
-		/// <summary>The database to publish from the repository.</summary>
-		public IEnumerable<string> Register { get; set; }
-
-		/// <summary>Stops publishing the registered database.</summary>
-		public bool Unregister { get; set; }
-
-		/// <summary>Deletes what was pulled from the database.</summary>
-		public bool Remove { get; set; }
-
-		/// <summary>Completes the schema of the database in Notion.</summary>
-		public bool Fix { get; set; }
-
-		/// <summary>The database to remove or fix.</summary>
-		public IEnumerable<string> Database { get; set; }
-
-		/// <summary>The folder of the repository.</summary>
-		public string Path { get; set; }
-
-		/// <summary>The API key for Notion.</summary>
-		public string APIKey { get; set; }
-
-		/// <summary>Displays debug information.</summary>
-		public bool Verbose { get; set; }
-	}
-
-	#endregion
 }

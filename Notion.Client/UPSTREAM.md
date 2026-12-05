@@ -31,7 +31,7 @@ Upstream's `IRetryPolicy` sees only responses. The local `ITransportRetryPolicy`
 timeout, also `HttpClient`'s own, is a `TimeoutException` and not a cancellation, so that a hung
 request fails what was being pulled instead of cancelling the pull. A rate-limited response
 without a `Retry-After` header no longer fails while its exception is built. Retry remains
-opt-in: `pull`, `sync` and `list` use LocalNotion's `NotionRetryPolicy`, and `create-cms` sends
+opt-in: `pull`, `sync` and `list` use LocalNotion's `NotionRetryPolicy`, and `cms --add` sends
 each request once. `NotionClientRetryTests` covers it. The idea, and the cases it covers, are
 Urs Hanselmann's (https://github.com/komastudios/LocalNotion, commit `76e52c5`).
 

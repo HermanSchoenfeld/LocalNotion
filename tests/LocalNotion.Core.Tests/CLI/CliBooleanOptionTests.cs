@@ -22,10 +22,10 @@ public class CliBooleanOptionTests {
 	[TestCase("render")]
 	public void OmittedOptionsPreserveEnabledDefaults(string verb) {
 		var result = Parse(verb, "--all");
-		Assert.That(result.IsParsed, Is.True, string.Join(" ", result.Errors));
-		Assert.That(GetBoolean(result.Arguments, "fault-tolerant"), Is.True);
+		Assert.That(result.Succeeded, Is.True, string.Join(" ", result.Errors));
+		Assert.That(GetBoolean(result.Command, "fault-tolerant"), Is.True);
 		if (verb != "render")
-			Assert.That(GetBoolean(result.Arguments, "render"), Is.True);
+			Assert.That(GetBoolean(result.Command, "render"), Is.True);
 	}
 
 	[TestCase("pull", "render")]
@@ -35,49 +35,48 @@ public class CliBooleanOptionTests {
 	[TestCase("render", "fault-tolerant")]
 	public void BareOptionsRemainEnabled(string verb, string option) {
 		var result = Parse(verb, "--all", "--" + option);
-		Assert.That(result.IsParsed, Is.True, string.Join(" ", result.Errors));
-		Assert.That(GetBoolean(result.Arguments, option), Is.True);
+		Assert.That(result.Succeeded, Is.True, string.Join(" ", result.Errors));
+		Assert.That(GetBoolean(result.Command, option), Is.True);
 	}
 
 	[TestCaseSource(nameof(ExplicitBooleanCases))]
 	public void ExplicitBooleanValuesAreHonored(string verb, string option, bool enabled, bool inline) {
 		var value = enabled.ToString().ToLowerInvariant();
 		var result = Parse(inline ? [verb, "--all", "--" + option + "=" + value] : [verb, "--all", "--" + option, value]);
-		Assert.That(result.IsParsed, Is.True, string.Join(" ", result.Errors));
-		Assert.That(GetBoolean(result.Arguments, option), Is.EqualTo(enabled));
+		Assert.That(result.Succeeded, Is.True, string.Join(" ", result.Errors));
+		Assert.That(GetBoolean(result.Command, option), Is.EqualTo(enabled));
 	}
 
 	[TestCaseSource(nameof(InvalidBooleanCases))]
 	public void InvalidBooleanValuesAreRejected(string verb, string option, bool inline) {
 		var result = Parse(inline ? [verb, "--all", "--" + option + "=maybe"] : [verb, "--all", "--" + option, "maybe"]);
-		Assert.That(result.IsParsed, Is.False);
+		Assert.That(result.Succeeded, Is.False);
 	}
 
 	[TestCase("pull")]
 	[TestCase("sync")]
 	public void BothFalseFlagsAreHonoredTogetherWithAnObjectList(string verb) {
 		var result = Parse(verb, "--objects", "b237ceef-1796-40ec-ac03-ad71cbe954c6", "--render", "false", "--fault-tolerant", "false");
-		Assert.That(result.IsParsed, Is.True, string.Join(" ", result.Errors));
-		Assert.That(GetBoolean(result.Arguments, "render"), Is.False);
-		Assert.That(GetBoolean(result.Arguments, "fault-tolerant"), Is.False);
+		Assert.That(result.Succeeded, Is.True, string.Join(" ", result.Errors));
+		Assert.That(GetBoolean(result.Command, "render"), Is.False);
+		Assert.That(GetBoolean(result.Command, "fault-tolerant"), Is.False);
 	}
 
 	[TestCase("pull")]
 	[TestCase("sync")]
 	public void AdjacentBareOptionsRemainEnabled(string verb) {
 		var result = Parse(verb, "--all", "--render", "--fault-tolerant", "--force");
-		Assert.That(result.IsParsed, Is.True, string.Join(" ", result.Errors));
-		Assert.That(GetBoolean(result.Arguments, "render"), Is.True);
-		Assert.That(GetBoolean(result.Arguments, "fault-tolerant"), Is.True);
-		Assert.That(((Program.PullRepositoryCommandArguments)result.Arguments).Force, Is.True);
+		Assert.That(result.Succeeded, Is.True, string.Join(" ", result.Errors));
+		Assert.That(GetBoolean(result.Command, "render"), Is.True);
+		Assert.That(GetBoolean(result.Command, "fault-tolerant"), Is.True);
+		Assert.That(((Program.PullRepositoryCommandArguments)result.Command).Force, Is.True);
 	}
 
 	/// <summary>Words after the option terminator are not read as options. A pull takes no other words, so the line is refused.</summary>
 	[Test]
 	public void WordsAfterTheOptionTerminatorAreNotReadAsOptions() {
 		var result = Parse("pull", "--all", "--", "--render", "false", "--fault-tolerant", "false");
-		Assert.That(result.IsParsed, Is.False);
-		Assert.That(result.Type, Is.EqualTo(CommandLineRequestType.Invalid));
+		Assert.That(result.Succeeded, Is.False);
 		Assert.That(result.Errors, Has.Some.Contains("--render"));
 	}
 
@@ -97,7 +96,11 @@ public class CliBooleanOptionTests {
 	private static (string Verb, string Option)[] BooleanOptions()
 		=> [("pull", "render"), ("pull", "fault-tolerant"), ("sync", "render"), ("sync", "fault-tolerant"), ("render", "fault-tolerant")];
 
-	private static CommandLineRequest Parse(params string[] arguments) => Program.ParseCommandLineArguments(arguments);
+	// Reads a line strictly, with its mistakes.
+	private static LineRead Parse(params string[] arguments) {
+		var succeeded = Program.LocalNotionCommandLine.TryParseExact(arguments, out Program.CommandArgumentsBase command, out var errors);
+		return new LineRead(succeeded, command, errors);
+	}
 
 	private static bool GetBoolean(object arguments, string option)
 		=> arguments switch {
@@ -105,4 +108,11 @@ public class CliBooleanOptionTests {
 			Program.RenderCommandArguments render => render.FaultTolerant,
 			_ => throw new ArgumentException("Expected pull, sync or render arguments.", nameof(arguments))
 		};
+
+	#region Inner Types
+
+	/// <summary>The command a line was read into, or its mistakes.</summary>
+	private sealed record LineRead(bool Succeeded, Program.CommandArgumentsBase Command, string[] Errors);
+
+	#endregion
 }

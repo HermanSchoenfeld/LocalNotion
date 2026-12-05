@@ -151,7 +151,7 @@ public class NotionClientRetryTests {
 	/// <summary>Checks that a request which outlives its timeout fails, and is not taken for a cancellation.</summary>
 	[Test]
 	public async Task ARequestThatIsNotAnsweredFailsAsATimeout() {
-		// Without a policy, as a request of create-cms is sent.
+		// Without a policy, as a request of cms --add is sent.
 		var transport = new ScriptedTransport(Failure.Timeout);
 		await Assert.ThatAsync(
 			async () => await transport.CreateClient(null).GetAsync<JObject>("v1/pages/1"),

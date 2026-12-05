@@ -140,16 +140,16 @@ public class CliPullFailureTests {
 	[Test]
 	public async Task CommandsRunFromALineThatNamesNoObjects() {
 		// A pull of everything finds one page in the workspace and asks for it.
-		var pull = Program.ParseCommandLineArguments(["pull", "--all", "--path", _root, "--key", "synthetic-key", "--render", "false"]);
-		Assert.That(pull.IsParsed, Is.True, string.Join(" ", pull.Errors));
+		string[] pullLine = ["pull", "--all", "--path", _root, "--key", "synthetic-key", "--render", "false"];
+		Assert.That(Program.LocalNotionCommandLine.TryParse(pullLine, out Program.PullRepositoryCommandArguments pull, out var message), Is.True, message);
 		var transport = new WorkspaceTransport { Found = [_good] };
-		var (exitCode, output) = await Pull((Program.PullRepositoryCommandArguments)pull.Arguments, transport);
+		var (exitCode, output) = await Pull(pull, transport);
 		Assert.That(exitCode, Is.Zero, output);
 		Assert.That(transport.Asked, Is.EqualTo(new[] { _good }));
 
 		// Rendering everything and removing nothing run the whole way from their lines, on a repository without pages.
 		foreach (var line in new[] { new[] { "render", "--all", "--path", _root }, new[] { "remove", "--path", _root } }) {
-			var (code, text) = await Capture(() => Program.ProcessCommandLineAsync(line, _ => throw new AssertionException("These lines call no CMS.")));
+			var (code, text) = await Capture(() => Program.Main(line));
 			Assert.That(code, Is.Zero, string.Join(" ", line) + Environment.NewLine + text);
 		}
 	}

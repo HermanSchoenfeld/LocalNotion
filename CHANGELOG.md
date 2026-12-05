@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Build on the Framework 3.2.2 packages. Their library code is that of 3.2.1.
+- Remove the `create-cms` command. `cms --add` takes the same `--parent`, `--title`, `--key` and `--path` and creates the same database.
+- Open the help, and the answer to a line that cannot be read, with the program's name, version and copyright, and give the mistakes of a line before the help of the command it reached. A line without a command lists the commands without an error. The command line is now declared with Sphere10 Framework's command-line classes, which read it with System.CommandLine; commands, options, defaults and exit codes are unchanged.
 
 ## 1.8.1
 

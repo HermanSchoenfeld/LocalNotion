@@ -53,7 +53,7 @@ public class CliCreateCMSTests {
 
 	[Test]
 	public async Task RegisteredCommandCreatesWithoutExistingRepository() {
-		var result = await Parse("create-cms", "--parent", ParentPageID, "--key", "synthetic-explicit-secret");
+		var result = await Parse("cms", "--add", "--parent", ParentPageID, "--key", "synthetic-explicit-secret");
 		Assert.That(result.ExitCode, Is.Zero, result.Output);
 		Assert.That(_receivedKey, Is.EqualTo("synthetic-explicit-secret"));
 		Assert.That(_transport.CreateCount, Is.EqualTo(1));
@@ -66,19 +66,19 @@ public class CliCreateCMSTests {
 	}
 
 	[TestCase("--help")]
-	[TestCase("create-cms", "--help")]
+	[TestCase("cms", "--help")]
 	public async Task HelpIncludesNewCommandAndOptions(params string[] arguments) {
 		var result = await Parse(arguments);
 		if (arguments.Length > 1)
 			Assert.That(result.Output, Does.Contain("--parent").And.Contain("--title").And.Contain("--path").And.Contain("--key"));
 		else
-			Assert.That(result.Output, Does.Contain("create-cms"));
+			Assert.That(result.Output, Does.Contain("cms ").And.Not.Contain("create-cms"));
 		Assert.That(_factoryCalls, Is.Zero);
 	}
 
 	[Test]
 	public async Task ParentIsRequiredByActualCommandParser() {
-		var result = await Parse("create-cms", "--key", "synthetic-secret");
+		var result = await Parse("cms", "--add", "--key", "synthetic-secret");
 		Assert.That(result.ExitCode, Is.Not.Zero);
 		Assert.That(result.Output, Does.Contain("parent"));
 		Assert.That(_factoryCalls, Is.Zero);
@@ -90,7 +90,7 @@ public class CliCreateCMSTests {
 	[TestCase("00000000-0000-0000-0000-000000000000")]
 	public async Task InvalidParentDoesNotContactNotion(string parent) {
 		var arguments = Arguments();
-		arguments.Parent = parent;
+		arguments.ParentPage = parent;
 		var result = await Execute(arguments);
 		Assert.That(result.ExitCode, Is.Not.Zero);
 		Assert.That(result.Output, Does.Contain("valid, non-empty Notion page UUID"));
@@ -132,7 +132,7 @@ public class CliCreateCMSTests {
 		var keyFile = Path.Combine(_fixtureRoot, "api-key.txt");
 		await File.WriteAllTextAsync(keyFile, " synthetic-file-secret\r\n");
 		Environment.SetEnvironmentVariable("NOTION_API_KEY_FILE", keyFile);
-		var result = await Parse("create-cms", "--parent", ParentPageID, "--title", "Documentation website");
+		var result = await Parse("cms", "--add", "--parent", ParentPageID, "--title", "Documentation website");
 		Assert.That(result.ExitCode, Is.Zero, result.Output);
 		Assert.That(_receivedKey, Is.EqualTo("synthetic-file-secret"));
 		Assert.That(result.Output, Does.Not.Contain("synthetic-file-secret"));
@@ -170,7 +170,7 @@ public class CliCreateCMSTests {
 	public async Task RepositoryCredentialFallbackReadsWithoutOpeningOrChangingRepository() {
 		var registryFile = await CreateRepository();
 		var original = await File.ReadAllTextAsync(registryFile);
-		var result = await Parse("create-cms", "--parent", ParentPageID, "--path", _fixtureRoot);
+		var result = await Parse("cms", "--add", "--parent", ParentPageID, "--path", _fixtureRoot);
 		Assert.That(result.ExitCode, Is.Zero, result.Output);
 		Assert.That(_receivedKey, Is.EqualTo("synthetic-repository-secret"));
 		Assert.That(await File.ReadAllTextAsync(registryFile), Is.EqualTo(original));
@@ -182,7 +182,7 @@ public class CliCreateCMSTests {
 	public async Task InvalidRepositoryFailsWithoutCreateOrLeakingRegistry() {
 		var registryFile = await CreateRepository();
 		await File.WriteAllTextAsync(registryFile, "{\"notion_api_key\":\"synthetic-repository-secret\", broken");
-		var result = await Parse("create-cms", "--parent", ParentPageID, "--path", _fixtureRoot);
+		var result = await Parse("cms", "--add", "--parent", ParentPageID, "--path", _fixtureRoot);
 		Assert.That(result.ExitCode, Is.Not.Zero);
 		Assert.That(_factoryCalls, Is.Zero);
 		Assert.That(result.Output, Does.Not.Contain("synthetic-repository-secret"));
@@ -190,7 +190,7 @@ public class CliCreateCMSTests {
 
 	[Test]
 	public async Task MissingRepositoryRegistryFailsWithoutCreate() {
-		var result = await Parse("create-cms", "--parent", ParentPageID, "--path", _fixtureRoot);
+		var result = await Parse("cms", "--add", "--parent", ParentPageID, "--path", _fixtureRoot);
 		Assert.That(result.ExitCode, Is.Not.Zero);
 		Assert.That(_factoryCalls, Is.Zero);
 		Assert.That(result.Output, Does.Contain("registry.json"));
@@ -289,13 +289,19 @@ public class CliCreateCMSTests {
 	}
 
 	private static Program.CreateCMSCommandArguments Arguments()
-		=> new Program.CreateCMSCommandArguments { Parent = ParentPageID, APIKey = "synthetic-explicit-secret" };
+		=> new Program.CreateCMSCommandArguments { ParentPage = ParentPageID, APIKey = "synthetic-explicit-secret" };
 
 	private Task<(int ExitCode, string Output)> Execute(Program.CreateCMSCommandArguments arguments)
 		=> Capture(() => Program.ExecuteCreateCMSCommandAsync(arguments, CancellationToken.None, CreateClient));
 
-	private Task<(int ExitCode, string Output)> Parse(params string[] arguments)
-		=> Capture(() => Program.ProcessCommandLineAsync(arguments, CreateClient));
+	private Task<(int ExitCode, string Output)> Parse(params string[] arguments) {
+		// A line that runs no cms command, such as help or a mistake, is answered by the program itself and needs no client.
+		if (!Program.LocalNotionCommandLine.TryParse(arguments, out Program.CMSCommandArguments cms, out _))
+			return Capture(() => Program.Main(arguments));
+
+		// Run the cms command that the line names, as the program does, with the client of the test.
+		return Capture(() => Program.ExecuteCommandAsync(cms, (command, token) => Program.ExecuteCMSCommandAsync(command, token, CreateClient)));
+	}
 
 	private async Task<string> CreateRepository() {
 		var registryDirectory = Path.Combine(_fixtureRoot, ".localnotion");

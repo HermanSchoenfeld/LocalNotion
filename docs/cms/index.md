@@ -49,7 +49,7 @@ Check the selected executable's help before following a command recipe:
 
 ```sh
 localnotion --help
-localnotion create-cms --help
+localnotion cms --help
 localnotion git --help
 ```
 
@@ -359,15 +359,15 @@ The native loading circle should be part of the theme's documented lifecycle. Do
 
 ### Create or Connect the CMS
 
-Use an existing CMS with the required schema, or use `create-cms` when the selected executable provides it. Share the intended Notion parent Page with the integration first and grant the capabilities required by the command.
+Use an existing CMS with the required schema, or use `cms --add` when the selected executable provides it (1.8.1 and later; 1.7.0 to 1.8.1 also had it as `create-cms`). Share the intended Notion parent Page with the integration first and grant the capabilities required by the command.
 
 ```sh
-localnotion create-cms --parent "YOUR_PARENT_PAGE_UUID" --title "Website CMS"
+localnotion cms --add --parent "YOUR_PARENT_PAGE_UUID" --title "Website CMS"
 ```
 
 The command creates a blank CMS rather than website content. If it is unavailable, prepare the schema from Appendix A. Initialize with the **database ID**; Notion's data-source ID is a separate identifier.
 
-New databases include the refined, standard and auxiliary-colour menu options in **Themes**, alongside the existing palette choices. Repository creation/opening supplies the matching templates and public assets; no separate design-package installation is needed for these six built-in Local Notion presets. Choose the layout on the shared NavBar row; `create-cms` does not select one automatically. See [menu layout and colours](headers-and-navigation.md#choose-the-menu-layout-and-colours).
+New databases include the refined, standard and auxiliary-colour menu options in **Themes**, alongside the existing palette choices. Repository creation/opening supplies the matching templates and public assets; no separate design-package installation is needed for these six built-in Local Notion presets. Choose the layout on the shared NavBar row; `cms --add` does not select one automatically. See [menu layout and colours](headers-and-navigation.md#choose-the-menu-layout-and-colours).
 
 For a new empty local folder, a PowerShell example is:
 

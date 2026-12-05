@@ -197,7 +197,7 @@ public class CliCMSTests {
 		Assert.That(await File.ReadAllBytesAsync(_registryPath), Is.EqualTo(before));
 	}
 
-	/// <summary>Adding needs a parent, and its title has the default of create-cms.</summary>
+	/// <summary>Adding needs a parent, and its title has a default.</summary>
 	[Test]
 	public async Task AddNeedsAParentAndDefaultsTheTitle() {
 		// Without a parent nothing is sent.
@@ -207,7 +207,7 @@ public class CliCMSTests {
 		Assert.That(missing.ExitCode, Is.EqualTo(Constants.ERRORCODE_COMMANDLINE_ERROR));
 		Assert.That(transport.CreateCount, Is.Zero);
 
-		// The default title is the one of the alias.
+		// The default title is My Website.
 		await Run("cms", "--path", _site, "--add", "--parent", ParentID);
 		Assert.That((string)transport.Body["title"][0]["text"]["content"], Is.EqualTo("My Website"));
 	}
@@ -332,11 +332,11 @@ public class CliCMSTests {
 	[TestCase("--help")]
 	[TestCase("cms", "--help")]
 	public async Task HelpNamesTheActions(params string[] arguments) {
-		// The general help lists the command beside its alias.
+		// The general help lists the command, and no longer the create-cms alias it replaced.
 		var result = await Run(arguments);
 		Assert.That(result.Output, arguments.Length > 1
 			? Does.Contain("--add").And.Contain("--register").And.Contain("--unregister").And.Contain("--remove").And.Contain("--fix").And.Contain("--database")
-			: Does.Contain("cms ").And.Contain("create-cms"));
+			: Does.Contain("cms ").And.Not.Contain("create-cms"));
 	}
 
 	/// <summary>The database as a pull registers it.</summary>
@@ -360,11 +360,15 @@ public class CliCMSTests {
 		Console.SetOut(output);
 		Console.SetError(output);
 
-		// Run the line as the program does.
-		var exitCode = await Program.ProcessCommandLineAsync(arguments, key => {
+		// A line that runs no cms command, such as help or a mistake, is answered by the program itself and needs no client.
+		if (!Program.LocalNotionCommandLine.TryParse(arguments, out Program.CMSCommandArguments cms, out _))
+			return (await Program.Main(arguments), output.ToString());
+
+		// Run the cms command that the line names, as the program does, with the client of the test.
+		var exitCode = await Program.ExecuteCommandAsync(cms, (command, token) => Program.ExecuteCMSCommandAsync(command, token, key => {
 			_receivedKey = key;
 			return _client();
-		});
+		}));
 		return (exitCode, output.ToString());
 	}
 

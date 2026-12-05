@@ -2,7 +2,7 @@
 
 Keep canonical names and types exactly as listed. Notion views can hide or reorder columns without changing the schema.
 
-All twenty-one columns are created by `create-cms`. `cms --fix` adds the ones an existing database lacks. Structural detection retains the existing nineteen required names, with Authentication and Keywords optional, and explicitly checks Themes as multi-select and Sequence as number. Parsing expects compatible canonical types for the other fields too. Existing CMS databases do not have to add Keywords to keep working.
+All twenty-one columns are created by `cms --add`. `cms --fix` adds the ones an existing database lacks. Structural detection retains the existing nineteen required names, with Authentication and Keywords optional, and explicitly checks Themes as multi-select and Sequence as number. Parsing expects compatible canonical types for the other fields too. Existing CMS databases do not have to add Keywords to keep working.
 
 ## All twenty-one properties
 

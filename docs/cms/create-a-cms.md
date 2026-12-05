@@ -1,8 +1,8 @@
 # Create a blank CMS
 
-`create-cms` creates one new Notion database with the complete CMS schema and preset choices. The finished database has **zero active content rows** and does not clone the reference website. One temporary setup row is created and then moved to Notion Trash.
+`cms --add` creates one new Notion database with the complete CMS schema and preset choices. The finished database has **zero active content rows** and does not clone the reference website. One temporary setup row is created and then moved to Notion Trash.
 
-`create-cms` is available from Local Notion **1.7.0** in native builds and Docker. Earlier releases, including `v1.6.3` (`1.6.3.7`) and `1.5.0.12`, do not include it. Run `localnotion create-cms --help` to check the selected executable; update to version 1.7.0 or later if the command is missing.
+`cms --add` is available from Local Notion **1.8.1** in native builds and Docker. Releases 1.7.0 to 1.8.1 had the same creation as `create-cms`, which `cms --add` replaced; releases before 1.7.0 have neither. Run `localnotion cms --help` to check the selected executable.
 
 ## Prepare Notion access
 
@@ -13,7 +13,7 @@ Copy the parent **page UUID**, not a CMS database or data-source ID. Keep the in
 ## Command and credentials
 
 ```text
-localnotion create-cms --parent PARENT_PAGE_UUID [--title "My Website"] [--key INTEGRATION_KEY] [--path EXISTING_REPOSITORY] [-v|--verbose]
+localnotion cms --add --parent PARENT_PAGE_UUID [--title "My Website"] [--key INTEGRATION_KEY] [--path EXISTING_REPOSITORY] [-v|--verbose]
 ```
 
 | Option | Meaning |
@@ -30,7 +30,7 @@ For example, put the key in a protected file outside the website repository. Rep
 
 ```powershell
 $env:NOTION_API_KEY_FILE = "../private/notion-key.txt"
-localnotion create-cms --parent "PARENT_PAGE_UUID" --title "Website CMS"
+localnotion cms --add --parent "PARENT_PAGE_UUID" --title "Website CMS"
 ```
 
 On Linux/macOS, set the variable with `export NOTION_API_KEY_FILE="../private/notion-key.txt"` before the same command. Restrict file permissions and exclude the key file from source control.
@@ -45,7 +45,7 @@ Each invocation creates another database; it is not an idempotent name lookup. A
 
 ## Manage the CMS database of a repository
 
-The `cms` command is in the current development build. Check `localnotion cms --help` in the selected executable. One call does one thing, and a repository publishes one CMS database.
+The `cms` command is available from Local Notion **1.8.1**. Check `localnotion cms --help` in the selected executable. One call does one thing, and a repository publishes one CMS database.
 
 ```text
 localnotion cms [--path REPOSITORY]
@@ -56,7 +56,7 @@ localnotion cms --remove [--database DATABASE_UUID]
 localnotion cms --fix [--database DATABASE_UUID]
 ```
 
-`--add` is `create-cms`. The other actions use the repository in the current directory or at `--path`. Without an action the command prints the registered database and one that was unregistered, if any.
+`--add` is described above. The other actions use the repository in the current directory or at `--path`. Without an action the command prints the registered database and one that was unregistered, if any.
 
 ### Register and unregister
 
@@ -74,7 +74,7 @@ localnotion cms --fix [--database DATABASE_UUID]
 
 - A missing property is added with its type and preset choices.
 - A missing Type or Status choice is added behind the existing ones, which keep their identity, name and color.
-- Missing Tags and Themes are selected on one temporary Hidden row, which the command moves to Trash, as `create-cms` does. The lists themselves are never rewritten, so your own choices, colors and order stay.
+- Missing Tags and Themes are selected on one temporary Hidden row, which the command moves to Trash, as `--add` does. The lists themselves are never rewritten, so your own choices, colors and order stay.
 - A property of another type, a title with another name than Item, a property or choice that is only spelled differently, another number format and a list without room are reported and left to you. The exit code is then -9, and 0 when the database is complete. Your own properties and choices are not reported.
 
 Running it again after an interruption adds the rest. If the temporary row could not be moved to Trash, the command prints its address.

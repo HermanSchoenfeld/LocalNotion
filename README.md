@@ -141,13 +141,13 @@ Use the [Local Notion product page](https://sphere10.com/products/localnotion) f
 
 ### Create a website CMS
 
-Available from Local Notion **1.7.0**, `create-cms` creates one empty Notion database with the canonical website schema and preset Type, Status, Tags, and Themes options. Connect your Notion integration to the intended parent page first. Put its token in a private file and set `NOTION_API_KEY_FILE` to that file's path, then run:
+`cms --add` creates one empty Notion database with the canonical website schema and preset Type, Status, Tags, and Themes options. Connect your Notion integration to the intended parent page first. Put its token in a private file and set `NOTION_API_KEY_FILE` to that file's path, then run:
 
 ```bash
-localnotion create-cms --parent <notion-page-id> --title "My Website"
+localnotion cms --add --parent <notion-page-id> --title "My Website"
 ```
 
-`localnotion cms --add` does the same. The `cms` command also manages the database that an existing repository publishes:
+Releases 1.7.0 to 1.8.1 also had `create-cms` for this; `cms --add` replaced it. The `cms` command also manages the database that an existing repository publishes:
 
 | Command | Effect |
 |---------|--------|
@@ -360,7 +360,6 @@ git        Displays or changes repository Git settings
 themes     Displays or changes where online pages load their theme files from
 redirects  Lists, adds or removes the redirects kept for changed page and file addresses
 cms        Displays, adds, registers, unregisters, removes or fixes the CMS database of a website
-create-cms Creates an empty Notion website database with the canonical CMS schema
 clean      Cleans your local Notion repository by removing dangling pages, files and databases
 remove     Remove resources from a Local Notion repository
 list       Lists objects from Notion which can be pulled into Local Notion
@@ -368,14 +367,13 @@ sync       Synchronizes a Local Notion repository with Notion (until process man
 pull       Pulls Notion objects into a Local Notion repository
 render     Renders a Local Notion object (using local state only)
 prune      Removes objects from a Local Notion that no longer exist in Notion
-help       Display more information on a specific command
-version    Display version information
 ```
 
-For detailed help on any command:
+For detailed help on any command, and for the version:
 
 ```bash
-localnotion help <command>
+localnotion <command> --help
+localnotion --version
 ```
 
 ## Rendering Modes

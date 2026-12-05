@@ -26,6 +26,11 @@ namespace LocalNotion.CLI;
 /// executable. An ordinary build ignores these declarations.
 /// </remarks>
 internal static class AOTFixes {
+
+	// What the command-line layer reads of a command class: its constructor and its attributed properties.
+	private const DynamicallyAccessedMemberTypes CommandLineMembers =
+		DynamicallyAccessedMemberTypes.PublicParameterlessConstructor | DynamicallyAccessedMemberTypes.PublicProperties;
+
 	// A converter that is named only in a [JsonConverter] attribute is constructed from its type. Without these constructors the
 	// registry cannot be written, and no Notion object with a "type" or "object" discriminator can be read. The first two are
 	// always named without arguments, and JsonSubtypes is named with its discriminator.
@@ -52,6 +57,21 @@ internal static class AOTFixes {
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(ExtensibleEnumConverter<WebhookEventType>))]
 	[DynamicDependency(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, typeof(ExtensibleEnumConverter<NotionAPIErrorCode>))]
 	[DynamicDependency(nameof(CreateExtensibleEnumConverters))]
+	// The command line is read from the attributed properties of its classes, and each command is created from its type when the line names it.
+	[DynamicDependency(CommandLineMembers, typeof(Program.LocalNotionCommandLine))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.StatusRepositoryCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.InitRepositoryCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.GitRepositoryCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.ThemesCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.RedirectsCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.CMSCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.CleanRepositoryCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.RemoveRepositoryCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.ListContentsCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.PullRepositoryCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.SyncRepositoryCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.RenderCommandArguments))]
+	[DynamicDependency(CommandLineMembers, typeof(Program.PruneCommandArguments))]
 	internal static void Retain() {
 	}
 

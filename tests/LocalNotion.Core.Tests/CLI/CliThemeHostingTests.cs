@@ -199,8 +199,8 @@ public class CliThemeHostingTests {
 		Console.SetOut(output);
 		Console.SetError(output);
 
-		// Run the line as the program does.
-		var exitCode = await Program.ProcessCommandLineAsync(arguments, _ => throw new AssertionException("Theme settings must not create a Notion client."));
+		// Run the program with the line.
+		var exitCode = await Program.Main(arguments);
 		return (exitCode, output.ToString());
 	}
 

@@ -308,7 +308,7 @@ public class CliGitConfigurationTests {
 	private JObject ReadRegistry() => JObject.Parse(File.ReadAllText(_registryPath));
 
 	private Task<(int ExitCode, string Output)> Parse(params string[] arguments)
-		=> Capture(() => Program.ProcessCommandLineAsync(arguments, _ => throw new AssertionException("Git configuration must not create a Notion client.")));
+		=> Capture(() => Program.Main(arguments));
 
 	private static async Task<(int ExitCode, string Output)> Capture(Func<Task<int>> operation) {
 		using var output = new StringWriter();
