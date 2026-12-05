@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.8.2
 
-- Build on the Framework 3.2.2 packages. Their library code is that of 3.2.1.
+- Build on the Framework 3.2.3 packages.
+- Move between the pages of an online CMS website without reloading them. A link to another page of the site fetches it in the background with Swup and swaps in its menu and content, fading the content and, inside a library, only the article. Links to other sites, files, downloads, protected pages and links marked `data-no-swup` load their page as before. A code block captioned `page_navigation` in an Internal row turns it `off` or changes its settings; offline pages load every page as before.
+- Begin every rendered page with a comment that names Local Notion and its version, and end it with the comment that identifies its Notion page and when it was created and last edited, which the theme files wrote before. A website whose theme files were extracted before this release shows the second comment twice until the files are refreshed.
+- Filter a gallery by a tag whose name is not a valid CSS class name, such as one that starts with a digit.
 - Remove the `create-cms` command. `cms --add` takes the same `--parent`, `--title`, `--key` and `--path` and creates the same database.
 - Open the help, and the answer to a line that cannot be read, with the program's name, version and copyright, and give the mistakes of a line before the help of the command it reached. A line without a command lists the commands without an error. The command line is now declared with Sphere10 Framework's command-line classes, which read it with System.CommandLine; commands, options, defaults and exit codes are unchanged.
 
