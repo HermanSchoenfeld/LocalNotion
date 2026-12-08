@@ -37,6 +37,7 @@ public class FossDependencyTests {
 		Assert.That(services.Any(x => x.ServiceType == typeof(IProductUsageServices)), Is.False);
 		Assert.That(services.Any(x => x.ImplementationType == typeof(ProductUsageInformationTokenResolver)), Is.False);
 		Assert.That(services.Any(x => x.ImplementationType == typeof(IncrementUsageByOneInitializer)), Is.False);
+		Assert.That(services.Any(x => x.ServiceType == typeof(IHelpServices)), Is.False);
 		using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
 	}
 
