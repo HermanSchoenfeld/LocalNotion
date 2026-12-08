@@ -27,7 +27,7 @@ public static partial class Program {
 				? LocalNotionHelper.FilterRenderableResources(repo.Resources).Select(x => x.ID)
 				: arguments.Objects.Select(x => x.ToString())
 			).ToHashSet();
-			var cmsItemsToRender = (arguments.RenderAll ? repo.CMSItems : repo.CMSItems.Where(x => x.ReferencesAnyResources(toRender))).ToArray();
+			var cmsItemsToRender = (arguments.RenderAll ? repo.CMSItems : repo.CMSItems.Where(x => x.Dirty || x.ReferencesAnyResources(toRender))).ToArray();
 			// CMS sites host cms/ output. --all should re-render those pages, not every source resource.
 			if (arguments.RenderAll && cmsItemsToRender.Length > 0)
 				toRender.Clear();

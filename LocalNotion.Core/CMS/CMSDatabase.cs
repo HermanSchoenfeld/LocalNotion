@@ -51,7 +51,8 @@ public class CMSDatabase : ICMSDatabase {
 CMSProperties: not null })
 						.Cast<LocalNotionPage>()
 						.Where(r => cmsDatabaseID.IsIn(Repository.Resources.GetAncestry(r).Select(a => a.ID)))
-						.Where(x => !publishedOnly || CMSHelper.IsPublicContent(x) || CMSHelper.IsFramingContent(x))
+						// A header, menu, footer or Internal page frames the website only while it is published, as a page shows only then.
+						.Where(x => !publishedOnly || CMSHelper.IsPublicContent(x) || CMSHelper.IsFramingContent(x) && CMSHelper.IsPublished(x))
 						.ToArray();
 
 

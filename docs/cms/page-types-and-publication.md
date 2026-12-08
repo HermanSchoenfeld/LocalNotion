@@ -38,9 +38,9 @@ Hide tags belong on ordinary content: `@HideHeader`, `@HideNavBar`, `@HideFooter
 
 Ordinary public content, Library rows included, requires Published status, a non-Internal Type and no future Publish On date, compared with UTC. Draft, QA, Hidden and blank/unrecognized statuses do not publish ordinary content.
 
-**Header, NavBar, Footer and Internal are included as framing independently of this gate.** Draft or future-dated framing can still affect the site. Disable its use through a deliberate placement/framing change, then regenerate and check affected routes.
+**Header, NavBar, Footer and Internal rows follow the same rules.** A framing row frames its routes only while it is Published and due. Set it to Draft, QA or Hidden to take it off them: where an ancestor route has a Published NavBar, Footer or Internal row, its pages inherit that one instead. The next pull or render renders the affected pages again.
 
-**Compatibility with 1.5.0.12:** Published framing at the exact address of an ordinary Published Page can be counted as an extra page-content part, causing the “exactly one part” failure. Set pure Header, NavBar and Footer rows to **Hidden** and keep the ordinary Page **Published**. Hidden framing restored the tested Header/NavBar routes. It prevents an unwanted ordinary-content contribution; it does not disable the selected framing.
+**Upgrading a website that followed the older Hidden recipe:** renderers before 8 December 2026 used Header, NavBar, Footer and Internal rows whatever their Status, and 1.5.0.12 could count Published framing at an ordinary Page's exact address as an extra body part, so these guides once recommended Hidden framing rows. Set such rows to **Published** before rendering with a newer build, or its pages lose their header, menu, footer or Internal settings.
 
 Scheduling takes effect when a pull and regeneration happen after the due time. Static HTML does not consult Notion on every visit. A change to Hidden also needs a completed publication cycle before you can trust the hosted result.
 

@@ -35,9 +35,9 @@ Open the row and add an introductory paragraph, a Heading 2 and a paragraph expl
 
 Create a Published Page titled About Us with blank Root/categories and Custom Slug. It becomes `/about-us`. Write its content and Summary.
 
-Create NavBar and Footer rows named Shared Navigation and Shared Footer, with **Status = Hidden** and blank Root/categories/Custom Slug. Keep **Status = Published** on the Homepage Page. Add links to home and About Us inside the framing rows. Notion-page links can be resolved by Local Notion; check the generated targets after pulling.
+Create NavBar and Footer rows named Shared Navigation and Shared Footer, with **Status = Published** and blank Root/categories/Custom Slug. Add links to home and About Us inside the framing rows. Notion-page links can be resolved by Local Notion; check the generated targets after pulling.
 
-Their titles are labels, not extra route components. Hidden is the recommended framing value for this installed 1.5.0.12 example: Published framing at the homepage's exact route can be counted as another Page body part. Framing selection still ignores Status, so Hidden does not disable the selected menu or footer. See the [version compatibility note](page-types-and-publication.md), and verify both in the first preview.
+Their titles are labels, not extra route components. A framing row frames pages only while it is Published, as other rows show only then; see [publication rules](page-types-and-publication.md#publication-rules), and verify the menu and footer in the first preview.
 
 ## 4. Pull and check
 

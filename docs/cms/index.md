@@ -81,7 +81,7 @@ Create **About Us**, Type Page, Status Published. Leave its address fields blank
 
 Create **Shared Navigation**, Type NavBar, and **Shared Footer**, Type Footer, with blank address fields. Add labelled links to Home, About Us and Cards. Use public contact information in the Footer. Root framing can be inherited by descendant routes, so author it once.
 
-For a website still using the legacy 1.5.0.12 renderer, follow the framing compatibility note in Appendix A.3. Its Hidden framing workaround prevents an older composition defect; Hidden does not disable framing selected for a route.
+Keep framing rows **Published**: a Draft, QA or Hidden framing row frames no page. A website that followed the older Hidden framing recipe must publish those rows first; see Appendix A.3.
 
 ### Add a Card Collection
 
@@ -502,7 +502,7 @@ A Gallery contains **cards**. Their subject might be products, photographs, arti
 | --- | --- | --- |
 | **Item** | Title | Name the page, section, card or shared component. It normally supplies the last part of a Page's address. |
 | **Type** | Select | Choose the row's job from Appendix A.1. Choose it explicitly instead of relying on the blank default. |
-| **Status** | Select | Use Draft while writing, QA while reviewing and Published for ready ordinary content. Hidden excludes ordinary content. |
+| **Status** | Select | Use Draft while writing, QA while reviewing and Published for ready ordinary content. Hidden takes a row off the website, framing rows included. |
 | **Publish On** | Date | Optional earliest publication time, evaluated against UTC when the website is generated. |
 | **Themes** | Multi-select | Choose supported appearance treatments for this row's content or component. Empty is a useful starting point. |
 | **Custom Slug** | Text | An exceptional address override. Leave it blank for normal routes; use `/` for a simple Page homepage. |
@@ -529,9 +529,9 @@ For ordinary Page, Section and Gallery content, choose **Published** and leave P
 
 The website is generated, so a schedule takes effect on a pull and regeneration after its due time. Changing a row to Hidden also needs a completed publication cycle to remove the old hosted result.
 
-Header, NavBar, Footer and Internal are selected as shared framing independently of ordinary publication gating. Changing a Footer to Draft is therefore not a reliable way to disable it. Remove or change its intended placement, or hide it from the relevant content with the supported Tags.
+Header, NavBar, Footer and Internal rows follow the same Status and Publish On rules. Set a Footer to Draft, QA or Hidden to take it off every page it frames; to keep it but leave it off some pages, use the supported hide Tags on those pages.
 
-**For the older 1.5.0.12 website renderer, set pure Header, NavBar and Footer rows to Hidden.** Published framing at the exact address of an ordinary Published Page can be mistaken for an extra body part. Hidden avoids that unwanted contribution while the selected framing still works. Keep the actual Page Published, then check the complete generated route, particularly when upgrading.
+**Upgrading a website that followed the older Hidden recipe:** renderers before 8 December 2026 used Header, NavBar, Footer and Internal rows whatever their Status, and 1.5.0.12 could count Published framing at an ordinary Page's exact address as an extra body part, so these guides once recommended Hidden framing rows. Set such rows to **Published** before rendering with a newer build, or its pages lose their header, menu, footer or Internal settings.
 
 ### A.4 Use Tags for Behavior
 

@@ -14,7 +14,7 @@ The installed header template treats **Toggle blocks as slides**. Put each slide
 
 ## In Notion: build a simple hero
 
-1. Create the Header row for the intended page location. With installed 1.5.0.12, set this framing row's **Status to Hidden** and keep the ordinary content Page **Published**; see the compatibility note below.
+1. Create the Header row for the intended page location, with **Status Published**. A Draft, QA or Hidden Header frames no page.
 2. Inside it, add a **Toggle** block and put a heading, short paragraph and image inside that toggle.
 3. Give the image the exact caption `{BACKGROUND}` when it should fill the slide background.
 4. Use an ordinary Toggle block for each slide; its expanded state in the editor is not a website setting.
@@ -48,15 +48,13 @@ NavBar and Footer normally inherit from the nearest route ancestor that supplies
 
 Headers are local by default. Put `@UseParentHeader` in the **content row's Tags** when it should use its parent's header. `@HideHeader` takes precedence. Similarly, `@HideNavBar` and `@HideFooter` belong on content rows that should suppress those pieces.
 
-Do not put these flags on the Header or Footer itself and expect them to control the page. Framing rows have their Tags cleared during parsing. Also, changing a framing row to Draft does not reliably disable it: shared framing follows different inclusion rules from ordinary content. See [page types and publication](page-types-and-publication.md).
+Do not put these flags on the Header or Footer itself and expect them to control the page. Framing rows have their Tags cleared during parsing. To take a Header or Footer off every page it frames, set its Status to Draft, QA or Hidden. See [page types and publication](page-types-and-publication.md#publication-rules).
 
-**Older-version compatibility:** installed 1.5.0.12 can mistakenly count Published framing as another body part when it shares an ordinary Page's exact route. Set pure Header, NavBar and Footer rows to **Hidden**, leaving the Page Published. This avoids the “exactly one part” error in the tested Header/NavBar examples. Status still does not control whether framing is selected, so check the whole route after regeneration.
+**Upgrading a website that followed the older Hidden recipe:** renderers before 8 December 2026 used Header, NavBar, Footer and Internal rows whatever their Status, and 1.5.0.12 could count Published framing at an ordinary Page's exact address as an extra body part, so these guides once recommended Hidden framing rows. Set such rows to **Published** before rendering with a newer build, or its pages lose their header, menu, footer or Internal settings.
 
 ## In Notion: create a short menu
 
 Create a **NavBar** row at the intended root or branch, then add ordinary linked paragraphs for Home, Gallery and Contact. Give each link a clear label and the correct destination. A native Toggle with linked children can supply a dropdown menu in the installed NavBar template.
-
-For the installed 1.5.0.12 recipe, set the NavBar row's **Status to Hidden**, particularly when it shares the exact route of an ordinary Published Page. This follows the compatibility note above; it does not hide the selected menu.
 
 The navbar's page icon/thumbnail can supply branding where the template supports it. Its link rendering is specific to navigation, so ordinary body-link button themes should not be expected to work identically there.
 

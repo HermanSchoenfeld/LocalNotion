@@ -89,8 +89,11 @@ public class CMSHelper {
 		   page.Properties[Constants.SequencePropertyName] is NumberPropertyValue;
 
 	public static bool IsPublicContent(LocalNotionPage page) 
+		=> IsPublished(page) && page.CMSProperties.PageType != CMSPageType.Internal;
+
+	/// <summary>Whether the page is Published and due, which a header, menu, footer or Internal page must be before the website uses it.</summary>
+	public static bool IsPublished(LocalNotionPage page)
 		=> page.CMSProperties != null 
-			&& page.CMSProperties.PageType != CMSPageType.Internal 
 			&& page.CMSProperties.Status == CMSPageStatus.Published 
 			&& (page.CMSProperties.PublishOn == null || page.CMSProperties.PublishOn <= DateTime.UtcNow);
 

@@ -329,6 +329,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 	public async Task LoadAsync() {
 		CheckNotLoaded();
 		Guard.FileExists(_registryPath);
+		NotifyLoading();
 
 		// First check for unfinished transaction
 		await SaveInternal_CompleteUnfinishedPhase(_registryPath);
@@ -360,6 +361,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		_resources = new ResourceRepository(this, Registry, _objects, _graphs);
 
 		RequiresLoad = false;
+		NotifyLoaded();
 
 		// Remove clean due to race-condition caused by Website loading repo during a download but not registry update
 		// await CleanAsync();

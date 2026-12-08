@@ -23,10 +23,11 @@ Find the first boundary missing expected evidence: Notion save, pull, render, tr
 | Local content is old | Confirm selected CMS/repository and access, then pull; render does not fetch. |
 | Ordinary page missing | Check Published status and due Publish On in UTC. |
 | Section text invisible | Check `empty` theme and the complete composed route. |
-| Draft Footer/Internal still active | Framing bypasses publication gating. Change placement or ordinary-row framing flags deliberately. |
+| Header, menu or footer missing after an upgrade | Since 8 December 2026 a framing row frames pages only while it is Published. Rows set Hidden by the older 1.5.0.12 recipe must be set Published, then regenerated. |
+| Hidden Header or Footer still shown | The page was rendered before the row was hidden. Pull or render again: the affected pages are rendered again. |
 | Hide flag on Footer ineffective | Framing Tags/Summary are cleared; flag the ordinary content. |
 | Wrong inherited header | Check route placement and `@UseParentHeader`/`@HideHeader`. |
-| Page fails “exactly one part” with local framing | In 1.5.0.12, Published framing at the same ordinary Page route can be counted as another body part. Set pure Header/NavBar/Footer rows Hidden and the Page Published, then regenerate. The Header/NavBar examples use this tested workaround. |
+| Page fails “exactly one part” with local framing | In 1.5.0.12, Published framing at the same ordinary Page route can be counted as another body part. Current builds do not count it; upgrade rather than hiding the framing row, which now takes it off the page. |
 | Breadcrumb keeps an old parent title | Regenerate descendants after renaming the parent. A fresh full render corrected the inspected unchanged article in the isolated 1.5.0.12 preview. |
 | Copy belongs to another record | Trace the owning Section/framing row, not just the visible URL. |
 | Order unstable | Use distinct integer Sequence values. |

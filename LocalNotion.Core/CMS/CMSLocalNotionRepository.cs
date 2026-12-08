@@ -75,6 +75,14 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 
 	#region Repository Handlers
 
+	protected override void OnLoaded() {
+		base.OnLoaded();
+		// The framing that a page names is worked out again on opening, since a page that was hidden earlier, or whose publication is now due,
+		// changes it without an edit that a pull would see.
+		if (IsWebsite && RecalculateAllFraming())
+			RequiresSave = true;
+	}
+
 	protected sealed override void OnResourceAdded(LocalNotionResource resource) {
 		base.OnResourceAdded(resource);
 		if (IsWebsite && resource is LocalNotionPage { CMSProperties: not null } page) {
@@ -165,7 +173,9 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 			case CMSPageType.NavBar:
 			case CMSPageType.Footer:
 			case CMSPageType.Internal:
+				// A change of status can take the page off the website, or put it back, so the pages that it frames are worked out again.
 				MarkAnyCmsItemWhichReferencesPageAsDirty(page);
+				RecalculateAllFraming();
 				break;
 			case CMSPageType.Page:
 				OnUpdatedPage(page);
@@ -458,7 +468,9 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 		}
 	}
 
-	private void RecalculateAllFraming() {
+	// Returns whether any item changed.
+	private bool RecalculateAllFraming() {
+		var changed = false;
 		foreach (var render in CMSItems) {
 			var content = CMSDatabase.GetContent(render.Slug);
 			// A stored CMS item can outlive its published content node during a pull.
@@ -473,8 +485,10 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 				render.FooterID = footerPageID;
 				render.InternalID = internalID;
 				render.Dirty = true;
+				changed = true;
 			}
 		}
+		return changed;
 	}
 
 	private bool CalculateCmsItem(string cmsItemSlug, out string slug, out string auth, out CMSItemType type, out string title, out string description, out string image, out string[] parts, out string[] keywords) {

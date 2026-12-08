@@ -179,6 +179,82 @@ public class CmsFramingLifecycleTests {
 		Assert.That(File.ReadAllText(Path.Combine(_fixtureRoot, item.RenderPath)), Is.EqualTo("existing child output"));
 	}
 
+	/// <summary>A header, menu, footer or Internal page that is not Published frames no page, as a page that is not Published is not on the website.</summary>
+	[Test]
+	public void UnpublishedFramingFramesNoPage(
+		[Values(CMSPageType.Header, CMSPageType.NavBar, CMSPageType.Footer, CMSPageType.Internal)] CMSPageType framingType,
+		[Values(CMSPageStatus.Draft, CMSPageStatus.QA, CMSPageStatus.Hidden)] CMSPageStatus status
+	) {
+		// An article listing with a framing page at its address that is not published.
+		AddPage(CMSPageType.Page, "articles");
+		var framing = AddPage(framingType, "articles", status);
+
+		// The listing names no framing page.
+		var item = _repository.GetCMSItem("articles");
+		Assert.That(item.ReferencesResource(framing.ID), Is.False);
+		Assert.That(new[] { item.HeaderID, item.MenuID, item.FooterID, item.InternalID }, Is.All.Null);
+	}
+
+	/// <summary>Hiding a framing page takes it off the pages that it framed, and publishing it again puts it back. Both mark those pages dirty.</summary>
+	[Test]
+	public void HidingFramingTakesItOffItsPages([Values(CMSPageType.Header, CMSPageType.NavBar, CMSPageType.Footer, CMSPageType.Internal)] CMSPageType framingType) {
+		// An article listing framed by a published page.
+		AddPage(CMSPageType.Page, "articles");
+		var framing = AddPage(framingType, "articles");
+		var item = _repository.GetCMSItem("articles");
+		Assert.That(item.ReferencesResource(framing.ID), Is.True);
+		item.Dirty = false;
+
+		// The framing page is hidden.
+		SetStatus(framing, CMSPageStatus.Hidden);
+
+		// The listing no longer names it, and is dirty.
+		Assert.That(item.ReferencesResource(framing.ID), Is.False);
+		Assert.That(item.Dirty, Is.True);
+		item.Dirty = false;
+
+		// The framing page is published again, and the listing names it again.
+		SetStatus(framing, CMSPageStatus.Published);
+		Assert.That(item.ReferencesResource(framing.ID), Is.True);
+		Assert.That(item.Dirty, Is.True);
+	}
+
+	/// <summary>
+	/// A repository whose page still names a framing page that was hidden earlier, as one that an earlier build pulled does, takes it off that page when
+	/// it is opened, and marks the page dirty so that the next pull or render renders it again.
+	/// </summary>
+	[Test]
+	public async Task OpeningARepositoryTakesHiddenFramingOffItsPages([Values(CMSPageType.Header, CMSPageType.NavBar, CMSPageType.Footer)] CMSPageType framingType) {
+		// An article listing that names a hidden framing page, saved as an earlier build left it.
+		AddPage(CMSPageType.Page, "articles");
+		var framing = AddPage(framingType, "articles", CMSPageStatus.Hidden);
+		var item = _repository.GetCMSItem("articles");
+		item.HeaderID = framingType == CMSPageType.Header ? framing.ID : null;
+		item.MenuID = framingType == CMSPageType.NavBar ? framing.ID : null;
+		item.FooterID = framingType == CMSPageType.Footer ? framing.ID : null;
+		item.Dirty = false;
+		_repository.UpdateCMSItem(item);
+		await _repository.SaveAsync();
+		_repository.Dispose();
+		_repository = null;
+
+		// The repository is opened again.
+		await using var reopened = (CMSLocalNotionRepository)await LocalNotionRepository.Open(_fixtureRoot);
+
+		// The listing no longer names the framing page and is dirty.
+		var reopenedItem = reopened.GetCMSItem("articles");
+		Assert.That(reopenedItem.ReferencesResource(framing.ID), Is.False);
+		Assert.That(reopenedItem.Dirty, Is.True);
+		Assert.That(reopened.RequiresSave, Is.True);
+	}
+
+	// Gives the page another status, as a pull that downloads its changed properties does.
+	private void SetStatus(LocalNotionPage page, CMSPageStatus status) {
+		var updated = Tools.Object.Clone(page);
+		updated.CMSProperties.Status = status;
+		_repository.Resources.Update(updated);
+	}
+
 	/// <summary>Adds a page of the website with its Notion object, under the database or under another page.</summary>
 	private LocalNotionPage AddPage(CMSPageType pageType, string slug, CMSPageStatus status = CMSPageStatus.Published, string parentId = null, string[] tags = null) {
 		// The Notion object and its graph are stored before the resource, as a pull stores them.
