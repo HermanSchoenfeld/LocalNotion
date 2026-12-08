@@ -210,7 +210,7 @@ public class CliPullFailureTests {
 		listener.Stop();
 
 		// The caller gets no file, and the pull knows of it.
-		var orchestrator = new NotionSyncOrchestrator(new WorkspaceTransport().CreateClient(), repository);
+		var orchestrator = new StandardSyncOrchestrator(new WorkspaceTransport().CreateClient(), repository);
 		var file = await orchestrator.DownloadFileAsync(url, _bad.ToString());
 		Assert.That(file, Is.Null);
 		Assert.That(orchestrator.Failures.Single().Description, Does.Contain(url));

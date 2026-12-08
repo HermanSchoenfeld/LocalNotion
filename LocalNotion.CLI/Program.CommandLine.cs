@@ -445,6 +445,10 @@ public static partial class Program {
 		[CommandLineArg("--force", HelpText = "Forces downloading of objects even if unchanged")]
 		public bool Force { get; set; } = false;
 
+		/// <summary>Pulls a database only where Notion changed it since its last pull, instead of comparing every page.</summary>
+		[CommandLineArg("--fast", HelpText = "Pulls only what changed in Notion since the last pull of each database (moves and deletions made through the API below a row need a full pull)")]
+		public bool Fast { get; set; } = false;
+
 		/// <summary>Displays debug information.</summary>
 		[CommandLineArg("--verbose", "-v", HelpText = "Display debug information in console output")]
 		public bool Verbose { get; set; } = false;

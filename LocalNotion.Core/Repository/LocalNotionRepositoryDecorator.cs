@@ -96,6 +96,10 @@ public abstract class LocalNotionRepositoryDecorator : ILocalNotionRepository {
 
 	public virtual bool RemoveRedirect(string from) => InternalRepository.RemoveRedirect(from);
 
+	public virtual DateTime? GetDatabaseSyncTime(string databaseID) => InternalRepository.GetDatabaseSyncTime(databaseID);
+
+	public virtual void RecordDatabaseSync(string databaseID, DateTime startedOn) => InternalRepository.RecordDatabaseSync(databaseID, startedOn);
+
 	public virtual void Dispose() => InternalRepository.Dispose();
 
 	public virtual ValueTask DisposeAsync() => InternalRepository.DisposeAsync();

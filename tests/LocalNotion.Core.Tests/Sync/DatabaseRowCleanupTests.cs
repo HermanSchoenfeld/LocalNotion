@@ -231,7 +231,7 @@ public class DatabaseRowCleanupTests {
 	}
 
 	private Task<LocalNotionResource[]> Download(DatabaseTransport transport, bool suppliedTimestamp = true)
-		=> new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadDatabaseAsync(
+		=> new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadDatabaseAsync(
 			_databaseID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
 		);
 

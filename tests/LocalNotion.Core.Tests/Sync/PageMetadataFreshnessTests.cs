@@ -87,7 +87,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(fresh);
 
 		// The page is pulled, with or without the edit time that the caller knows.
-		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
+		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
 			_pageID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
 		);
 
@@ -126,7 +126,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(Clone(_cachedPage));
 
 		// The page is pulled, with or without the edit time that the caller knows.
-		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
+		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
 			_pageID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
 		);
 
@@ -159,7 +159,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(fresh);
 
 		// The pull changes nothing, and the stored page keeps the repository's address.
-		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, options: new DownloadOptions { Render = false });
+		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, options: new DownloadOptions { Render = false });
 		Assert.That(changed, Is.Empty);
 		Assert.That(transport.OtherRequests, Is.Zero);
 		Assert.That(((FilePageCover)((Page)_repository.Objects.Get(_pageID)).Cover).File.Url, Is.EqualTo(localUrl));
@@ -178,7 +178,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(fresh);
 
 		// The page counts as changed and has the icon as its thumbnail, and the files of its body are as they were.
-		var changed = await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, _edited, new DownloadOptions { Render = false });
+		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, _edited, new DownloadOptions { Render = false });
 		Assert.That(changed.OfType<LocalNotionPage>().Select(page => page.ID), Is.EqualTo(new[] { _pageID }));
 		Assert.That(_repository.Resources.GetPage(_pageID).Thumbnail.Data, Is.EqualTo("🔧"));
 		Assert.That(transport.OtherRequests, Is.Zero);
@@ -244,7 +244,7 @@ public class PageMetadataFreshnessTests {
 		graph.Children = graph.Children.Append(new NotionObjectGraph { ObjectID = block.Id }).ToArray();
 		_repository.Graphs.Update(graph);
 		var builder = new PreviewBuilder();
-		var sync = new NotionSyncOrchestrator(new PageOnlyTransport(Clone(_cachedPage)).CreateClient(), _repository, builder);
+		var sync = new StandardSyncOrchestrator(new PageOnlyTransport(Clone(_cachedPage)).CreateClient(), _repository, builder);
 		var options = new DownloadOptions { Render = false, FaultTolerant = false };
 
 		// Two downloads inside one pull ask for the preview once, and a download after that pull asks for it again.

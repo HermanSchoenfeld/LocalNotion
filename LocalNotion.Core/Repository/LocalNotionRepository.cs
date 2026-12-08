@@ -466,6 +466,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		if (File.Exists(sitemap))
 			File.Delete(sitemap);
 		Registry.UnregisteredCMS = null;
+		Registry.DatabaseSyncs.Remove(databaseID);
 		RequiresSave = true;
 		return new CMSDatabaseRemoval(resources.Union(files).ToArray(), items);
 	}
@@ -493,6 +494,11 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			await Task.Run(() => _objects.Clear());
 			await Task.Run(() => _graphs.Clear());
 			await Task.Run(() => _resources.Clear());
+			// Nothing pulled is left, so the next pull of every database reads all of it.
+			if (Registry.DatabaseSyncs.Count > 0) {
+				Registry.DatabaseSyncs.Clear();
+				RequiresSave = true;
+			}
 			if (RequiresSave)
 				await SaveAsync();
 		} finally {
@@ -601,6 +607,23 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			return false;
 		RequiresSave = true;
 		return true;
+	}
+
+	#endregion
+
+	#region Database syncs
+
+	/// <inheritdoc />
+	public DateTime? GetDatabaseSyncTime(string databaseID) {
+		CheckLoaded();
+		return Registry.DatabaseSyncs.TryGetValue(LocalNotionHelper.SanitizeObjectID(databaseID), out var startedOn) ? startedOn : null;
+	}
+
+	/// <inheritdoc />
+	public void RecordDatabaseSync(string databaseID, DateTime startedOn) {
+		CheckLoaded();
+		Registry.DatabaseSyncs[LocalNotionHelper.SanitizeObjectID(databaseID)] = startedOn.ToUniversalTime();
+		RequiresSave = true;
 	}
 
 	#endregion

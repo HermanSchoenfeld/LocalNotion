@@ -194,7 +194,7 @@ public class AuthoredKeywordTests {
 		var fresh = Native(authored, type);
 		fresh.Properties[Constants.SummaryPropertyName] = Rich("Updated summary.");
 		var transport = new KeywordTransport(fresh, [_paragraph, _heading]);
-		await new NotionSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
+		await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
 			_pageID, _edited, new DownloadOptions { Render = false, FaultTolerant = false, ForceRefresh = bodyPull }
 		);
 		return transport;

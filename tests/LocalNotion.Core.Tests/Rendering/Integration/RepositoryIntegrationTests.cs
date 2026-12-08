@@ -109,7 +109,7 @@ public class RepositoryIntegrationTests {
 			var client = NotionClientFactory.Create(new ClientOptions { AuthToken = copy.Original.NotionApiKey });
 
 			// Sync retrieves objects and files into this isolated copy; the credential remains in memory.
-			var orchestrator = new NotionSyncOrchestrator(client, repository);
+			var orchestrator = new StandardSyncOrchestrator(client, repository);
 			var updated = await orchestrator.DownloadDatabaseAsync(
 				copy.Original.CMSDatabase,
 				options: new DownloadOptions { ForceRefresh = TestContext.Parameters.Get("ForceRefresh", true), FaultTolerant = false, Render = true },

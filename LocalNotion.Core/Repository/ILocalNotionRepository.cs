@@ -110,5 +110,14 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 	/// <summary>Removes the redirect from <paramref name="from"/>, if one exists.</summary>
 	bool RemoveRedirect(string from);
 
+	/// <summary>When the last complete pull of the database started, in UTC, or null when none was recorded.</summary>
+	DateTime? GetDatabaseSyncTime(string databaseID);
+
+	/// <summary>
+	/// Records that a pull of the database which started at <paramref name="startedOn"/> completed, whether or not anything changed. Only a pull of the
+	/// database records it, never a pull of a single page.
+	/// </summary>
+	void RecordDatabaseSync(string databaseID, DateTime startedOn);
+
 	public static bool IsValidObjectID(string objectID) => LocalNotionHelper.TryCovertObjectIdToGuid(objectID, out _);
 }

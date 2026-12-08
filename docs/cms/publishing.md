@@ -20,6 +20,18 @@ localnotion pull --all --path "./website"
 
 In CMS mode, all targets the configured CMS. Pull renders by default. Keep credentials available through the supported key source; creation access does not prove access to every linked resource. A pull that could not download or render something lists it at the end and returns the exit code -9; what it did pull is kept and follows the configured Git behavior, so read the list before publishing. Use installed help for supported options before choosing force-download or rendering overrides.
 
+### Fast pull
+
+`--fast` pulls only what changed in Notion since the last completed pull of the CMS database:
+
+```sh
+localnotion pull --all --fast --path "./website"
+```
+
+A pull of the database records when it started, in the repository's registry, once it completes without a failure, whether or not anything changed. A pull of single objects (`--objects`) leaves that record alone. A fast pull then lists every row, which finds new, changed, moved and deleted rows, and asks Notion's search for the pages and data sources edited since the minute of that record, less two minutes. Each page found is climbed through its parents to the CMS database; one of another site is ignored. The changed pages are pulled first, then every page and child database above them, deepest first and each once, and all of them are rendered again. An ancestor's body is downloaded only when its own edit time changed.
+
+Without a record, with `--force`, or when the database itself changed, a fast pull pulls everything as a normal pull does. Notion leaves no edit time when a page below a row is moved or deleted through the API, so a fast pull does not see that; a normal pull does. `sync --fast` polls the same way.
+
 To rebuild from stored state without fetching Notion changes:
 
 ```sh

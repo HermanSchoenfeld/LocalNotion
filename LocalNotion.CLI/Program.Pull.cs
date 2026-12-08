@@ -43,8 +43,9 @@ public static partial class Program {
 			}
 			var client = clientFactory(apiKey, consoleLogger);
 
-			// One pull session spans every object of the command, so that they share the bookmark metadata it fetches.
-			var syncOrchestrator = new NotionSyncOrchestrator(client, repo);
+			// One pull session spans every object of the command, so that they share the bookmark metadata it fetches. A fast pull visits only what
+			// changed in a database since its last pull.
+			SyncOrchestratorBase syncOrchestrator = arguments.Fast ? new FastSyncOrchestrator(client, repo) : new StandardSyncOrchestrator(client, repo);
 			using var pullSession = syncOrchestrator.BeginPull();
 
 			// The arguments keep only what was asked for. A sync uses them again for its next poll, which finds its own objects.

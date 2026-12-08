@@ -283,7 +283,12 @@ localnotion pull -o 33c6a405-2b1e-4bd6-82a0-236c820cc8a3
 
 # Download without rendering and stop on failures
 localnotion pull --all --render false --fault-tolerant false
+
+# Pull only what changed in Notion since the last pull of the CMS database
+localnotion pull --all --fast
 ```
+
+`--fast` (on `pull` and `sync`) lists the rows of the CMS database and asks Notion's search for the pages edited since its last completed pull, then pulls those pages and the pages above them. Without a record of the last pull, with `--force` or after a change of the database itself it pulls everything. A page below a row that was moved or deleted through the API leaves no edit time and needs a normal pull. See [Pull, render and publish](docs/cms/publishing.md#fast-pull).
 
 `pull` and `sync` accept `--render true|false`; `pull`, `sync`, and `render` accept `--fault-tolerant true|false`. Both options default to `true`, and a bare option also means `true`. The equivalent `--render=false` and `--fault-tolerant=false` forms are supported. Invalid boolean values are rejected before the command runs. Check the selected executable's command help for explicit `true or false` support when using an older installation.
 

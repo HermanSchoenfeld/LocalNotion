@@ -16,7 +16,7 @@ using NUnit.Framework;
 namespace LocalNotion.Core.Tests;
 
 /// <summary>
-/// Pins the text that <see cref="NotionSyncOrchestrator.PageMetadata" /> gives for a page. A pull compares this text of the stored
+/// Pins the text that <see cref="SyncOrchestratorBase.PageMetadata" /> gives for a page. A pull compares this text of the stored
 /// page with that of the page Notion returns, so a different name, order or null would make unchanged pages look changed.
 /// </summary>
 /// <remarks>
@@ -121,7 +121,7 @@ public class PageMetadataTextTests {
 	}
 
 	// The compared text of a page, indented, with the line ends of the expected texts.
-	private static string Text(Page page) => NotionSyncOrchestrator.PageMetadata(page).ToString(Formatting.Indented).Replace("\r\n", "\n");
+	private static string Text(Page page) => SyncOrchestratorBase.PageMetadata(page).ToString(Formatting.Indented).Replace("\r\n", "\n");
 
 	// A plain run of rich text.
 	private static RichTextText Run(string text) => new() { PlainText = text, Text = new() { Content = text } };

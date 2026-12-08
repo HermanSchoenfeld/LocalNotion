@@ -133,6 +133,10 @@ public class MonitoredRepository : DisposableResource,  ICmsLocalNotionRepositor
 
 	public virtual bool RemoveRedirect(string from) => throw new NotSupportedException();
 
+	public virtual DateTime? GetDatabaseSyncTime(string databaseID) => InternalRepository.Value.GetDatabaseSyncTime(databaseID);
+
+	public virtual void RecordDatabaseSync(string databaseID, DateTime startedOn) => throw new NotSupportedException();
+
 	public virtual bool ContainsCmsItem(string slug) => InternalRepository.Value.ContainsCmsItem(slug);
 
 	public virtual bool TryGetCMSItem(string slug, out CMSItem cmsItem) => InternalRepository.Value.TryGetCMSItem(slug, out cmsItem);

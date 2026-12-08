@@ -17,7 +17,12 @@ using Notion.Client;
 
 namespace LocalNotion.Core;
 
-public class NotionSyncOrchestrator {
+/// <summary>
+/// Brings pages and databases of a repository up to date with Notion: downloads their objects, files and child pages, and renders what was downloaded.
+/// Which rows and child pages a pull visits is decided by the subclass: <see cref="StandardSyncOrchestrator" /> visits all of them,
+/// <see cref="FastSyncOrchestrator" /> only what changed since the last pull of the database.
+/// </summary>
+public abstract class SyncOrchestratorBase {
 	/// <summary>The longest name that the file of an external download keeps from its address.</summary>
 	public const int MaximumExternalFileNameLength = 80;
 
@@ -41,8 +46,9 @@ public class NotionSyncOrchestrator {
 	private readonly IBookmarkBuilder _bookmarkBuilder;
 	private readonly List<PullFailure> _failures = new();
 	private Dictionary<string, LocalNotionBookmark> _pullBookmarks;
+	private int _databaseDepth;
 
-	public NotionSyncOrchestrator(INotionClient notionClient, ILocalNotionRepository repository, IBookmarkBuilder bookmarkBuilder = null) {
+	protected SyncOrchestratorBase(INotionClient notionClient, ILocalNotionRepository repository, IBookmarkBuilder bookmarkBuilder = null) {
 		Guard.ArgumentNotNull(notionClient, nameof(notionClient));
 		Guard.ArgumentNotNull(repository, nameof(repository));
 		NotionClient = notionClient;
@@ -92,11 +98,59 @@ public class NotionSyncOrchestrator {
 	public async Task<LocalNotionResource[]> DownloadDatabaseAsync(
 		string databaseID, DateTime? knownNotionLastEditTime = null, DownloadOptions options = null, CancellationToken cancellationToken = default
 	) {
-		// A download that no pull session spans is a pull session of its own, and everything it changes in the repository is one batch.
-		using var pull = BeginPull();
+		// The pull of a database that a page holds is part of the pull of that page, so only the outermost pull records the time of the database's sync.
 		Guard.ArgumentNotNull(databaseID, nameof(databaseID));
 		options ??= DownloadOptions.Default;
 		databaseID = LocalNotionHelper.SanitizeObjectID(databaseID);
+		var outermost = _databaseDepth == 0;
+		_databaseDepth++;
+		try {
+			if (!outermost)
+				return await DownloadDatabaseContentAsync(databaseID, knownNotionLastEditTime, options, cancellationToken);
+
+			// A pull that failed in part may have missed changes, so the next pull starts from the last one that completed.
+			var startedOn = DateTime.UtcNow;
+			var failuresBefore = _failures.Count;
+			var downloads = await PullDatabaseAsync(databaseID, knownNotionLastEditTime, options, cancellationToken);
+			if (_failures.Count == failuresBefore && Repository.Resources.TryGetDatabase(databaseID, out _))
+				Repository.RecordDatabaseSync(databaseID, startedOn);
+			return downloads;
+		} finally {
+			_databaseDepth--;
+		}
+	}
+
+	/// <summary>
+	/// Brings a page of the repository up to date with Notion, together with its files, child pages and child databases, and renders what was
+	/// downloaded when the options ask for that.
+	/// </summary>
+	/// <param name="pageID">The Notion ID of the page.</param>
+	/// <param name="knownNotionLastEditTime">When the page was last edited in Notion, if the caller already knows it.</param>
+	/// <param name="options">The options of the download.</param>
+	/// <param name="cancellationToken">Cancels the download.</param>
+	/// <returns>The resources that were downloaded or have to be rendered again.</returns>
+	public Task<LocalNotionResource[]> DownloadPageAsync(
+		string pageID, DateTime? knownNotionLastEditTime = null, DownloadOptions options = null, CancellationToken cancellationToken = default
+	) => DownloadPageContentAsync(pageID, knownNotionLastEditTime, options, cancellationToken);
+
+	/// <summary>Pulls a database that no page pull spans, which the subclass does in full or only where it changed.</summary>
+	protected abstract Task<LocalNotionResource[]> PullDatabaseAsync(
+		string databaseID, DateTime? knownNotionLastEditTime, DownloadOptions options, CancellationToken cancellationToken
+	);
+
+	/// <summary>Whether the pull of a page goes on to a child page or child database that the page holds.</summary>
+	/// <param name="childID">The Notion ID of the child page or child database.</param>
+	protected abstract bool ShouldDownloadChild(string childID);
+
+	/// <summary>
+	/// Downloads a database's header and all of its rows, removes the rows that Notion no longer holds, and renders what was downloaded when the
+	/// options ask for that.
+	/// </summary>
+	protected async Task<LocalNotionResource[]> DownloadDatabaseContentAsync(
+		string databaseID, DateTime? knownNotionLastEditTime, DownloadOptions options, CancellationToken cancellationToken
+	) {
+		// A download that no pull session spans is a pull session of its own, and everything it changes in the repository is one batch.
+		using var pull = BeginPull();
 		string datasourceID = null;
 		var downloadedResources = new List<LocalNotionResource>();
 		var processedPages = new List<Page>();
@@ -138,7 +192,7 @@ public class NotionSyncOrchestrator {
 				datasourceID = localDatabase.PrimaryDataSourceID;
 			var databaseDifferent = containsDatabase && localDatabase.LastEditedOn != knownNotionLastEditTime;
 			var wasPrematurelySynced = containsDatabase && !databaseDifferent && knownNotionLastEditTime.HasValue
-				&& Math.Abs((localDatabase.LastSyncedOn - localDatabase.LastEditedOn).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
+				&& WasSyncedInEditMinute(localDatabase);
 			var shouldDownload = !containsDatabase || databaseDifferent || options.ForceRefresh || wasPrematurelySynced;
 			var lastKnownParent = localDatabase?.ParentResourceID;
 			needHeader = shouldDownload || !containsDatabase;
@@ -288,58 +342,57 @@ public class NotionSyncOrchestrator {
 				Repository.Resources.Delete(oldResource, true);
 
 			// Render
-			if (options.Render) {
-				var renderer = new RenderingManager(Repository, Logger);
-				using var renderBatch = renderer.BeginBatch();
-				var renderableResources = LocalNotionHelper.FilterRenderableResources(downloadedResources).ToArray();
-				var pendingIds = renderableResources.Select(resource => resource.ID).ToHashSet();
-				var pendingCms = Repository.CMSItems.Where(item => item.ReferencesAnyResources(pendingIds)).ToArray();
-				renderer.PrepareRenderPaths(pendingIds, options.RenderType, pendingCms, options.FaultTolerant, cancellationToken);
-				foreach (var resource in renderableResources) {
-					cancellationToken.ThrowIfCancellationRequested();
-					try {
-						renderer.RenderLocalResource(resource.ID, options.RenderType, options.RenderMode);
-					} catch (OperationCanceledException) {
-						throw;
-					} catch (Exception error) {
-						ReportFailure($"Failed to render resource '{resource.Title}' ({resource.ID}).", error);
-						if (!options.FaultTolerant)
-							throw;
-					}
-				}
-
-				// Render CMS items
-				var renderedResources = renderableResources.Select(x => x.ID).ToHashSet();
-				foreach (var cmsItem in Repository.CMSItems) {
-					cancellationToken.ThrowIfCancellationRequested();
-					if (cmsItem.ReferencesAnyResources(renderedResources)) {
-						try {
-							renderer.RenderCMSItem(cmsItem);
-						} catch (OperationCanceledException) {
-							throw;
-						} catch (Exception error) {
-							ReportFailure($"Failed to render CMS item '{cmsItem.Slug}'.", error);
-							if (!options.FaultTolerant)
-								throw;
-						}
-					}
-				}
-			}
+			if (options.Render)
+				RenderDownloads(downloadedResources, options, cancellationToken);
 			return downloadedResources.ToArray();
 		}
 	}
 
 	/// <summary>
-	/// Brings a page of the repository up to date with Notion, together with its files, child pages and child databases, and renders what was
-	/// downloaded when the options ask for that.
+	/// Renders the renderable resources among those downloaded, then every CMS item that names one of them or whose framing changed.
 	/// </summary>
-	/// <param name="pageID">The Notion ID of the page.</param>
-	/// <param name="knownNotionLastEditTime">When the page was last edited in Notion, if the caller already knows it.</param>
-	/// <param name="options">The options of the download.</param>
-	/// <param name="cancellationToken">Cancels the download.</param>
-	/// <returns>The resources that were downloaded or have to be rendered again.</returns>
-	public async Task<LocalNotionResource[]> DownloadPageAsync(
-		string pageID, DateTime? knownNotionLastEditTime = null, DownloadOptions options = null, CancellationToken cancellationToken = default
+	protected void RenderDownloads(IEnumerable<LocalNotionResource> downloadedResources, DownloadOptions options, CancellationToken cancellationToken) {
+		var renderer = new RenderingManager(Repository, Logger);
+		using var renderBatch = renderer.BeginBatch();
+		var renderableResources = LocalNotionHelper.FilterRenderableResources(downloadedResources).ToArray();
+		var pendingIds = renderableResources.Select(resource => resource.ID).ToHashSet();
+		var pendingCms = Repository.CMSItems.Where(item => item.ReferencesAnyResources(pendingIds)).ToArray();
+		renderer.PrepareRenderPaths(pendingIds, options.RenderType, pendingCms, options.FaultTolerant, cancellationToken);
+		foreach (var resource in renderableResources) {
+			cancellationToken.ThrowIfCancellationRequested();
+			try {
+				renderer.RenderLocalResource(resource.ID, options.RenderType, options.RenderMode);
+			} catch (OperationCanceledException) {
+				throw;
+			} catch (Exception error) {
+				ReportFailure($"Failed to render resource '{resource.Title}' ({resource.ID}).", error);
+				if (!options.FaultTolerant)
+					throw;
+			}
+		}
+
+		// Render CMS items
+		var renderedResources = renderableResources.Select(x => x.ID).ToHashSet();
+		foreach (var cmsItem in Repository.CMSItems) {
+			cancellationToken.ThrowIfCancellationRequested();
+			// An item whose framing changed is rendered again too.
+			if (cmsItem.Dirty || cmsItem.ReferencesAnyResources(renderedResources)) {
+				try {
+					renderer.RenderCMSItem(cmsItem);
+				} catch (OperationCanceledException) {
+					throw;
+				} catch (Exception error) {
+					ReportFailure($"Failed to render CMS item '{cmsItem.Slug}'.", error);
+					if (!options.FaultTolerant)
+						throw;
+				}
+			}
+		}
+	}
+
+	/// <summary>Downloads a page, its files and the child pages and child databases that <see cref="ShouldDownloadChild" /> selects.</summary>
+	protected async Task<LocalNotionResource[]> DownloadPageContentAsync(
+		string pageID, DateTime? knownNotionLastEditTime, DownloadOptions options, CancellationToken cancellationToken
 	) {
 		// A download that no pull session spans is a pull session of its own.
 		using var pull = BeginPull();
@@ -381,7 +434,7 @@ public class NotionSyncOrchestrator {
 			var oldChildResources = Repository.Resources.GetChildren(pageID).ToArray();
 			var pageDifferent = containsPage && localPage.LastEditedOn != knownNotionLastEditTime;
 			var wasPrematurelySynced = containsPage && !pageDifferent && knownNotionLastEditTime.HasValue
-				&& Math.Abs((localPage.LastSyncedOn - localPage.LastEditedOn).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
+				&& WasSyncedInEditMinute(localPage);
 			// A cleared authored override needs the body for automatic derivation, even if
 			// its former cached graph is unavailable. Other cache decisions stay unchanged.
 			var clearedKeywordsNeedBody = containsPage && localPage.CMSProperties?.Keywords is { Length: > 0 } && notionPage != null &&
@@ -654,8 +707,8 @@ public class NotionSyncOrchestrator {
 
 			#region Download any child pages
 
-			// Bring every child page up to date.
-			foreach (var childPage in childPages) {
+			// Bring the child pages up to date that the subclass selects.
+			foreach (var childPage in childPages.Where(child => ShouldDownloadChild(child.Item1))) {
 				// We call download to sub-pages but with rendering off, only top-level will ever render itself and all children
 				var subPageDownloads = await DownloadPageAsync(childPage.Item1, childPage.Item2, DownloadOptions.WithoutRender(options), cancellationToken);
 				downloadedResources.AddRange(subPageDownloads);
@@ -671,8 +724,8 @@ public class NotionSyncOrchestrator {
 
 			#region Download any child databases
 
-			// Bring every child database up to date.
-			foreach (var childDatabase in childDatabases) {
+			// Bring the child databases up to date that the subclass selects.
+			foreach (var childDatabase in childDatabases.Where(child => ShouldDownloadChild(child.Item1))) {
 				// We download child database but with rendering off, only top-level will ever render itself and all children
 				var subPageDownloads = await DownloadDatabaseAsync(childDatabase.Item1, childDatabase.Item2, DownloadOptions.WithoutRender(options), cancellationToken);
 				downloadedResources.AddRange(subPageDownloads);
@@ -702,45 +755,8 @@ public class NotionSyncOrchestrator {
 			#region Render page and child-pages
 
 			// The downloads of children are started without rendering, so the download above them renders their pages with its own.
-			if (options.Render) {
-				var renderer = new RenderingManager(Repository, Logger);
-				using var renderBatch = renderer.BeginBatch();
-				var renderableResources = LocalNotionHelper.FilterRenderableResources(downloadedResources).ToArray();
-				var pendingIds = renderableResources.Select(resource => resource.ID).ToHashSet();
-				var pendingCms = Repository.CMSItems.Where(item => item.ReferencesAnyResources(pendingIds)).ToArray();
-				renderer.PrepareRenderPaths(pendingIds, options.RenderType, pendingCms, options.FaultTolerant, cancellationToken);
-
-				// render pages
-				foreach (var renderableResource in renderableResources) {
-					cancellationToken.ThrowIfCancellationRequested();
-					try {
-						renderer.RenderLocalResource(renderableResource.ID, options.RenderType, options.RenderMode);
-					} catch (OperationCanceledException) {
-						throw;
-					} catch (Exception error) {
-						ReportFailure($"Failed to render page '{renderableResource.Title}' ({renderableResource.ID}).", error);
-						if (!options.FaultTolerant)
-							throw;
-					}
-				}
-
-				// Render CMS items
-				var renderedResources = renderableResources.Select(x => x.ID).ToHashSet();
-				foreach (var cmsItem in Repository.CMSItems) {
-					cancellationToken.ThrowIfCancellationRequested();
-					if (cmsItem.ReferencesAnyResources(renderedResources)) {
-						try {
-							renderer.RenderCMSItem(cmsItem);
-						} catch (OperationCanceledException) {
-							throw;
-						} catch (Exception error) {
-							ReportFailure($"Failed to render CMS item '{cmsItem.Slug}'.", error);
-							if (!options.FaultTolerant)
-								throw;
-						}
-					}
-				}
-			}
+			if (options.Render)
+				RenderDownloads(downloadedResources, options, cancellationToken);
 
 			#endregion
 		}
@@ -1020,6 +1036,14 @@ public class NotionSyncOrchestrator {
 		}
 		return null;
 	}
+
+	/// <summary>
+	/// Whether a page or database was synced within <see cref="Constants.PrematureSyncThreshholdSec" /> of its last edit. Notion stamps edits to the
+	/// minute, so an edit later in that minute keeps the same time and only this tells that the stored copy may be older than Notion's.
+	/// </summary>
+	/// <remarks>The sync time is UTC and Notion's edit time is local, so both are compared as UTC.</remarks>
+	protected static bool WasSyncedInEditMinute(LocalNotionEditableResource resource)
+		=> Math.Abs((resource.LastSyncedOn.ToUniversalTime() - resource.LastEditedOn.ToUniversalTime()).TotalSeconds) <= Constants.PrematureSyncThreshholdSec;
 
 	/// <summary>Gives a name that no resource of the repository has, which is the given name or that name followed by a number.</summary>
 	protected string CalculateUniqueResourceName(string resourceName) {

@@ -65,7 +65,7 @@ public class LocalNotionHelper {
 		localNotionPage.LastEditedOn = notionPage.LastEditedTime;
 		localNotionPage.CreatedOn = notionPage.CreatedTime;
 		localNotionPage.Title = notionPage.GetTextTitle().ToValueWhenNullOrEmpty(Constants.DefaultResourceTitle);
-		localNotionPage.Name = CalculatePageName(notionPage.Id, localNotionPage.Title); // note: this is made unique by NotionSyncOrchestrator
+		localNotionPage.Name = CalculatePageName(notionPage.Id, localNotionPage.Title); // note: this is made unique by SyncOrchestratorBase
 		localNotionPage.Cover = notionPage.Cover != null ? ParseCoverUrl(notionPage.Cover, out _) : null;
 		localNotionPage.Keywords = Array.Empty<string>();
 		if (notionPage.Icon != null) {
@@ -105,7 +105,7 @@ public class LocalNotionHelper {
 		localNotionDatabase.LastEditedOn = notionDatabase.LastEditedTime;
 		localNotionDatabase.CreatedOn = notionDatabase.CreatedTime;
 		localNotionDatabase.Title = notionDatabase.GetTextTitle().ToValueWhenNullOrEmpty(Constants.DefaultResourceTitle);
-		localNotionDatabase.Name = CalculatePageName(notionDatabase.Id, localNotionDatabase.Title); // note: this is made unique by NotionSyncOrchestrator
+		localNotionDatabase.Name = CalculatePageName(notionDatabase.Id, localNotionDatabase.Title); // note: this is made unique by SyncOrchestratorBase
 		localNotionDatabase.Cover = notionDatabase.Cover != null ? ParseCoverUrl(notionDatabase.Cover, out _) : null;
 		localNotionDatabase.Keywords = Array.Empty<string>();
 		if (notionPrimaryDataSource.Icon != null) {

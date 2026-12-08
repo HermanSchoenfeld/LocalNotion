@@ -204,6 +204,16 @@ public class SynchronizedLocalNotionRepository : LocalNotionRepositoryDecorator,
 			return base.RemoveRedirect(from);
 	}
 
+	public override DateTime? GetDatabaseSyncTime(string databaseID) {
+		using (EnterReadScope())
+			return base.GetDatabaseSyncTime(databaseID);
+	}
+
+	public override void RecordDatabaseSync(string databaseID, DateTime startedOn) {
+		using (EnterWriteScope())
+			base.RecordDatabaseSync(databaseID, startedOn);
+	}
+
 	public ReadScope EnterReadScope() => _syncObj.EnterReadScope();
 
 	public WriteScope EnterWriteScope() => _syncObj.EnterWriteScope();
