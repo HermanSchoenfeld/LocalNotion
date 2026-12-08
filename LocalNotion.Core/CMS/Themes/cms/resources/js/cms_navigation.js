@@ -66,10 +66,12 @@
     root.classList.add('ln-navigation');
 
     // A file, a download, a link into the page itself and a link that the CMS sets apart load as before. A link into the same page jumps
-    // as the browser does, which the tabs and the article navigation listen to.
+    // as the browser does, which the tabs and the article navigation listen to. A Bootstrap toggle and a bare "#" link, such as the filters
+    // of a gallery, are buttons of the page and no visit at all.
     function ignoreVisit(url, context) {
         var element = context && context.el;
-        if (element && (element.closest('[data-no-swup]') || element.hasAttribute('download') || configuration.ignore && element.matches(configuration.ignore)))
+        if (element && (element.closest('[data-no-swup]') || element.hasAttribute('download') || element.hasAttribute('data-bs-toggle') ||
+            element.getAttribute('href') === '#' || configuration.ignore && element.matches(configuration.ignore)))
             return true;
         var target;
         try { target = new URL(url, window.location.href); } catch (error) { return true; }
