@@ -8,6 +8,7 @@
 
 #if CleanHTML
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using AngleSharp.Dom;
 using AngleSharp.Html;
@@ -20,6 +21,9 @@ namespace LocalNotion.Core;
 internal class CleanHtmlFormatter : HtmlMarkupFormatter {
 
 	#region Fields
+
+	// Whether the children of an element may be reindented, worked out once for each element of the document that the formatter writes.
+	private readonly Dictionary<IElement, bool> _formattable = new(ReferenceEqualityComparer.Instance);
 
 	private String _indentString;
 
@@ -107,14 +111,29 @@ internal class CleanHtmlFormatter : HtmlMarkupFormatter {
 
 	#region Helpers
 
-	private static bool CanFormatChildren(IElement element) {
-		for (var current = element; current != null; current = current.ParentElement) {
-			if (!IsStructural(current.TagName) || current.ChildNodes.OfType<IText>().Any(text => !String.IsNullOrWhiteSpace(text.Data)))
-				return false;
-			if (current.Children.Any(child => IsInline(child.TagName)))
+	private bool CanFormatChildren(IElement element) {
+		// An element's children are reindented when it and every element above it hold structural markup alone. The answer of each element is kept,
+		// because the formatter asks it for every node that the element holds.
+		if (element == null)
+			return false;
+		if (!_formattable.TryGetValue(element, out var result)) {
+			result = HoldsStructureOnly(element) && (element.ParentElement == null || CanFormatChildren(element.ParentElement));
+			_formattable.Add(element, result);
+		}
+		return result;
+	}
+
+	private static bool HoldsStructureOnly(IElement element) {
+		// No prose and no inline element among the children. The child list is read by index, because enumerating it copies it.
+		if (!IsStructural(element.TagName))
+			return false;
+		var children = element.ChildNodes;
+		for (var index = 0; index < children.Length; index++) {
+			var child = children[index];
+			if (child is IText text && !String.IsNullOrWhiteSpace(text.Data) || child is IElement childElement && IsInline(childElement.TagName))
 				return false;
 		}
-		return element != null;
+		return true;
 	}
 
 	private static bool IsStructural(string name)
