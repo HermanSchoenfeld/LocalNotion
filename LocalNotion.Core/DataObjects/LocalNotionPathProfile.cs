@@ -33,6 +33,17 @@ public class LocalNotionPathProfile {
 	public string RegistryPathR { get; set; } = Constants.DefaultRegistryFolderName + "/" + Constants.DefaultRegistryFileName;
 
 	/// <summary>
+	/// The path to the LASTSYNC file, beside the registry, relative to the repository.
+	/// </summary>
+	[JsonIgnore]
+	public string LastSyncPathR {
+		get {
+			var registry = RegistryPathR.Replace('\\', '/');
+			return registry[..(registry.LastIndexOf('/') + 1)] + Constants.LastSyncFileName;
+		}
+	}
+
+	/// <summary>
 	/// Prefix to urls when generating links
 	/// </summary>
 	[JsonProperty("base_url")]

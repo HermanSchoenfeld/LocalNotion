@@ -37,6 +37,13 @@ public class PathResolver : IPathResolver {
 			_ => throw new NotSupportedException($"{pathType}")
 		};
 
+	public string GetLastSyncFilePath(FileSystemPathType pathType)
+		=> pathType switch {
+			FileSystemPathType.Relative => PathProfile.LastSyncPathR,
+			FileSystemPathType.Absolute => Path.GetFullPath(PathProfile.LastSyncPathR, RepositoryPath),
+			_ => throw new NotSupportedException($"{pathType}")
+		};
+
 	public string GetRepositoryPath(FileSystemPathType pathType)
 		=> pathType switch {
 			FileSystemPathType.Relative => PathProfile.RepositoryPathR,

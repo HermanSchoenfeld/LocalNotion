@@ -14,8 +14,8 @@ using Sphere10.Framework;
 namespace LocalNotion.Core;
 
 /// <summary>
-/// Writes the .gitignore of a new git-enabled repository. Local Notion's own state (the registry, downloaded objects, graphs, properties and
-/// logs) is rebuilt by a sync and stays out of git; the themes and rendered content are kept, as is the NGINX configuration hosts serve from.
+/// Writes the .gitignore of a new git-enabled repository. Local Notion's own state (the registry, the LASTSYNC file, downloaded objects, graphs,
+/// properties and logs) is rebuilt by a sync and stays out of git; the themes and rendered content are kept, as is the NGINX configuration hosts serve from.
 /// </summary>
 public static class GitIgnoreGenerator {
 
@@ -24,6 +24,7 @@ public static class GitIgnoreGenerator {
 		var lines = new List<string> {
 			"# Local Notion state, rebuilt by a sync; themes are kept",
 			Entry(pathProfile.RegistryPathR, false),
+			Entry(pathProfile.LastSyncPathR, false),
 			Entry(pathProfile.ObjectsPathR, true),
 			Entry(pathProfile.GraphsPathR, true),
 			Entry(pathProfile.PropertiesPathR, true),

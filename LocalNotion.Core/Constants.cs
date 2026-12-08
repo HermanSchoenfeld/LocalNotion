@@ -39,6 +39,7 @@ public static class Constants {
 	public const string DefaultTheme = "default";
 	public const string DefaultRegistryFolderName = ".localnotion";
 	public const string DefaultRegistryFileName = "registry.json";
+	public const string LastSyncFileName = "LASTSYNC";
 	public const string ThemeInfoFileName = ".config.json";
 	public const string DefaultObjectsFolderName = "objects";
 	public const string DefaultPropertiesFolderName = "properties";

@@ -25,6 +25,14 @@ public interface IPathResolver {
 	string GetRegistryFilePath(FileSystemPathType pathType);
 
 	/// <summary>
+	/// Gets the path to the LASTSYNC file beside the registry, which records when each database was last pulled. When <paramref name="pathType" /> is
+	/// <see cref="FileSystemPathType.Relative"/> the path is relative to the repository folder.
+	/// </summary>
+	/// <param name="pathType">Absolute or Relative</param>
+	/// <returns>Path to the LASTSYNC file</returns>
+	string GetLastSyncFilePath(FileSystemPathType pathType);
+
+	/// <summary>
 	/// Gets the path to the repository folder. When <paramref name="pathType" /> is <see cref="FileSystemPathType.Relative"/> the path is relative to
 	/// the registry folder (i.e. typically a ".localnotion" subfolder within the repository).
 	/// </summary>

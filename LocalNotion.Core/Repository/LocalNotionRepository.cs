@@ -6,6 +6,7 @@
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
+using Newtonsoft.Json;
 using Notion.Client;
 using Sphere10.Framework;
 using Sphere10.Framework.Data;
@@ -32,6 +33,9 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 	private ResourceRepository _resources;
 	private readonly MulticastLogger _logger;
 	private readonly string _registryPath;
+	// The LASTSYNC file, read when a pull first asks for it and written after the registry.
+	private LocalNotionSyncRecord _syncRecord;
+	private bool _syncRecordChanged;
 	private bool _disposed;
 
 	public LocalNotionRepository(string registryFile, ILogger logger = null) {
@@ -379,6 +383,12 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		await SaveInternal_PersistPhase(registryFile);
 		await SaveInternal_OverwritePhase(registryFile);
 		await SaveInternal_CleanPhase(registryFile);
+
+		// The registry is saved first, so LASTSYNC never records a pull whose results are not on disk.
+		if (_syncRecordChanged) {
+			await Task.Run(() => _syncRecord.Save(Paths.GetLastSyncFilePath(FileSystemPathType.Absolute)));
+			_syncRecordChanged = false;
+		}
 	}
 
 	public void UpdateGitSettings(bool? enabled = null, bool? push = null) {
@@ -466,7 +476,8 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		if (File.Exists(sitemap))
 			File.Delete(sitemap);
 		Registry.UnregisteredCMS = null;
-		Registry.DatabaseSyncs.Remove(databaseID);
+		if (SyncRecord.Databases.Remove(databaseID))
+			_syncRecordChanged = true;
 		RequiresSave = true;
 		return new CMSDatabaseRemoval(resources.Union(files).ToArray(), items);
 	}
@@ -495,8 +506,9 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			await Task.Run(() => _graphs.Clear());
 			await Task.Run(() => _resources.Clear());
 			// Nothing pulled is left, so the next pull of every database reads all of it.
-			if (Registry.DatabaseSyncs.Count > 0) {
-				Registry.DatabaseSyncs.Clear();
+			if (SyncRecord.Databases.Count > 0) {
+				SyncRecord.Databases.Clear();
+				_syncRecordChanged = true;
 				RequiresSave = true;
 			}
 			if (RequiresSave)
@@ -616,14 +628,36 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 	/// <inheritdoc />
 	public DateTime? GetDatabaseSyncTime(string databaseID) {
 		CheckLoaded();
-		return Registry.DatabaseSyncs.TryGetValue(LocalNotionHelper.SanitizeObjectID(databaseID), out var startedOn) ? startedOn : null;
+		return SyncRecord.Databases.TryGetValue(LocalNotionHelper.SanitizeObjectID(databaseID), out var startedOn) ? startedOn : null;
 	}
 
 	/// <inheritdoc />
 	public void RecordDatabaseSync(string databaseID, DateTime startedOn) {
 		CheckLoaded();
-		Registry.DatabaseSyncs[LocalNotionHelper.SanitizeObjectID(databaseID)] = startedOn.ToUniversalTime();
+		SyncRecord.Databases[LocalNotionHelper.SanitizeObjectID(databaseID)] = startedOn.ToUniversalTime();
+		_syncRecordChanged = true;
 		RequiresSave = true;
+	}
+
+	/// <summary>
+	/// The LASTSYNC file. A repository without one, or with one that cannot be read, has never been synced, and gets an empty file.
+	/// </summary>
+	private LocalNotionSyncRecord SyncRecord {
+		get {
+			if (_syncRecord is not null)
+				return _syncRecord;
+			var file = Paths.GetLastSyncFilePath(FileSystemPathType.Absolute);
+			if (File.Exists(file)) {
+				try {
+					return _syncRecord = LocalNotionSyncRecord.Load(file);
+				} catch (JsonException error) {
+					Logger.Warning($"The LASTSYNC file could not be read, so every database is pulled in full: {error.Message}");
+				}
+			}
+			_syncRecord = new LocalNotionSyncRecord();
+			_syncRecord.Save(file);
+			return _syncRecord;
+		}
 	}
 
 	#endregion

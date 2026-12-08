@@ -15,10 +15,10 @@ using Newtonsoft.Json.Linq;
 namespace LocalNotion.Core;
 
 public class LocalNotionRegistry {
+	private const string LegacyDatabaseSyncsProperty = "database_syncs";
 	private IList<LocalNotionResource> _resources = new List<LocalNotionResource>();
 	private IDictionary<string, CMSItem> _cmsRenders = new Dictionary<string, CMSItem>();
 	private IDictionary<string, LocalNotionRedirect> _redirects = new Dictionary<string, LocalNotionRedirect>(StringComparer.Ordinal);
-	private IDictionary<string, DateTime> _databaseSyncs = new Dictionary<string, DateTime>(StringComparer.Ordinal);
 
 	[JsonProperty("version")]
 	public int Version { get; set; } = 1;
@@ -78,15 +78,6 @@ public class LocalNotionRegistry {
 		set => _redirects = (value ?? []).ToDictionary(x => x.From, StringComparer.Ordinal);
 	}
 
-	/// <summary>
-	/// When the last complete pull of each database started, in UTC, by database ID. A fast pull reads from Notion only what changed after it.
-	/// </summary>
-	[JsonProperty("database_syncs")]
-	public IDictionary<string, DateTime> DatabaseSyncs {
-		get => _databaseSyncs;
-		set => _databaseSyncs = new Dictionary<string, DateTime>(value ?? new Dictionary<string, DateTime>(), StringComparer.Ordinal);
-	}
-
 	[JsonExtensionData]
 	public IDictionary<string, JToken> AdditionalData { get; set; }
 
@@ -112,13 +103,12 @@ public class LocalNotionRegistry {
 	// A registry without redirects keeps its existing shape.
 	public bool ShouldSerializeRedirects() => _redirects.Count > 0;
 
-	// A registry that no database was pulled into keeps its existing shape.
-	public bool ShouldSerializeDatabaseSyncs() => _databaseSyncs.Count > 0;
-
 	public static LocalNotionRegistry Load(string registryFile) {
 		var registry = JsonConvert.DeserializeObject<LocalNotionRegistry>(File.ReadAllText(registryFile));
 		if (registry is null)
 			throw new JsonSerializationException("The registry must contain a JSON object.");
+		// Builds of 8 December 2026 kept the times of database syncs here. They live in the LASTSYNC file now, so the next save drops them.
+		registry.AdditionalData?.Remove(LegacyDatabaseSyncsProperty);
 		return registry;
 	}
 

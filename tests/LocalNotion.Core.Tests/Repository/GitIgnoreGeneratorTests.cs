@@ -21,7 +21,7 @@ public class GitIgnoreGeneratorTests {
 	public void TheRegistryAndSyncedStateAreIgnoredWhileThemesAreKept() {
 		var lines = Lines(GitIgnoreGenerator.Generate(new LocalNotionPathProfile()));
 		Assert.That(lines, Is.SupersetOf(new[] {
-			"/.localnotion/registry.json", "/.localnotion/objects/", "/.localnotion/graphs/", "/.localnotion/properties/", "/.localnotion/logs/",
+			"/.localnotion/registry.json", "/.localnotion/LASTSYNC", "/.localnotion/objects/", "/.localnotion/graphs/", "/.localnotion/properties/", "/.localnotion/logs/",
 			"/.localnotion/nginx/logs/"
 		}));
 		Assert.That(lines.Any(line => line.Contains("themes") && !line.StartsWith("#")), Is.False, "Themes stay in git.");
@@ -34,6 +34,12 @@ public class GitIgnoreGeneratorTests {
 		var lines = Lines(GitIgnoreGenerator.Generate(profile));
 		Assert.That(lines, Does.Contain("/state/objects/"));
 		Assert.That(lines.Any(line => line.Contains("shared/graphs")), Is.False);
+	}
+
+	[Test]
+	public void TheLastSyncFileIsIgnoredBesideTheRegistry() {
+		var profile = new LocalNotionPathProfile { RegistryPathR = @"state\site.json" };
+		Assert.That(Lines(GitIgnoreGenerator.Generate(profile)), Does.Contain("/state/LASTSYNC"));
 	}
 
 	private static string[] Lines(string text) => text.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);

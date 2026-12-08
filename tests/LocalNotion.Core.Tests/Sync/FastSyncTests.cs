@@ -285,6 +285,55 @@ public class FastSyncTests {
 		Assert.That(_repository.GetDatabaseSyncTime(_databaseID), Is.EqualTo(recorded));
 	}
 
+	/// <summary>The record is kept in the LASTSYNC file, not the registry, and a reopened repository reads it from there.</summary>
+	[Test]
+	public async Task RecordIsKeptInTheLastSyncFile() {
+		var recorded = _repository.GetDatabaseSyncTime(_databaseID);
+		var file = JsonConvert.DeserializeObject<Dictionary<string, Dictionary<string, DateTime>>>(await File.ReadAllTextAsync(LastSyncFile));
+		Assert.That(file["databases"][LocalNotionHelper.SanitizeObjectID(_databaseID)], Is.EqualTo(recorded));
+		Assert.That(await File.ReadAllTextAsync(RegistryFile), Does.Not.Contain("database_syncs"));
+		await Reopen();
+		Assert.That(_repository.GetDatabaseSyncTime(_databaseID), Is.EqualTo(recorded));
+	}
+
+	/// <summary>A pull that found nothing changed records its time in the LASTSYNC file and leaves the registry as it was, so git has nothing to commit.</summary>
+	[Test]
+	public async Task UnchangedPullLeavesTheRegistryAsItWas() {
+		var registry = await File.ReadAllBytesAsync(RegistryFile);
+		var lastSync = await File.ReadAllTextAsync(LastSyncFile);
+		await Pull();
+		Assert.That(await File.ReadAllBytesAsync(RegistryFile), Is.EqualTo(registry));
+		Assert.That(await File.ReadAllTextAsync(LastSyncFile), Is.Not.EqualTo(lastSync));
+	}
+
+	/// <summary>Without a LASTSYNC file the repository has never been synced: an empty file is created and the next pull reads everything.</summary>
+	[Test]
+	public async Task WithoutLastSyncFileTheRepositoryWasNeverSynced() {
+		_repository.Dispose();
+		File.Delete(LastSyncFile);
+		await Reopen();
+		Assert.That(_repository.GetDatabaseSyncTime(_databaseID), Is.Null);
+		Assert.That(File.Exists(LastSyncFile), Is.True);
+		await Pull();
+		Assert.That(_workspace.PageReads, Is.SupersetOf(new[] { _row1, _row2, _embedded, _deeper, _inToggle, _childRow }));
+		Assert.That(_workspace.Searches, Is.Zero);
+		Assert.That(_repository.GetDatabaseSyncTime(_databaseID), Is.Not.Null);
+	}
+
+	/// <summary>The record that builds of 8 December 2026 kept in the registry is not read, and the next save drops it.</summary>
+	[Test]
+	public async Task RecordInTheRegistryIsDropped() {
+		_repository.Dispose();
+		var registry = Newtonsoft.Json.Linq.JObject.Parse(await File.ReadAllTextAsync(RegistryFile));
+		registry["database_syncs"] = new Newtonsoft.Json.Linq.JObject { [LocalNotionHelper.SanitizeObjectID(_databaseID)] = "2026-12-08T15:35:07Z" };
+		await File.WriteAllTextAsync(RegistryFile, registry.ToString());
+		File.Delete(LastSyncFile);
+		await Reopen();
+		Assert.That(_repository.GetDatabaseSyncTime(_databaseID), Is.Null);
+		await Pull();
+		Assert.That(await File.ReadAllTextAsync(RegistryFile), Does.Not.Contain("database_syncs"));
+	}
+
 	/// <summary>Notion's local edit time and the UTC sync time are compared as UTC, so a sync in the minute of the edit is noticed in any time zone.</summary>
 	[Test]
 	public void SyncInTheEditMinuteIsNoticedAcrossTimeZones() {
@@ -301,6 +350,15 @@ public class FastSyncTests {
 		Assert.That(orchestrator.Failures, Is.Empty);
 		await _repository.SaveAsync();
 		return downloads;
+	}
+
+	private string RegistryFile => Path.Combine(_root, Constants.DefaultRegistryFolderName, Constants.DefaultRegistryFileName);
+
+	private string LastSyncFile => Path.Combine(_root, Constants.DefaultRegistryFolderName, Constants.LastSyncFileName);
+
+	private async Task Reopen() {
+		_repository.Dispose();
+		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.Open(_root);
 	}
 
 	private static string Id() => Guid.NewGuid().ToString();
