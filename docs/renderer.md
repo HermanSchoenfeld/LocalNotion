@@ -121,6 +121,13 @@ licenses/Sphere10.Framework.Web.VisualRenderer/, with dependency notices in its 
 subfolder. Preserve that directory in installers, containers and archives.
 Do not replace the renderer license with LocalNotion's GPL license.
 
+LocalNotion.Core embeds the website themes (`cms` and the other themes under
+`LocalNotion.Core/CMS/Themes`). Their third-party components, including the GPL or
+commercial Isotope, are listed in its
+[THIRD-PARTY-NOTICES.md](../LocalNotion.Core/CMS/Themes/THIRD-PARTY-NOTICES.md),
+which the build copies to `licenses/LocalNotion.Core/` with the Swup license under
+its `third-party` subfolder. Preserve that directory beside the renderer's.
+
 ## Building
 
 The renderer belongs to the Framework solution and shares Framework's version. By

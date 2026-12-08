@@ -234,11 +234,9 @@ public class CliCommandLineTests {
 	public void TheVersionIsTheProductWithTheInformationalVersion() {
 		// The program's texts are formatted by the started Framework, as the program starts it.
 		var informational = typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
-		using (StartLocalNotion()) {
-			var request = Parse("--version");
-			Assert.That(request.ErrorType, Is.EqualTo(CommandLineErrorType.Version));
-			Assert.That(request.Message, Is.EqualTo("Local Notion " + informational));
-		}
+		var request = Parse("--version");
+		Assert.That(request.ErrorType, Is.EqualTo(CommandLineErrorType.Version));
+		Assert.That(request.Message, Is.EqualTo("Local Notion " + informational));
 	}
 
 	/// <summary>Help, the version and a mistake are written to the error stream, and only the version ends with success.</summary>
@@ -262,14 +260,12 @@ public class CliCommandLineTests {
 		Console.SetError(error);
 
 		// Run the program with the line. None of these lines runs a command.
-		var exitCode = await Program.Main(line);
+		var exitCode = await LocalNotionFramework.RunProgramAsync(line);
 		Assert.That(exitCode, Is.EqualTo(expected));
 		Assert.That(output.ToString(), Is.Empty);
 
 		// The program wrote the answer of the line, with its product's texts.
-		using (StartLocalNotion()) {
-			Assert.That(error.ToString().Trim(), Is.EqualTo(Parse(line).Message));
-		}
+		Assert.That(error.ToString().Trim(), Is.EqualTo(Parse(line).Message));
 	}
 
 	/// <summary>
@@ -280,13 +276,11 @@ public class CliCommandLineTests {
 	[NonParallelizable]
 	public void AnswersOpenWithTheHeaderAndPutTheMistakesBeforeTheHelp() {
 		// The header is the version line, then the copyright of this year, as the started Framework formats them.
-		using (StartLocalNotion()) {
-			var header = Parse("--version").Message;
-			foreach (var line in new[] { new[] { "--help" }, ["pull"], [] }) {
-				var text = Parse(line).Message;
-				Assert.That(text, Does.StartWith(header + Environment.NewLine + "Copyright"), string.Join(" ", line));
-				Assert.That(text, Does.Contain($"2015 - {DateTime.Now.Year}{Environment.NewLine}"), string.Join(" ", line));
-			}
+		var header = Parse("--version").Message;
+		foreach (var line in new[] { new[] { "--help" }, ["pull"], [] }) {
+			var text = Parse(line).Message;
+			Assert.That(text, Does.StartWith(header + Environment.NewLine + "Copyright"), string.Join(" ", line));
+			Assert.That(text, Does.Contain($"2015 - {DateTime.Now.Year}{Environment.NewLine}"), string.Join(" ", line));
 		}
 
 		// The mistake of a pull comes before its usage.
@@ -295,16 +289,6 @@ public class CliCommandLineTests {
 
 		// An empty line lists the commands and says nothing is wrong.
 		Assert.That(Parse().Message, Does.Contain("pull").And.Not.Contain("is required"));
-	}
-
-	/// <summary>Starts the Framework as the program starts it, for the tests of its texts. Leaving the scope ends it.</summary>
-	private static IDisposable StartLocalNotion() {
-		var framework = Sphere10Framework.Instance
-			.Build()
-			.WithOptions(Sphere10FrameworkOptions.Default)
-			.UseAssemblyInfo(typeof(Program).Assembly)
-			.AddModule<CLI.ModuleConfiguration>();
-		return framework.Start();
 	}
 
 	/// <summary>Reads a command line as the program reads it.</summary>

@@ -272,17 +272,14 @@ public class OfflineWebsiteTests {
 		// The page is rendered by the started program, as the command line renders it.
 		await CreateWebsite(LocalNotionMode.Offline);
 		var page = AddArticle("Commented", "articles/topic/commented", Paragraph(("Commented body", null)));
-		string html, version;
-		using (StartLocalNotion()) {
-			version = Tools.Text.FormatEx("{ProductLongVersion}");
-			var manager = new RenderingManager(_repository);
-			using (manager.BeginBatch()) {
-				manager.PrepareRenderPaths([], cmsItems: _repository.CMSItems);
-				foreach (var item in _repository.CMSItems.ToArray())
-					manager.RenderCMSItem(item);
-			}
-			html = File.ReadAllText(Path.GetFullPath(_repository.CMSItems.Single(item => item.Slug == "articles/topic/commented").RenderPath, _root));
+		var version = Tools.Text.FormatEx("{ProductLongVersion}");
+		var manager = new RenderingManager(_repository);
+		using (manager.BeginBatch()) {
+			manager.PrepareRenderPaths([], cmsItems: _repository.CMSItems);
+			foreach (var item in _repository.CMSItems.ToArray())
+				manager.RenderCMSItem(item);
 		}
+		var html = File.ReadAllText(Path.GetFullPath(_repository.CMSItems.Single(item => item.Slug == "articles/topic/commented").RenderPath, _root));
 
 		// The product's own name, version and address, then the page's document and times.
 		Assert.That(version, Does.Match(@"^\d+\.\d+\.\d+\.\d+$"));
@@ -383,14 +380,5 @@ public class OfflineWebsiteTests {
 	}
 
 	/// <summary>An identifier as Notion gives a page, a block or an upload.</summary>
-	/// <summary>Starts the Framework as the program starts it, so that the product's tokens name Local Notion. Leaving the scope ends it.</summary>
-	private static IDisposable StartLocalNotion()
-		=> Sphere10Framework.Instance
-			.Build()
-			.WithOptions(Sphere10FrameworkOptions.Default)
-			.UseAssemblyInfo(typeof(Program).Assembly)
-			.AddModule<CLI.ModuleConfiguration>()
-			.Start();
-
 	private static string NewID() => Guid.NewGuid().ToString("D");
 }

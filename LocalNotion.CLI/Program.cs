@@ -57,15 +57,8 @@ public static partial class Program {
 		// Keep what Newtonsoft.Json reaches by reflection in a native build. An ordinary build is not affected.
 		AOTFixes.Retain();
 
-		// The Framework describes this assembly's product under any host, so the command line's texts carry its product tokens.
-		var framework = Sphere10Framework.Instance
-			.Build()
-			.WithOptions(Sphere10FrameworkOptions.Default)
-			.UseAssemblyInfo(typeof(Program).Assembly)
-			.AddModule<ModuleConfiguration>();
-
 		// Run the command line while the Framework is started. Leaving the block ends it, whatever the command did.
-		using (framework.Start()) {
+		using (BuildFramework().Start()) {
 			// Break and CTRL-C cancel the command instead of ending the process at once.
 			Console.CancelKeyPress += (sender, args) => {
 				Console.WriteLine("Cancelling");
@@ -100,6 +93,19 @@ public static partial class Program {
 			};
 		}
 	}
+
+	/// <summary>
+	/// Composes the Framework that the program runs in. It describes this assembly's product under any host, so the command line's texts carry its
+	/// product tokens, and the renderer's and the content library's modules build the chain of theme providers that rendering reads.
+	/// </summary>
+	public static Sphere10FrameworkBuilder BuildFramework()
+		=> Sphere10Framework.Instance
+			.Build()
+			.WithOptions(Sphere10FrameworkOptions.Default)
+			.UseAssemblyInfo(typeof(Program).Assembly)
+			.AddModule<Sphere10.Framework.Web.VisualRenderer.ModuleConfiguration>()
+			.AddModule<LocalNotion.Core.ModuleConfiguration>()
+			.AddModule<ModuleConfiguration>();
 
 	private static string GetDefaultRepoFolder()
 		=> System.IO.Path.Combine(Environment.CurrentDirectory);

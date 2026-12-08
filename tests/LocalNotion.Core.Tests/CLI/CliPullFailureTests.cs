@@ -149,7 +149,7 @@ public class CliPullFailureTests {
 
 		// Rendering everything and removing nothing run the whole way from their lines, on a repository without pages.
 		foreach (var line in new[] { new[] { "render", "--all", "--path", _root }, new[] { "remove", "--path", _root } }) {
-			var (code, text) = await Capture(() => Program.Main(line));
+			var (code, text) = await Capture(() => LocalNotionFramework.RunProgramAsync(line));
 			Assert.That(code, Is.Zero, string.Join(" ", line) + Environment.NewLine + text);
 		}
 	}

@@ -12,9 +12,9 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using LocalNotion.Core;
-using Microsoft.Extensions.FileProviders;
 using NUnit.Framework;
 using Sphere10.Framework;
+using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
@@ -162,34 +162,24 @@ public class RepositoryThemeDeploymentTests {
 		}
 	}
 
-	private static Dictionary<string, byte[]> ReadEmbeddedFiles() {
-		var files = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-		using var archive = Sphere10.Framework.Web.VisualRenderer.EmbeddedThemes.OpenArchive();
-		foreach (var entry in archive.Entries) {
-			if (entry.Name.Length == 0)
-				continue;
-			using var source = entry.Open();
-			using var buffer = new MemoryStream();
-			source.CopyTo(buffer);
-			files.Add(entry.FullName, buffer.ToArray());
-		}
-		ReadDirectory(new ManifestEmbeddedFileProvider(typeof(CMSDatabaseTemplate).Assembly, "CMS/Themes"), "");
-		return files;
+	[Test]
+	public void TheStartedChainHoldsTheWebsiteThemesInFrontOfTheBuiltInOnes() {
+		// Local Notion's link answers for its website themes and passes the renderer's names on to the built-in themes.
+		var themes = ThemeCatalog.FrameworkThemes;
+		Assert.That(themes, Is.TypeOf<CMSThemeProvider>());
+		Assert.That(themes.Next, Is.TypeOf<BuiltInThemeProvider>());
+		Assert.That(themes.Next.Next, Is.Null);
+		Assert.That(themes.GetThemeNames(), Does.Contain("cms").And.Contain("navbar_refined").And.Contain("default").And.Contain("embedded"));
+		Assert.That(themes.Next.GetThemeNames(), Does.Not.Contain("cms").And.Not.Contain("page_minimalist"));
+		Assert.That(themes.ReadTheme("default"), Is.EqualTo(themes.Next.ReadTheme("default")));
+		Assert.That(themes.ReadTheme("no_such_theme"), Is.Null);
+	}
 
-		void ReadDirectory(IFileProvider provider, string directory) {
-			foreach (var entry in provider.GetDirectoryContents(string.IsNullOrEmpty(directory) ? "/" : directory)) {
-				var path = string.IsNullOrEmpty(directory) ? entry.Name : directory + "/" + entry.Name;
-				if (entry.IsDirectory) {
-					ReadDirectory(provider, path);
-					continue;
-				}
-				using var source = entry.CreateReadStream();
-				using var buffer = new MemoryStream();
-				source.CopyTo(buffer);
-				// Renderer templates deploy first and an existing file is never replaced, so the renderer's entry wins a shared path.
-				if (!files.ContainsKey(path))
-					files.Add(path, buffer.ToArray());
-			}
-		}
+	// Every file of every theme of the started chain, named below the themes folder.
+	private static Dictionary<string, byte[]> ReadEmbeddedFiles() {
+		var themes = ThemeCatalog.FrameworkThemes;
+		return themes.GetThemeNames()
+			.SelectMany(theme => themes.ReadTheme(theme).Select(file => (Name: theme + "/" + file.Key, Bytes: file.Value)))
+			.ToDictionary(file => file.Name, file => file.Bytes, StringComparer.Ordinal);
 	}
 }

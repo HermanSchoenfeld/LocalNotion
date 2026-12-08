@@ -297,7 +297,7 @@ public class CliCreateCMSTests {
 	private Task<(int ExitCode, string Output)> Parse(params string[] arguments) {
 		// A line that runs no cms command, such as help or a mistake, is answered by the program itself and needs no client.
 		if (!Program.LocalNotionCommandLine.TryParse(arguments, out Program.CMSCommandArguments cms, out _))
-			return Capture(() => Program.Main(arguments));
+			return Capture(() => LocalNotionFramework.RunProgramAsync(arguments));
 
 		// Run the cms command that the line names, as the program does, with the client of the test.
 		return Capture(() => Program.ExecuteCommandAsync(cms, (command, token) => Program.ExecuteCMSCommandAsync(command, token, CreateClient)));

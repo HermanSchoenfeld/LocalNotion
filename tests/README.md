@@ -91,9 +91,15 @@ Browser screenshots are a separate diagnostic step using the retained copies. NU
 ## Renderer package integration
 
 LocalNotion consumes `Sphere10.Framework.Web.VisualRenderer` from its NuGet package,
-or from Framework source when built with `-p:UseSphere10FrameworkSource=true`. Renderer tests live in Framework's
-`tests/Sphere10.Framework.Web.VisualRenderer.Tests` project. Tests in this solution
-verify Notion projection, persistence and repository rendering.
+or from Framework source when built with `-p:UseSphere10FrameworkSource=true`. Tests of the renderer and its
+built-in themes live in Framework's `tests/Sphere10.Framework.Web.VisualRenderer.Tests` project. Tests in this solution
+verify Notion projection, persistence and repository rendering, and `Rendering/Themes` and `Rendering/Html` render
+the website themes that `CMSThemeProvider` puts in front of the built-in ones.
+
+`LocalNotionFramework` starts the Framework once for the whole assembly, as the CLI composes it, because renderers
+read their themes from the started Framework. A CLI test runs the program through
+`LocalNotionFramework.RunProgramAsync`, which ends the tests' Framework while the program starts its own. Tests named
+before the Framework starts, such as a `TestCaseSource`, build their provider chain themselves.
 
 ## Repository path compatibility
 

@@ -1,0 +1,23 @@
+<section class="ln-library ln-library-listing" data-ln-library="{library_key}" data-ln-library-current="{library_current}" data-ln-library-url="{library_url}">
+    <link rel="stylesheet" href="{theme://resources/css/library.css}">
+    <div class="ln-library-bar">
+        <button type="button" class="ln-library-bar-topics" aria-expanded="false">
+            <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
+                <path fill-rule="evenodd" d="M2.5 12a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5" />
+            </svg>
+            <span>Browse topics</span>
+        </button>
+    </div>
+    <div class="ln-library-layout ln-library-no-rail">
+        {include://library_sidebar.inc}
+        <div class="ln-library-main" data-ln-navigation-animate>
+            <div class="ln-library-page">
+                {header}
+                {summaries}
+            </div>
+        </div>
+    </div>
+    <div class="ln-library-backdrop"></div>
+    {index}
+    <script defer src="{theme://resources/js/library.js}"></script>
+</section>

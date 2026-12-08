@@ -308,7 +308,7 @@ public class CliGitConfigurationTests {
 	private JObject ReadRegistry() => JObject.Parse(File.ReadAllText(_registryPath));
 
 	private Task<(int ExitCode, string Output)> Parse(params string[] arguments)
-		=> Capture(() => Program.Main(arguments));
+		=> Capture(() => LocalNotionFramework.RunProgramAsync(arguments));
 
 	private static async Task<(int ExitCode, string Output)> Capture(Func<Task<int>> operation) {
 		using var output = new StringWriter();

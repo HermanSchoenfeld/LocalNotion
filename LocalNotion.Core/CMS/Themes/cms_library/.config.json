@@ -1,0 +1,18 @@
+{
+  "type": "html",
+  "base": "cms",
+  "online_url": "https://cdn.jsdelivr.net/gh/sphere10/cdn/local-notion/themes/cms_library",
+  "tokens": {
+    "library_key": { "offline": "", "online": "" },
+    "library_current": { "offline": "", "online": "" },
+    "library_url": { "offline": "", "online": "" },
+    "library_title": { "offline": "", "online": "" },
+    "library_heading": { "offline": "", "online": "" },
+    "library_lead": { "offline": "", "online": "" },
+    "navigation": { "offline": "", "online": "" },
+    "index": { "offline": "", "online": "" },
+    "header": { "offline": "", "online": "" },
+    "summaries": { "offline": "", "online": "" },
+    "breadcrumb": { "offline": "", "online": "" }
+  }
+}

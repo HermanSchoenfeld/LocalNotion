@@ -200,7 +200,7 @@ public class CliThemeHostingTests {
 		Console.SetError(output);
 
 		// Run the program with the line.
-		var exitCode = await Program.Main(arguments);
+		var exitCode = await LocalNotionFramework.RunProgramAsync(arguments);
 		return (exitCode, output.ToString());
 	}
 

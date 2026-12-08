@@ -1,0 +1,639 @@
+/*
+ * Copyright (c) Herman Schoenfeld 2018 - Present. All rights reserved. (https://sphere10.com)
+ * Author: Herman Schoenfeld <herman@sphere10.com>
+ *
+ * Distributed under the MIT software license, see the accompanying file
+ * LICENSE or visit https://opensource.org/license/mit.
+ *
+ * This notice must not be removed when duplicating this file or its contents, in whole or in part.
+ */
+
+/* The library presentation: a topic hierarchy beside the content, "On this page" beside an article. It uses the site's Bootstrap variables. */
+.ln-library {
+    --ln-library-rule: var(--bs-border-color, #dee2e6);
+    --ln-library-muted: var(--bs-secondary-color, #5c6876);
+    --ln-library-top: 4.3rem;
+    --ln-library-bar: 0px;
+    color: var(--bs-body-color, inherit);
+    background: var(--bs-body-bg, #fff);
+}
+
+.ln-library-layout {
+    display: grid;
+    grid-template-columns: 19.5rem minmax(0, 1fr) 15.5rem;
+    align-items: start;
+}
+
+.ln-library-layout.ln-library-no-rail {
+    grid-template-columns: 19.5rem minmax(0, 1fr);
+}
+
+.ln-library-layout.ln-library-no-rail .ln-library-rail {
+    display: none;
+}
+
+/* The topic hierarchy stays beside the content and scrolls on its own. */
+.ln-library-sidebar {
+    position: sticky;
+    top: var(--ln-library-top);
+    height: calc(100vh - var(--ln-library-top));
+    height: calc(100dvh - var(--ln-library-top));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scrollbar-width: thin;
+    padding: 0 .6rem 2rem 1.1rem;
+    border-inline-end: 1px solid var(--ln-library-rule);
+    background: var(--bs-body-bg, #fff);
+}
+
+.ln-library-drawer-head {
+    display: none;
+}
+
+/* The search box stays at the top of the hierarchy while the hierarchy scrolls under it. */
+.ln-library-search {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    margin: 0 -.6rem 0 -1.1rem;
+    padding: 1rem .9rem .9rem 1.1rem;
+    background: var(--bs-body-bg, #fff);
+}
+
+.ln-library-search-box {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    border: 1px solid var(--ln-library-rule);
+    border-radius: .35rem;
+}
+
+.ln-library-search-box:focus-within {
+    border-color: var(--bs-primary, currentColor);
+}
+
+.ln-library-search input {
+    flex: 1;
+    min-width: 0;
+    padding: .45rem .65rem;
+    font-size: .85rem;
+    color: inherit;
+    border: 0;
+    outline: 0;
+    background: transparent;
+}
+
+.ln-library-search button {
+    display: grid;
+    place-items: center;
+    padding: .45rem .65rem;
+    color: var(--ln-library-muted);
+    border: 0;
+    background: transparent;
+}
+
+.ln-library-entries {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.ln-library-root {
+    display: block;
+    padding: .35rem .5rem;
+    border-radius: .3rem;
+    color: var(--bs-body-color, inherit);
+    font-size: .8rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    text-decoration: none;
+}
+
+.ln-library-root:hover,
+.ln-library-root[aria-current="page"] {
+    color: var(--bs-primary, inherit);
+}
+
+.ln-library-row {
+    display: flex;
+    align-items: center;
+    gap: .1rem;
+    border-radius: .3rem;
+}
+
+.ln-library-row:hover {
+    background: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+.ln-library-toggle {
+    display: grid;
+    place-items: center;
+    flex: 0 0 1.5rem;
+    width: 1.5rem;
+    height: 1.75rem;
+    padding: 0;
+    color: var(--ln-library-muted);
+    border: 0;
+    border-radius: .3rem;
+    background: transparent;
+}
+
+/* The arrow is drawn here, so that the hierarchy's file does not repeat a picture for every topic. */
+.ln-library-toggle::before {
+    content: "";
+    width: .42rem;
+    height: .42rem;
+    margin-inline-end: .15rem;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+    transition: transform .15s ease;
+}
+
+.ln-library-topic.ln-library-open > .ln-library-row .ln-library-toggle::before {
+    margin-inline-end: 0;
+    margin-block-end: .15rem;
+    transform: rotate(45deg);
+}
+
+.ln-library-topic-link {
+    flex: 1;
+    min-width: 0;
+    padding: .32rem .25rem;
+    color: var(--bs-body-color, inherit);
+    font-size: .9rem;
+    line-height: 1.35;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.ln-library-count {
+    flex: 0 0 auto;
+    padding-inline: .45rem .5rem;
+    color: var(--ln-library-muted);
+    font-size: .72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.ln-library-topic > .ln-library-entries {
+    display: none;
+    margin-inline-start: .72rem;
+    padding-inline-start: .45rem;
+    border-inline-start: 1px solid var(--ln-library-rule);
+}
+
+.ln-library-topic.ln-library-open > .ln-library-entries {
+    display: block;
+}
+
+/* The path to the current page is in the site's colour. */
+.ln-library-topic.ln-library-on-path > .ln-library-row .ln-library-topic-link {
+    color: var(--bs-primary, inherit);
+}
+
+.ln-library-topic.ln-library-current > .ln-library-row {
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), .09);
+}
+
+.ln-library-topic.ln-library-current > .ln-library-row .ln-library-topic-link {
+    font-weight: 600;
+}
+
+/* A page that holds pages opens like a topic and reads like the pages beside it. */
+.ln-library-book > .ln-library-row .ln-library-topic-link {
+    padding-block: .3rem;
+    color: var(--ln-library-muted);
+    font-size: .82rem;
+}
+
+.ln-library-book.ln-library-on-path > .ln-library-row .ln-library-topic-link,
+.ln-library-book > .ln-library-row .ln-library-topic-link:hover {
+    color: var(--bs-primary, inherit);
+}
+
+.ln-library-entry-link {
+    display: block;
+    margin-block: 1px;
+    padding: .3rem .5rem .3rem .65rem;
+    border-radius: .3rem;
+    color: var(--ln-library-muted);
+    font-size: .82rem;
+    line-height: 1.35;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.ln-library-entry-link:hover {
+    color: var(--bs-primary, inherit);
+    background: var(--bs-tertiary-bg, #f8f9fa);
+}
+
+.ln-library-entry-link[aria-current="page"] {
+    color: var(--bs-primary, inherit);
+    background: rgba(var(--bs-primary-rgb, 13, 110, 253), .09);
+    box-shadow: inset 2px 0 0 var(--bs-primary, currentColor);
+    font-weight: 600;
+}
+
+.ln-library-toggle:focus-visible,
+.ln-library-root:focus-visible,
+.ln-library-topic-link:focus-visible,
+.ln-library-entry-link:focus-visible,
+.ln-library-toc a:focus-visible,
+.ln-library-pager-link:focus-visible,
+.ln-library-bar button:focus-visible,
+.ln-library-drawer-close:focus-visible {
+    outline: 2px solid var(--bs-primary, currentColor);
+    outline-offset: -2px;
+}
+
+/* An article keeps its own cover, title, breadcrumb and content at a reading width. */
+.ln-library-main {
+    min-width: 0;
+    padding: 1.75rem clamp(1rem, 3vw, 3rem) 3rem;
+}
+
+.ln-library-main > .ln-page-content {
+    padding-block-end: 0 !important;
+}
+
+.ln-library-main > .ln-page-content > .container,
+.ln-library-main > .ln-page-content > .ln-cover,
+.ln-library-main > .ln-library-pager,
+.ln-library-main > .ln-library-page {
+    width: auto;
+    max-width: 62rem;
+    margin-inline: auto !important;
+    padding-inline: 0;
+}
+
+.ln-library-main > .ln-page-content > .ln-cover {
+    border-radius: .5rem;
+}
+
+/* A cover is as high as on an ordinary page, where a height in percent is a share of the window. In the frame it would be a share of the article. */
+.ln-library-main > .ln-page-content > .ln-cover.h-25 {
+    height: 25vh !important;
+}
+
+.ln-library-main > .ln-page-content > .ln-cover.h-50 {
+    height: 50vh !important;
+}
+
+.ln-library-main > .ln-page-content > .ln-cover.h-75 {
+    height: 75vh !important;
+}
+
+.ln-library-main > .ln-page-content > .ln-cover.h-100 {
+    height: 100vh !important;
+}
+
+.ln-library-main .ln-page-thumbnail-overlap {
+    padding-inline-start: 1.25rem;
+}
+
+.ln-library-main .ln-page-children > nav .breadcrumb,
+.ln-library-header .breadcrumb {
+    font-size: .9rem;
+}
+
+.ln-library-header .breadcrumb {
+    margin-block-end: .75rem;
+}
+
+.ln-library-heading {
+    margin: 0 0 .25rem;
+}
+
+.ln-library-lead {
+    margin: 0 0 1.5rem;
+    color: var(--ln-library-muted);
+    font-size: .9rem;
+}
+
+/* The summaries of a listing are the article theme's own, without the space that their own section has around it. */
+.ln-library-page .ln-articles-portal {
+    padding-block: 0;
+}
+
+/* "On this page" follows the reader down the article. */
+.ln-library-rail {
+    position: sticky;
+    top: var(--ln-library-top);
+    max-height: calc(100vh - var(--ln-library-top));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 1.9rem 1.25rem 2rem 0;
+}
+
+.ln-library-rail-title {
+    margin: 0 0 .6rem;
+    padding-inline-start: .9rem;
+    color: var(--bs-body-color, inherit);
+    font-size: .75rem;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+
+.ln-library-toc {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-inline-start: 1px solid var(--ln-library-rule);
+}
+
+.ln-library-toc a {
+    display: block;
+    margin-inline-start: -1px;
+    padding: .28rem .5rem .28rem .9rem;
+    border-inline-start: 2px solid transparent;
+    color: var(--ln-library-muted);
+    font-size: .82rem;
+    line-height: 1.35;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.ln-library-toc a[data-level="2"] {
+    padding-inline-start: 1.7rem;
+}
+
+.ln-library-toc a[data-level="3"] {
+    padding-inline-start: 2.5rem;
+}
+
+.ln-library-toc a:hover {
+    color: var(--bs-primary, inherit);
+}
+
+.ln-library-toc a.ln-library-active {
+    border-inline-start-color: var(--bs-primary, currentColor);
+    color: var(--bs-primary, inherit);
+    font-weight: 600;
+}
+
+/* Previous and next follow the order of the hierarchy. */
+.ln-library-pager {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-block-start: 2.5rem;
+    padding-block-start: 1.5rem;
+    border-block-start: 1px solid var(--ln-library-rule);
+}
+
+.ln-library-pager[hidden],
+.ln-library-pager-link[hidden] {
+    display: none;
+}
+
+.ln-library-pager-link {
+    display: block;
+    padding: .8rem 1rem;
+    border: 1px solid var(--ln-library-rule);
+    border-radius: .4rem;
+    color: inherit;
+    text-decoration: none;
+}
+
+.ln-library-pager-link:hover {
+    border-color: var(--bs-primary, currentColor);
+}
+
+.ln-library-pager-link.ln-library-next {
+    grid-column: 2;
+    text-align: end;
+}
+
+.ln-library-pager-label {
+    display: block;
+    color: var(--ln-library-muted);
+    font-size: .75rem;
+}
+
+.ln-library-pager-title {
+    display: block;
+    color: var(--bs-primary, inherit);
+    font-size: .95rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.ln-library-bar,
+.ln-library-backdrop,
+.ln-library-bar-panel {
+    display: none;
+}
+
+/* "On this page" repeats the article's own contents list, which shows again where the rail does not fit. */
+@media (min-width: 1200px) {
+    .ln-library-layout:not(.ln-library-no-rail) .ln-library-main .ln-page-children .ln-toc {
+        display: none;
+    }
+}
+
+@media (max-width: 1199.98px) {
+    .ln-library-layout,
+    .ln-library-layout.ln-library-no-rail {
+        grid-template-columns: 18rem minmax(0, 1fr);
+    }
+
+    .ln-library-rail {
+        display: none;
+    }
+}
+
+/* On a phone the hierarchy is a drawer, opened from a bar that stays under the menu. */
+@media (max-width: 991.98px) {
+    .ln-library-layout,
+    .ln-library-layout.ln-library-no-rail {
+        display: block;
+    }
+
+    .ln-library-bar {
+        position: sticky;
+        top: var(--ln-library-top);
+        z-index: 1010;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: .5rem;
+        padding: .35rem .75rem;
+        border-block-end: 1px solid var(--ln-library-rule);
+        background: var(--bs-body-bg, #fff);
+    }
+
+    .ln-library-bar button {
+        display: inline-flex;
+        align-items: center;
+        gap: .45rem;
+        padding: .4rem .5rem;
+        color: var(--bs-body-color, inherit);
+        font-size: .9rem;
+        border: 0;
+        border-radius: .3rem;
+        background: transparent;
+    }
+
+    .ln-library-bar button[aria-expanded="true"] {
+        color: var(--bs-primary, inherit);
+        background: rgba(var(--bs-primary-rgb, 13, 110, 253), .09);
+    }
+
+    .ln-library-bar button[hidden] {
+        display: none;
+    }
+
+    .ln-library-bar-contents svg {
+        transform: rotate(90deg);
+    }
+
+    .ln-library-bar-contents[aria-expanded="true"] svg {
+        transform: rotate(-90deg);
+    }
+
+    .ln-library-bar-panel {
+        position: sticky;
+        top: calc(var(--ln-library-top) + var(--ln-library-bar));
+        z-index: 1009;
+        max-height: 60vh;
+        overflow-y: auto;
+        padding: .75rem 1rem 1rem;
+        border-block-end: 1px solid var(--ln-library-rule);
+        background: var(--bs-body-bg, #fff);
+        box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .08);
+    }
+
+    .ln-library-bar-panel.ln-library-open {
+        display: block;
+    }
+
+    .ln-library-bar-panel .ln-library-toc a {
+        font-size: .92rem;
+        padding-block: .4rem;
+    }
+
+    .ln-library-search {
+        top: 3.65rem;
+        margin-inline-start: -1rem;
+        padding: .75rem .9rem .6rem 1rem;
+    }
+
+    .ln-library-sidebar {
+        position: fixed;
+        inset: 0 auto 0 0;
+        z-index: 1050;
+        width: min(88vw, 22rem);
+        height: auto;
+        padding: 0 .6rem 2rem 1rem;
+        border-inline-end: 0;
+        box-shadow: 0 0 2rem rgba(0, 0, 0, .25);
+        visibility: hidden;
+        transform: translateX(-105%);
+        transition: transform .2s ease, visibility 0s linear .2s;
+    }
+
+    .ln-library-drawer-open .ln-library-sidebar {
+        visibility: visible;
+        transform: none;
+        transition: transform .2s ease;
+    }
+
+    .ln-library-drawer-head {
+        position: sticky;
+        top: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        z-index: 2;
+        height: 3.65rem;
+        margin: 0 -.6rem 0 -1rem;
+        padding: .7rem .6rem .7rem 1.1rem;
+        border-block-end: 1px solid var(--ln-library-rule);
+        background: var(--bs-body-bg, #fff);
+        font-weight: 600;
+    }
+
+    .ln-library-drawer-head button {
+        display: grid;
+        place-items: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        color: var(--bs-body-color, inherit);
+        border: 0;
+        border-radius: .3rem;
+        background: transparent;
+    }
+
+    .ln-library-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1040;
+        background: rgba(0, 0, 0, .45);
+    }
+
+    .ln-library-drawer-open .ln-library-backdrop {
+        display: block;
+    }
+
+    .ln-library-search input {
+        font-size: 1rem;
+    }
+
+    .ln-library-topic-link {
+        padding-block: .5rem;
+        font-size: 1rem;
+    }
+
+    .ln-library-entry-link,
+    .ln-library-book > .ln-library-row .ln-library-topic-link {
+        padding-block: .45rem;
+        font-size: .92rem;
+    }
+
+    .ln-library-toggle {
+        flex-basis: 2rem;
+        width: 2rem;
+        height: 2.25rem;
+    }
+
+    .ln-library-main {
+        padding: 1rem 1rem 2.5rem;
+    }
+
+    .ln-library-pager {
+        grid-template-columns: 1fr;
+    }
+
+    .ln-library-pager-link.ln-library-next {
+        grid-column: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ln-library-toggle::before,
+    .ln-library-sidebar,
+    .ln-library-drawer-open .ln-library-sidebar {
+        transition: none;
+    }
+}
+
+/* Paper carries the content alone. */
+@media print {
+    .ln-library-layout,
+    .ln-library-layout.ln-library-no-rail {
+        display: block;
+    }
+
+    .ln-library-sidebar,
+    .ln-library-rail,
+    .ln-library-bar,
+    .ln-library-bar-panel,
+    .ln-library-backdrop,
+    .ln-library-pager {
+        display: none !important;
+    }
+}
