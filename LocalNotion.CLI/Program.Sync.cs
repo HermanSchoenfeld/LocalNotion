@@ -7,7 +7,6 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using LocalNotion.Core;
-using Notion.Client;
 using Sphere10.Framework;
 
 namespace LocalNotion.CLI;
@@ -15,18 +14,18 @@ namespace LocalNotion.CLI;
 // The sync command.
 public static partial class Program {
 
-	/// <summary>Synchronizes with a client that sends a failed request again, as the retry policy of a pull decides.</summary>
+	/// <summary>Synchronizes through a gateway that sends a failed request again, as the retry policy of a pull decides.</summary>
 	public static Task<int> ExecuteSyncCommandAsync(SyncRepositoryCommandArguments arguments, CancellationToken cancellationToken)
-		=> ExecuteSyncCommandAsync(arguments, cancellationToken, CreateRetryingNotionClient);
+		=> ExecuteSyncCommandAsync(arguments, cancellationToken, CreateNotionGateway);
 
 	/// <summary>Pulls again and again until it is cancelled.</summary>
 	/// <param name="arguments">The arguments.</param>
 	/// <param name="cancellationToken">Cancels the sync.</param>
-	/// <param name="clientFactory">Creates the client for an API key.</param>
+	/// <param name="gatewayFactory">Creates the gateway to Notion for an API key and the token of the private API, which is null when there is none.</param>
 	public static async Task<int> ExecuteSyncCommandAsync(
 		SyncRepositoryCommandArguments arguments,
 		CancellationToken cancellationToken,
-		Func<string, ILogger, INotionClient> clientFactory
+		Func<string, string, ILogger, INotionGateway> gatewayFactory
 	) {
 		// Poll until the sync is cancelled or, when it is not fault tolerant, until a pull fails.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
@@ -38,7 +37,7 @@ public static partial class Program {
 			// Notion reports edit times to the minute, so the window reaches two minutes further back.
 			var pollStart = DateTime.UtcNow;
 			arguments.EditedSince = previousPollStart?.AddMinutes(-2);
-			var result = await ExecutePullCommandAsync(arguments, cancellationToken, clientFactory);
+			var result = await ExecutePullCommandAsync(arguments, cancellationToken, gatewayFactory);
 			if (result != Constants.ERRORCODE_OK && !arguments.FaultTolerant)
 				return result;
 

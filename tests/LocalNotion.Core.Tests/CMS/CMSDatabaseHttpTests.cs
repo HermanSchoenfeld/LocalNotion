@@ -11,8 +11,8 @@ using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
-using Notion.Client;
 using NUnit.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -25,7 +25,7 @@ public class CMSDatabaseHttpTests {
 	public async Task ActualSDKHTTPCompletesPresetsWithThePublishedAPILimit() {
 		var state = new RecordingNotionTransport();
 		await using var server = new LoopbackNotionServer(state);
-		var client = NotionClientFactory.Create(new ClientOptions { AuthToken = "synthetic-loopback-key", BaseUrl = server.BaseUrl });
+		using var client = new V1.NotionClient(new V1.NotionClientOptions { AuthToken = "synthetic-loopback-key", BaseUrl = server.BaseUrl });
 		var result = await new CMSDatabaseCreator(client, new CMSDatabaseTemplate(), TimeSpan.Zero)
 			.CreateAsync(Guid.NewGuid(), "New website");
 		Assert.That(result.Id, Is.EqualTo(state.Response.Id));
@@ -42,14 +42,14 @@ public class CMSDatabaseHttpTests {
 	[Test]
 	public async Task ActualSDKHTTPFailureStillArchivesAndReportsTheKnownPartialDatabase() {
 		var state = new RecordingNotionTransport {
-			PageUpdateError = new NotionApiException(HttpStatusCode.BadRequest, null, "synthetic invalid update")
+			PageUpdateError = new V1.NotionApiException(HttpStatusCode.BadRequest, null, "synthetic invalid update")
 		};
 		await using var server = new LoopbackNotionServer(state);
-		var client = NotionClientFactory.Create(new ClientOptions { AuthToken = "synthetic-loopback-key", BaseUrl = server.BaseUrl });
+		using var client = new V1.NotionClient(new V1.NotionClientOptions { AuthToken = "synthetic-loopback-key", BaseUrl = server.BaseUrl });
 		await Assert.ThatAsync(() => new CMSDatabaseCreator(client, new CMSDatabaseTemplate(), TimeSpan.Zero)
 			.CreateAsync(Guid.NewGuid(), "New website"), Throws.TypeOf<CMSDatabaseCreationException>()
 			.With.Property("DatabaseID").EqualTo(Guid.Parse(state.Response.Id))
-			.And.Property("SetupPageArchived").True.And.InnerException.TypeOf<NotionApiException>());
+			.And.Property("SetupPageArchived").True.And.InnerException.TypeOf<V1.NotionApiException>());
 		Assert.That(state.CreateCount, Is.EqualTo(1));
 		Assert.That(state.PageCreateCount, Is.EqualTo(1));
 		Assert.That(state.ArchiveCount, Is.EqualTo(1));
@@ -65,7 +65,7 @@ public class CMSDatabaseHttpTests {
 			return pending.Task.WaitAsync(token);
 		} };
 		await using var server = new LoopbackNotionServer(state);
-		var client = NotionClientFactory.Create(new ClientOptions { AuthToken = "synthetic-loopback-key", BaseUrl = server.BaseUrl });
+		using var client = new V1.NotionClient(new V1.NotionClientOptions { AuthToken = "synthetic-loopback-key", BaseUrl = server.BaseUrl });
 		using var cancellation = new CancellationTokenSource();
 		var creation = new CMSDatabaseCreator(client, new CMSDatabaseTemplate(), TimeSpan.Zero)
 			.CreateAsync(Guid.NewGuid(), "New website", cancellation.Token);

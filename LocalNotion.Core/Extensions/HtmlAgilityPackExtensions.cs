@@ -9,7 +9,6 @@
 using System.Text;
 using HtmlAgilityPack;
 using Sphere10.Framework;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 

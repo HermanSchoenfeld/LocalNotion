@@ -78,7 +78,7 @@ Generating hosting files writes `.localnotion/nginx/conf/ln-redirects.conf` besi
 
 A Section uses categories as its page path and adds a title-based anchor. A Contact Section with Root Company contributes to `/company#contact`; blank categories contribute to `/#contact`.
 
-Sections at the same base path compose one route, ordered by Sequence. For a custom location, put only that base path in Custom Slug, such as `studio`; Local Notion adds a title-derived fragment during parsing. Fragments identify content within one HTML page, not separate Nginx routes.
+Sections at the same base path compose one route, in the order of their rows in the CMS database's first view. For a custom location, put only that base path in Custom Slug, such as `studio`; Local Notion adds a title-derived fragment during parsing. Fragments identify content within one HTML page, not separate Nginx routes.
 
 For the older installed renderer, verify the actual rendered anchor before sharing a precise section link. Its outer Section element uses the compact Notion page UUID, and its inner title anchor is derived separately from the resource name. An invented Custom Slug fragment does not create either ID.
 
@@ -116,6 +116,22 @@ Inheritance follows route ancestors. Moving content or framing can therefore cha
 A Notion child page appends its title to the owning page route. For a Section parent, its fragment is discarded first: a Details child of `/company#services` becomes `/company/details`. A non-Section parent's fragment is instead treated as a path component. Verify complex anchor/child combinations before relying on them.
 
 Native Breadcrumb rendering in installed 1.5.0.12 has a depth limit: more than six ancestor-category positions can fail rendering. Use a short explicit linked trail for those deep entries, with links back to the collection and chapter home. This restores the tested deep Gallery detail pages; the ordinary manual chapters can use the native widget.
+
+## Databases on a page
+
+A database that a Page or Section shows is drawn on that page with its views. Each of its rows is a page of the website, as a native child page is. Its address is the address of the page that shows the database, then the name of the database, then the name of the row. A row *Atlas* of the database *Projects* on `/portfolio` is `/portfolio/projects/atlas`, and every view of the database links there. A database inside such a row continues the address: `/portfolio/projects/atlas/tasks/write-the-brief`.
+
+The row inherits publication, scheduling, Tags, authentication and category context from the page that shows the database, like a native child page. The name of the database is a step of the address and no page of its own: `/portfolio/projects` redirects to the database on `/portfolio`. Renaming the row, the database or the page changes the addresses below it with the next pull, and the old address of each page redirects to the new one. Two rows of one name in one database cannot share an address, so the second ends in the last six characters of its ID.
+
+Rows of the CMS database itself are the pages of the website and keep the addresses that their own properties give. A database on a Header, NavBar, Footer or Internal row gives its rows no address.
+
+### Linked databases
+
+Notion's *linked view of a database* is a second database that shows the rows of the first. Local Notion pulls those rows once, with the database that they were made in, and draws the linked database from them with its own views, filters and order. The rows keep the addresses that the first database gives them, wherever a linked database shows them. A linked database without a name of its own goes by the name of the database that it shows.
+
+A linked database of rows that no database of the website holds, because the original lies outside the pages that are pulled, takes those rows itself: they are pulled with it and have their addresses below the page that shows it. When the original later becomes part of the website, it holds the rows from the next pull on and the addresses move there.
+
+A linked database of the CMS database lists pages of the website on one of its pages. It shows only what a visitor may know of: Published pages that are due, are not tagged `@Private`, are no Header, NavBar, Footer or Internal row and need no other sign-in than the page that shows the list. It never shows the Authentication column.
 
 ## Advanced tokens and collisions
 

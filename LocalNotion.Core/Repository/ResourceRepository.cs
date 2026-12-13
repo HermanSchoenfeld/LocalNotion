@@ -8,7 +8,6 @@
 
 using System.Collections;
 using System.Text.RegularExpressions;
-using Notion.Client;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 
@@ -63,8 +62,9 @@ public class ResourceRepository : SyncRepositoryBase<LocalNotionResource, string
 						throw new InvalidOperationException($"Duplicate resource ID found in repository: {resource.ID}");
 					cachedValues[resource.ID] = resource;
 
-					// We store the local notion database under the primary datasource id as well, as a hack
-					if (resource is LocalNotionDatabase lnd) {
+					// We store the local notion database under the primary datasource id as well, as a hack. A linked database has none,
+					// since the database that holds the rows of its data source is stored under it.
+					if (resource is LocalNotionDatabase { PrimaryDataSourceID.Length: > 0 } lnd) {
 						if (cachedValues.ContainsKey(lnd.PrimaryDataSourceID))
 							throw new InvalidOperationException($"A conflicting resource was found for DataSourceID: {lnd.PrimaryDataSourceID}");
 						cachedValues[lnd.PrimaryDataSourceID] = resource;
@@ -166,8 +166,8 @@ public class ResourceRepository : SyncRepositoryBase<LocalNotionResource, string
 			Guard.Ensure(!string.IsNullOrWhiteSpace(lner.Name), $"Resource name was null or whitespace");
 			Guard.Ensure(!_resourceByName.ContainsCachedItem(lner.Name), $"Resource with name '{lner.Name}' already exists.");
 		}
-		if (entity is LocalNotionDatabase lnd)
-			Guard.Against(_resourcesByNID.ContainsCachedItem(entity.ID), $"Resource '{lnd.PrimaryDataSourceID}' already registered (Data Source ID)");
+		if (entity is LocalNotionDatabase { PrimaryDataSourceID.Length: > 0 } lnd)
+			Guard.Against(_resourcesByNID.ContainsCachedItem(lnd.PrimaryDataSourceID), $"Resource '{lnd.PrimaryDataSourceID}' already registered (Data Source ID)");
 		RaiseAdding(entity);
 
 		// Give the resource an empty folder of its own where its kind has one.
@@ -246,6 +246,15 @@ public class ResourceRepository : SyncRepositoryBase<LocalNotionResource, string
 			stored.Bookmarks = editable.Bookmarks;
 			stored.CMSProperties = editable.CMSProperties;
 		}
+		if (entity is LocalNotionPage page)
+			((LocalNotionPage)resourceInstance).Sequence = page.Sequence;
+		if (entity is LocalNotionDatabase database) {
+			var stored = (LocalNotionDatabase)resourceInstance;
+			stored.PrimaryDataSourceID = database.PrimaryDataSourceID;
+			stored.LinkedDataSourceID = database.LinkedDataSourceID;
+			stored.Description = database.Description;
+			stored.Properties = database.Properties;
+		}
 
 		// Std props
 		resourceInstance.Title = entity.Title;
@@ -304,10 +313,14 @@ public class ResourceRepository : SyncRepositoryBase<LocalNotionResource, string
 				RemoveFileReference(attachedFileRender.ResourceID, resourceID);
 		}
 
-		// Remove child resource if any
-		if (removeChildren)
+		// Remove child resource if any. The rows of a database name its data source as their parent, and go with the database that holds them.
+		if (removeChildren) {
 			foreach (var child in GetChildren(resourceID))
 				Delete(child.ID, removeChildren);
+			if (resource is LocalNotionDatabase { PrimaryDataSourceID.Length: > 0 } holder)
+				foreach (var row in GetChildren(holder.PrimaryDataSourceID))
+					Delete(row.ID, removeChildren);
+		}
 
 		// Remove from caches
 		_registry.Remove(resource);

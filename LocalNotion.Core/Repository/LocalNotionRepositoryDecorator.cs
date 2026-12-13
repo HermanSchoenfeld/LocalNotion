@@ -41,6 +41,8 @@ public abstract class LocalNotionRepositoryDecorator : ILocalNotionRepository {
 
 	public virtual string DefaultNotionApiKey => InternalRepository.DefaultNotionApiKey;
 
+	public virtual string DefaultNotionTokenV2 => InternalRepository.DefaultNotionTokenV2;
+
 	public string CMSDatabaseID => InternalRepository.CMSDatabaseID;
 
 	/// <inheritdoc />
@@ -80,6 +82,9 @@ public abstract class LocalNotionRepositoryDecorator : ILocalNotionRepository {
 	public virtual void UpdateGitSettings(bool? enabled = null, bool? push = null) => InternalRepository.UpdateGitSettings(enabled, push);
 
 	/// <inheritdoc />
+	public virtual void UpdateNotionTokenV2(string tokenV2) => InternalRepository.UpdateNotionTokenV2(tokenV2);
+
+	/// <inheritdoc />
 	public virtual void UpdateCMSDatabase(string databaseID) => InternalRepository.UpdateCMSDatabase(databaseID);
 
 	/// <inheritdoc />
@@ -99,6 +104,10 @@ public abstract class LocalNotionRepositoryDecorator : ILocalNotionRepository {
 	public virtual DateTime? GetDatabaseSyncTime(string databaseID) => InternalRepository.GetDatabaseSyncTime(databaseID);
 
 	public virtual void RecordDatabaseSync(string databaseID, DateTime startedOn) => InternalRepository.RecordDatabaseSync(databaseID, startedOn);
+
+	public virtual long? GetObjectVersion(string objectID) => InternalRepository.GetObjectVersion(objectID);
+
+	public virtual void RecordObjectVersions(IEnumerable<KeyValuePair<string, long>> versions) => InternalRepository.RecordObjectVersions(versions);
 
 	public virtual void Dispose() => InternalRepository.Dispose();
 

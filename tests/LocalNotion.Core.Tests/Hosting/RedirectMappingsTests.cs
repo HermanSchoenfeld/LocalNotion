@@ -108,6 +108,33 @@ public class RedirectMappingsTests {
 		}));
 	}
 
+	/// <summary>The name of a database is a step of the addresses of its rows. That step alone leads to the database on the page that shows it.</summary>
+	[Test]
+	public async Task DatabaseStepLeadsToTheDatabaseOnItsPage() {
+		// A page of the website shows a database with one row.
+		var (pageID, databaseID, dataSourceID) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+		var website = _repository.Resources.OfType<LocalNotionDatabase>().Single();
+		_repository.Resources.Create(new LocalNotionPage {
+			ID = pageID, Name = "coverage", Title = "Coverage", ParentResourceID = website.PrimaryDataSourceID,
+			CMSProperties = new CMSProperties { PageType = CMSPageType.Page, Status = CMSPageStatus.Published, CustomSlug = "coverage", Themes = [], Tags = [] }
+		});
+		_repository.Resources.Create(new LocalNotionDatabase { ID = databaseID, Name = "projects", Title = "Projects", ParentResourceID = pageID, PrimaryDataSourceID = dataSourceID });
+		var row = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "atlas", Title = "Atlas", ParentResourceID = dataSourceID };
+		_repository.Resources.Create(row);
+		row = _repository.Resources.GetPage(row.ID);
+		row.CMSProperties = CMSHelper.InheritCMSProperties(_repository, row);
+		_repository.Resources.Update(row);
+		Assert.That(row.CMSProperties.CustomSlug, Is.EqualTo("coverage/projects/atlas"));
+		Route("coverage");
+		Route("coverage/projects/atlas");
+
+		var redirects = await Generate();
+
+		Assert.That(Lines(redirects), Is.EqualTo(new[] {
+			"location = \"/coverage/projects\" { absolute_redirect off; return 302 \"/coverage$is_args$args#" + databaseID.Replace("-", "") + "\"; }"
+		}));
+	}
+
 	private void Route(string slug) {
 		var renderPath = "cms/" + Guid.NewGuid().ToString("N") + ".html";
 		var file = Path.Combine(_fixtureRoot, renderPath);

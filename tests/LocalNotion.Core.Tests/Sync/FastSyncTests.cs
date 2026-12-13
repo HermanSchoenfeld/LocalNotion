@@ -14,8 +14,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using LocalNotion.Core;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -28,7 +28,7 @@ namespace LocalNotion.Core.Tests;
 [Category("Integration")]
 [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
 [Parallelizable(ParallelScope.Children)]
-public class FastSyncTests {
+public partial class FastSyncTests {
 	private static readonly DateTime Old = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 	private readonly string _databaseID = Id();
 	private readonly string _sourceID = Id();
@@ -45,7 +45,7 @@ public class FastSyncTests {
 	private DateTime _now;
 	private string _root;
 	private CMSLocalNotionRepository _repository;
-	private FakeWorkspace _workspace;
+	private NotionWorkspaceFixture _workspace;
 
 	[SetUp]
 	public async Task SetUp() {
@@ -55,7 +55,7 @@ public class FastSyncTests {
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: _databaseID);
 		var utcNow = DateTime.UtcNow;
 		_now = new DateTime(utcNow.Year, utcNow.Month, utcNow.Day, utcNow.Hour, utcNow.Minute, 0, DateTimeKind.Utc);
-		_workspace = new FakeWorkspace();
+		_workspace = new NotionWorkspaceFixture();
 		_workspace.AddDatabase(new Database {
 			Id = _databaseID, Parent = new WorkspaceParent(), Title = [Text("CMS")], Description = [], CreatedTime = Old, LastEditedTime = Old,
 			DataSources = [new DataSourceReferenceResponse { DataSourceId = _sourceID }]
@@ -72,7 +72,8 @@ public class FastSyncTests {
 		_workspace.AddPage(Plain(_childRow, "Gallery row", new DatasourceParent { DatabaseId = _childDatabase, DataSourceId = _childSource }));
 		_workspace.SetBody(_row1, ChildPage(_embedded, _row1, "Embedded"));
 		_workspace.SetBody(_embedded, ChildPage(_deeper, _embedded, "Deeper"), Toggle(_toggle, new PageParent { PageId = _embedded }),
-			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" }, CreatedTime = Old, LastEditedTime = Old });
+			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" },
+				CreatedTime = Old, LastEditedTime = Old });
 		_workspace.SetBody(_toggle, ChildPage(_inToggle, _toggle, "In toggle", new BlockParent { BlockId = _toggle }));
 		_workspace.SetBody(_row2, Paragraph(_row2, "Row two text."), Toggle(_row2Toggle, new PageParent { PageId = _row2 }));
 		_workspace.SetBody(_row2Toggle, Paragraph(_row2Toggle, "Toggle text."));
@@ -111,14 +112,14 @@ public class FastSyncTests {
 		Assert.That(_repository.Resources.GetPage(_childRow).ParentResourceID, Is.EqualTo(_childSource));
 	}
 
-	/// <summary>Nothing changed: the rows are listed and the search made, and no page is read.</summary>
+	/// <summary>Nothing changed: the rows of the database and of the database that a page shows are listed and the search made, and no page is read.</summary>
 	[Test]
 	public async Task UnchangedWorkspaceReadsNoPage() {
 		var recorded = _repository.GetDatabaseSyncTime(_databaseID);
 		var downloads = await Pull();
 		Assert.That(_workspace.PageReads, Is.Empty);
 		Assert.That(_workspace.BodyReads, Is.Empty);
-		Assert.That(_workspace.Queries, Is.EqualTo(new[] { _sourceID }));
+		Assert.That(_workspace.Queries, Is.EqualTo(new[] { _sourceID, _childSource }));
 		Assert.That(_workspace.Searches, Is.EqualTo(1));
 		Assert.That(downloads, Is.Empty);
 		Assert.That(_repository.GetDatabaseSyncTime(_databaseID), Is.GreaterThan(recorded), "Every completed sync of the database is recorded, changes or not.");
@@ -163,7 +164,7 @@ public class FastSyncTests {
 		var downloads = await Pull();
 		Assert.That(_workspace.PageReads, Is.EqualTo(new[] { _childRow, _embedded, _row1 }));
 		Assert.That(_workspace.Requests, Does.Contain("GET /v1/databases/" + _childDatabase));
-		Assert.That(_workspace.Queries, Is.EqualTo(new[] { _sourceID }), "An unchanged child database is not listed again.");
+		Assert.That(_workspace.Queries, Is.EqualTo(new[] { _sourceID, _childSource }), "The rows of a child database are listed once.");
 		Assert.That(downloads.Select(resource => resource.ID), Is.SupersetOf(new[] { _childRow, _childDatabase, _embedded, _row1 }));
 	}
 
@@ -174,11 +175,11 @@ public class FastSyncTests {
 		_workspace.Move(_deeper, new PageParent { PageId = _row2 }, _now);
 		_workspace.Edit(_embedded, _now);
 		_workspace.SetBody(_embedded, Toggle(_toggle, new PageParent { PageId = _embedded }),
-			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" }, CreatedTime = Old, LastEditedTime = Old });
+			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" },
+				CreatedTime = Old, LastEditedTime = Old });
 		_workspace.Edit(_row2, _now);
 		_workspace.SetBody(_row2, Paragraph(_row2, "Row two text."), Toggle(_row2Toggle, new PageParent { PageId = _row2 }), ChildPage(_deeper, _row2, "Deeper"));
 		var downloads = await Pull();
-
 		Assert.That(_repository.Resources.GetPage(_deeper).ParentResourceID, Is.EqualTo(_row2));
 		Assert.That(downloads.Select(resource => resource.ID), Is.SupersetOf(new[] { _deeper, _embedded, _row1, _row2 }));
 		Assert.That(_workspace.PageReads.Count(id => id == _deeper), Is.EqualTo(1));
@@ -192,7 +193,8 @@ public class FastSyncTests {
 		_workspace.Move(_deeper, new PageParent { PageId = outside }, _now);
 		_workspace.Edit(_embedded, _now);
 		_workspace.SetBody(_embedded, Toggle(_toggle, new PageParent { PageId = _embedded }),
-			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" }, CreatedTime = Old, LastEditedTime = Old });
+			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" },
+				CreatedTime = Old, LastEditedTime = Old });
 		var downloads = await Pull();
 		Assert.That(_repository.Resources.Contains(_deeper), Is.False);
 		Assert.That(downloads.Select(resource => resource.ID), Is.SupersetOf(new[] { _embedded, _row1 }));
@@ -225,7 +227,8 @@ public class FastSyncTests {
 		var page = Id();
 		_workspace.AddPage(Plain(page, "Toggled", new BlockParent { BlockId = toggle }, _now));
 		_workspace.Edit(_row2, _now);
-		_workspace.SetBody(_row2, Paragraph(_row2, "Row two text."), Toggle(_row2Toggle, new PageParent { PageId = _row2 }), Toggle(toggle, new PageParent { PageId = _row2 }));
+		_workspace.SetBody(_row2, Paragraph(_row2, "Row two text."), Toggle(_row2Toggle, new PageParent { PageId = _row2 }),
+			Toggle(toggle, new PageParent { PageId = _row2 }));
 		_workspace.SetBody(toggle, ChildPage(page, toggle, "Toggled", new BlockParent { BlockId = toggle }));
 		await Pull();
 		Assert.That(_repository.Resources.GetPage(page).ParentResourceID, Is.EqualTo(_row2));
@@ -235,7 +238,7 @@ public class FastSyncTests {
 	/// <summary>A row that the database no longer lists is removed with the pages below it.</summary>
 	[Test]
 	public async Task DeletedRowIsRemoved() {
-		_workspace.RemoveRow(_row1);
+		_workspace.Remove(_row1);
 		await Pull();
 		Assert.That(_repository.Resources.Contains(_row1), Is.False);
 		Assert.That(_repository.Resources.Contains(_embedded), Is.False);
@@ -277,11 +280,324 @@ public class FastSyncTests {
 		Assert.That(_workspace.Searches, Is.Zero);
 	}
 
+	/// <summary>
+	/// The first fast pull with Notion's private API takes over the version of everything the repository holds below the database, and reads no page
+	/// for it: without a recorded version an object counts as changed only when it was edited in the minute of the last pull or later.
+	/// </summary>
+	[Test]
+	public async Task FirstPullWithThePrivateApiRecordsTheVersionsAndReadsNoPage() {
+		await Pull(Records());
+		Assert.That(_workspace.PageReads, Is.Empty);
+		Assert.That(
+			new[] { _row1, _row2, _embedded, _deeper, _inToggle, _childDatabase, _childSource, _childRow }.Select(id => _repository.GetObjectVersion(id)),
+			Is.All.EqualTo(3)
+		);
+		Assert.That(_repository.GetObjectVersion(_databaseID), Is.Null, "The database of the pull is compared by its header, not by a version.");
+	}
+
+	/// <summary>
+	/// An edit that Notion's search has not indexed yet is missed by a pull through the official API alone. The version of the page tells of it, and
+	/// the page is pulled with the pages that show it.
+	/// </summary>
+	[Test]
+	public async Task EditThatTheSearchMissedIsPulledByItsVersion() {
+		// The versions are recorded, then a page is edited and the search does not find the edit.
+		var records = Records();
+		await Pull(records);
+		_workspace.Edit(_deeper, _now);
+		_workspace.SearchFindsEdits = false;
+		records.SetBlock(_deeper, 4, _now);
+		await Pull();
+		Assert.That(_workspace.PageReads, Is.Empty, "The official API alone cannot tell of the edit.");
+
+		// The pull that asks for the versions reads the page and its body, renders what shows it again, and records the new version.
+		var downloads = await Pull(records);
+		Assert.That(_workspace.BodyReads, Is.EqualTo(new[] { _deeper }));
+		Assert.That(_workspace.PageReads, Is.SupersetOf(new[] { _deeper, _embedded, _row1 }));
+		Assert.That(_workspace.PageReads, Does.Not.Contain(_row2));
+		Assert.That(downloads.Select(resource => resource.ID), Is.SupersetOf(new[] { _deeper, _embedded, _row1 }));
+		Assert.That(_repository.GetObjectVersion(_deeper), Is.EqualTo(4));
+
+		// With the version recorded, the next pull has nothing to read.
+		_workspace.ClearRequests();
+		await Pull(records);
+		Assert.That(_workspace.PageReads, Is.Empty);
+	}
+
+	/// <summary>
+	/// A row whose version changed is read again in full although the database lists it with the edit time that the repository holds. Notion
+	/// stamps an edit to the minute, so a second edit in a minute leaves the time as it was.
+	/// </summary>
+	[Test]
+	public async Task RowWhoseVersionChangedIsPulled() {
+		var records = Records();
+		await Pull(records);
+		records.SetBlock(_row2, 4, Old);
+		var downloads = await Pull(records);
+		Assert.That(_workspace.BodyReads, Does.Contain(_row2));
+		Assert.That(_workspace.BodyReads, Does.Not.Contain(_row1));
+		Assert.That(downloads.Select(resource => resource.ID), Does.Contain(_row2));
+		Assert.That(downloads.Select(resource => resource.ID), Does.Not.Contain(_row1));
+		Assert.That(_repository.GetObjectVersion(_row2), Is.EqualTo(4));
+	}
+
+	/// <summary>A page below a row whose version changed is read again in full although its edit time stayed, and the pages that show it are not.</summary>
+	[Test]
+	public async Task EmbeddedPageWhoseVersionChangedIsReadAgain() {
+		var records = Records();
+		await Pull(records);
+		records.SetBlock(_deeper, 4, Old);
+		await Pull(records);
+		Assert.That(_workspace.BodyReads, Is.EqualTo(new[] { _deeper }));
+		Assert.That(_repository.GetObjectVersion(_deeper), Is.EqualTo(4));
+	}
+
+	/// <summary>
+	/// A child database is read and listed again when the version of its block changed, and when the version of its data source did, although its
+	/// edit time stayed.
+	/// </summary>
+	[TestCase(true, TestName = "ChildDatabaseWhoseVersionChangedIsListedAgain")]
+	[TestCase(false, TestName = "ChildDatabaseWhoseDataSourceVersionChangedIsListedAgain")]
+	public async Task ChildDatabaseWhoseVersionChangedIsListedAgain(bool ofTheDatabase) {
+		// The database gets another title and either record changes, and the edit times stay as they were.
+		var records = Records();
+		await Pull(records);
+		_workspace.ClearRequests();
+		_workspace.AddDatabase(new Database {
+			Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, Title = [Text("Renamed")], Description = [], CreatedTime = Old,
+			LastEditedTime = Old, DataSources = [new DataSourceReferenceResponse { DataSourceId = _childSource }]
+		}, _childSource);
+		if (ofTheDatabase)
+			records.SetBlock(_childDatabase, 4, Old);
+		else
+			records.SetCollection(_childSource, 4);
+		await Pull(records);
+
+		// The rows of the child database are listed beside those of the database, the repository holds it as Notion has it now, and the new
+		// version is recorded.
+		Assert.That(_workspace.Queries, Is.EquivalentTo(new[] { _sourceID, _childSource }));
+		Assert.That(_repository.Resources.TryGetDatabase(_childDatabase, out var held), Is.True);
+		Assert.That(held.Title, Is.EqualTo("Renamed"));
+		Assert.That(_repository.GetObjectVersion(ofTheDatabase ? _childDatabase : _childSource), Is.EqualTo(4));
+	}
+
+	/// <summary>
+	/// A page that Notion's records put in the trash and that the official API no longer returns is removed, and the pages that showed it are
+	/// rendered again. Nothing else tells of it: the page that held it kept its edit time.
+	/// </summary>
+	[Test]
+	public async Task PageThatNotionNoLongerHasIsRemoved() {
+		// The page is gone from the workspace and from the body of the page that held it, whose record and edit time stayed as they were.
+		var records = Records();
+		await Pull(records);
+		_workspace.Remove(_deeper);
+		_workspace.SetBody(_embedded, Toggle(_toggle, new PageParent { PageId = _embedded }),
+			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" },
+				CreatedTime = Old, LastEditedTime = Old });
+		records.SetBlock(_deeper, 4, _now, alive: false);
+		var downloads = await Pull(records);
+
+		// It leaves the repository, and the page that showed it is read again in full, which no longer leads to it.
+		Assert.That(_repository.Resources.Contains(_deeper), Is.False);
+		Assert.That(_repository.Resources.Contains(_embedded), Is.True);
+		Assert.That(_workspace.BodyReads, Does.Contain(_embedded));
+		Assert.That(downloads.Select(resource => resource.ID), Is.SupersetOf(new[] { _embedded, _row1 }));
+	}
+
+	/// <summary>A page in Notion's trash that the official API still returns is removed as well, since it is no longer part of the site.</summary>
+	[Test]
+	public async Task PageInTheTrashIsRemoved() {
+		// Notion no longer lists a page in the trash among the blocks of the page that held it.
+		var records = Records();
+		await Pull(records);
+		_workspace.Trash(_deeper);
+		_workspace.SetBody(_embedded, Toggle(_toggle, new PageParent { PageId = _embedded }),
+			new ChildDatabaseBlock { Id = _childDatabase, Parent = new PageParent { PageId = _embedded }, ChildDatabase = new() { Title = "Gallery" },
+				CreatedTime = Old, LastEditedTime = Old });
+		records.SetBlock(_deeper, 4, _now, alive: false);
+		await Pull(records);
+		Assert.That(_repository.Resources.Contains(_deeper), Is.False);
+		Assert.That(_repository.Resources.Contains(_embedded), Is.True);
+	}
+
+	/// <summary>
+	/// A row in Notion's trash whose version changed is left to the listing of the rows, which removes it. The official API still returns the row by
+	/// its ID, and a pull of it would bring it back.
+	/// </summary>
+	[Test]
+	public async Task RowInTheTrashWhoseVersionChangedIsRemoved() {
+		// The row goes to the trash, which its record tells with a new version.
+		var records = Records();
+		await Pull(records);
+		_workspace.ClearRequests();
+		_workspace.Trash(_row2);
+		records.SetBlock(_row2, 4, _now, alive: false);
+		await Pull(records);
+
+		// The database no longer lists the row, so it leaves the repository and its body is not read.
+		Assert.That(_repository.Resources.Contains(_row2), Is.False);
+		Assert.That(_workspace.BodyReads, Does.Not.Contain(_row2));
+	}
+
+	/// <summary>
+	/// A changed page whose pull failed keeps the version that the repository recorded, so the next pull finds it changed again. The versions of
+	/// everything else are recorded.
+	/// </summary>
+	[Test]
+	public async Task ChangeWhosePullFailedKeepsItsRecordedVersion() {
+		// Two pages changed. Notion returns one of them to the search for changes, and fails when the pull reads it.
+		var records = Records();
+		await Pull(records);
+		_workspace.Edit(_deeper, _now);
+		_workspace.Edit(_inToggle, _now);
+		_workspace.SearchFindsEdits = false;
+		records.SetBlock(_deeper, 4, _now);
+		records.SetBlock(_inToggle, 5, _now);
+		var reads = 0;
+		_workspace.Requesting = request => {
+			if (request == "GET /v1/pages/" + _deeper && ++reads == 2)
+				throw new InvalidOperationException("Notion did not answer.");
+		};
+		var orchestrator = new FastSyncOrchestrator(new NotionGateway(_workspace.CreateClient(), records), _repository);
+		await orchestrator.DownloadDatabaseAsync(_databaseID, null, new DownloadOptions { Render = false, FaultTolerant = true });
+		await _repository.SaveAsync();
+
+		// The failure is reported, the page that failed keeps its version and the other has its new one.
+		Assert.That(orchestrator.Failures, Is.Not.Empty);
+		Assert.That(_repository.GetObjectVersion(_deeper), Is.EqualTo(3));
+		Assert.That(_repository.GetObjectVersion(_inToggle), Is.EqualTo(5));
+
+		// Once Notion answers, the next pull reads the page that failed and records its version.
+		_workspace.Requesting = _ => { };
+		_workspace.ClearRequests();
+		await Pull(records);
+		Assert.That(_workspace.BodyReads, Is.EqualTo(new[] { _deeper }));
+		Assert.That(_repository.GetObjectVersion(_deeper), Is.EqualTo(4));
+	}
+
+	/// <summary>
+	/// A view of a child database tells an edit by its author through the version of its record alone. The views of that database are
+	/// read again, its rows are left alone, and the pages that show the database are handed on for drawing.
+	/// </summary>
+	[Test]
+	public async Task EditedViewOfAChildDatabaseReadsItsViewsAgain() {
+		// The child database gets a view, which the pull of the changed database records at the version of its record.
+		var view = ChildView();
+		_workspace.AddView(_childDatabase, view, [_childRow]);
+		var records = Records();
+		records.SetBlock(_childDatabase, 3, Old, json: "{ \"view_ids\": [\"" + view.Id + "\"] }");
+		records.SetView(view.Id, 4);
+		_workspace.EditDatabase(_childDatabase, _now);
+		_workspace.EditDataSource(_childSource, _now);
+		await Pull(records);
+		Assert.That(ChildViews().Single().Version, Is.EqualTo(4));
+
+		// The author renames the view, which neither the search nor an edit time tells.
+		view.Name = "Renamed";
+		records.SetView(view.Id, 5);
+		_workspace.SearchFindsEdits = false;
+		_workspace.ClearRequests();
+		var downloads = await Pull(records);
+
+		// The view is recorded as it is now, without reading a page.
+		Assert.That(ChildViews().Single().Name, Is.EqualTo("Renamed"));
+		Assert.That(ChildViews().Single().Version, Is.EqualTo(5));
+		Assert.That(_workspace.PageReads.Where(id => id == _childRow), Is.Empty);
+		Assert.That(_workspace.BodyReads, Is.Empty);
+		Assert.That(downloads.Select(resource => resource.ID), Is.SupersetOf(new[] { _childDatabase, _embedded, _row1 }));
+
+		// The next pull finds nothing changed.
+		_workspace.ClearRequests();
+		Assert.That(await Pull(records), Is.Empty);
+		Assert.That(_workspace.ViewRequests, Is.Empty);
+	}
+
+	/// <summary>A changed row of a child database can stand elsewhere in its views, so they are read again with the pull of the row.</summary>
+	[Test]
+	public async Task ChangedRowOfAChildDatabaseReadsItsViewsAgain() {
+		// The child database has a view that shows its row. The row is edited, and the view's filter no longer lets it through.
+		var view = ChildView();
+		_workspace.AddView(_childDatabase, view, [_childRow]);
+		_workspace.EditDatabase(_childDatabase, _now);
+		_workspace.EditDataSource(_childSource, _now);
+		await Pull();
+		Assert.That(ChildViews().Single().Rows, Is.EqualTo(new[] { _childRow }));
+		_workspace.Edit(_childRow, _now.AddMinutes(1));
+		_workspace.SetViewRows(view.Id, []);
+		await Pull();
+
+		// The view is recorded without the row.
+		Assert.That(ChildViews().Single().Rows, Is.Empty);
+	}
+
+	/// <summary>A private API that fails does not fail the pull, which goes on with what the official API tells and records no version.</summary>
+	[Test]
+	public async Task FailingPrivateApiPullsThroughTheOfficialApiAlone() {
+		var records = Records();
+		records.Failure = new InvalidOperationException("The token has expired.");
+		_workspace.Edit(_row2, _now);
+		await Pull(records);
+		Assert.That(_workspace.PageReads, Is.EqualTo(new[] { _row2 }));
+		Assert.That(_repository.GetObjectVersion(_row2), Is.Null);
+	}
+
+	/// <summary>What the private API tells of a block is stored with the block, and a reopened repository reads it back.</summary>
+	[Test]
+	public async Task WhatThePrivateApiTellsOfABlockIsStoredWithIt() {
+		// A new repository pulls a row whose paragraph Notion shows at a width of its own.
+		var paragraph = Paragraph(_row2, "Row two text.");
+		_workspace.SetBody(_row2, paragraph, Toggle(_row2Toggle, new PageParent { PageId = _row2 }));
+		var records = Records();
+		records.SetBlock(paragraph.Id, 9, Old, json: """{ "space_id": "5b1d2c3e-0000-4000-8000-000000000001", "format": { "block_width": 480, "block_alignment": "center" } }""");
+		_repository.Dispose();
+		Directory.Delete(_root, true);
+		Directory.CreateDirectory(_root);
+		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(_root, cmsDatabaseID: _databaseID);
+		await Pull(records);
+		await Reopen();
+
+		// The stored block has its version, its workspace and its format.
+		Assert.That(_repository.Objects.TryGet(LocalNotionHelper.SanitizeObjectID(paragraph.Id), out var stored), Is.True);
+		var block = (ParagraphBlock)stored;
+		Assert.That(block.Version, Is.EqualTo(9));
+		Assert.That(block.SpaceId, Is.EqualTo("5b1d2c3e-0000-4000-8000-000000000001"));
+		Assert.That(block.Format.Width, Is.EqualTo(480));
+		Assert.That(block.Format.Alignment, Is.EqualTo("center"));
+	}
+
+	/// <summary>The versions are kept in the LASTSYNC file beside the sync times, not in the registry, and a reopened repository reads them from there.</summary>
+	[Test]
+	public async Task VersionsAreKeptInTheLastSyncFile() {
+		await Pull(Records());
+		var file = Newtonsoft.Json.Linq.JObject.Parse(await File.ReadAllTextAsync(LastSyncFile));
+		Assert.That((long)file["versions"][LocalNotionHelper.SanitizeObjectID(_deeper)], Is.EqualTo(3));
+		Assert.That(await File.ReadAllTextAsync(RegistryFile), Does.Not.Contain("versions"));
+		await Reopen();
+		Assert.That(_repository.GetObjectVersion(_deeper), Is.EqualTo(3));
+	}
+
+	/// <summary>A recorded version is found by the ID of its object however the ID is written, with dashes or without and in either case.</summary>
+	[Test]
+	public async Task VersionIsFoundHoweverTheIdIsWritten() {
+		// Notion writes an ID with dashes in an object and without them in an address.
+		await Pull(Records());
+		Assert.That(_repository.GetObjectVersion(_deeper.Replace("-", "").ToUpperInvariant()), Is.EqualTo(3));
+	}
+
+	/// <summary>A repository that is pulled without the private API records no version, and its LASTSYNC file does not mention them.</summary>
+	[Test]
+	public async Task WithoutThePrivateApiNoVersionIsRecorded() {
+		await Pull();
+		Assert.That(_repository.GetObjectVersion(_deeper), Is.Null);
+		Assert.That(await File.ReadAllTextAsync(LastSyncFile), Does.Not.Contain("versions"));
+	}
+
 	/// <summary>A pull of a single page does not touch the record of the database's sync.</summary>
 	[Test]
 	public async Task SinglePagePullLeavesTheRecord() {
 		var recorded = _repository.GetDatabaseSyncTime(_databaseID);
-		await new FastSyncOrchestrator(_workspace.CreateClient(), _repository).DownloadPageAsync(_row1, null, new DownloadOptions { Render = false, FaultTolerant = false });
+		await new FastSyncOrchestrator(_workspace.CreateGateway(), _repository)
+			.DownloadPageAsync(_row1, null, new DownloadOptions { Render = false, FaultTolerant = false });
 		Assert.That(_repository.GetDatabaseSyncTime(_databaseID), Is.EqualTo(recorded));
 	}
 
@@ -344,8 +660,9 @@ public class FastSyncTests {
 		Assert.That(MinuteProbe.SyncedInEditMinute(page), Is.False);
 	}
 
-	private async Task<LocalNotionResource[]> Pull() {
-		var orchestrator = new FastSyncOrchestrator(_workspace.CreateClient(), _repository);
+	// Pulls the database fast, through the official API alone or with the records of the private API as well.
+	private async Task<LocalNotionResource[]> Pull(PrivateNotionFixture records = null) {
+		var orchestrator = new FastSyncOrchestrator(records is null ? _workspace.CreateGateway() : new NotionGateway(_workspace.CreateClient(), records), _repository);
 		var downloads = await orchestrator.DownloadDatabaseAsync(_databaseID, null, new DownloadOptions { Render = false, FaultTolerant = false });
 		Assert.That(orchestrator.Failures, Is.Empty);
 		await _repository.SaveAsync();
@@ -361,6 +678,25 @@ public class FastSyncTests {
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.Open(_root);
 	}
 
+	// The records of the private API for everything below the database, each at version 3 and as old as the workspace.
+	private PrivateNotionFixture Records() {
+		var records = new PrivateNotionFixture();
+		foreach (var id in new[] { _row1, _row2, _embedded, _deeper, _inToggle, _childDatabase, _childRow })
+			records.SetBlock(id, 3, Old);
+		records.SetCollection(_childSource, 3);
+		return records;
+	}
+
+	// A gallery view of the child database, as Notion returns it.
+	private View ChildView() => new() {
+		Id = Id(), Name = "Cards", Type = ViewType.Gallery, DataSourceId = _childSource, Parent = new DatabaseParent { DatabaseId = _childDatabase },
+		CreatedTime = Old, LastEditedTime = Old
+	};
+
+	// The views that the repository recorded of the child database.
+	private View[] ChildViews()
+		=> ((Database)_repository.Objects.Get(_childDatabase)).Views;
+
 	private static string Id() => Guid.NewGuid().ToString();
 
 	private Page Row(string id, string title) {
@@ -372,7 +708,6 @@ public class FastSyncTests {
 			[Constants.ThemesPropertyName] = new MultiSelectPropertyValue { MultiSelect = [] },
 			[Constants.TagsPropertyName] = new MultiSelectPropertyValue { MultiSelect = [] },
 			[Constants.SlugPropertyName] = Rich(""),
-			[Constants.SequencePropertyName] = new NumberPropertyValue { Number = 1 },
 			[Constants.RootCategoryPropertyName] = Rich("Articles"),
 			[Constants.Category1PropertyName] = Rich(""),
 			[Constants.Category2PropertyName] = Rich(""),
@@ -412,8 +747,6 @@ public class FastSyncTests {
 
 	private static RichTextPropertyValue Rich(string value) => new() { RichText = [Text(value)] };
 
-	private static T Clone<T>(T value) => JsonConvert.DeserializeObject<T>(JsonConvert.SerializeObject(value));
-
 	#region Inner Types
 
 	/// <summary>Reaches the protected rule of the orchestrators.</summary>
@@ -422,128 +755,6 @@ public class FastSyncTests {
 		}
 
 		public static bool SyncedInEditMinute(LocalNotionEditableResource resource) => WasSyncedInEditMinute(resource);
-	}
-
-	/// <summary>A Notion workspace in memory that answers the requests of a pull and records them.</summary>
-	private sealed class FakeWorkspace : Notion.Client.IRestClient {
-		private readonly Dictionary<string, Page> _pages = new();
-		private readonly Dictionary<string, Database> _databases = new();
-		private readonly Dictionary<string, string> _databaseBySource = new();
-		private readonly Dictionary<string, List<IBlock>> _bodies = new();
-		private readonly List<string> _requests = new();
-
-		public string[] Requests => _requests.ToArray();
-
-		public string[] PageReads => _requests.Where(request => request.StartsWith("GET /v1/pages/")).Select(request => request["GET /v1/pages/".Length..]).ToArray();
-
-		public string[] BodyReads => _requests
-			.Where(request => request.StartsWith("GET /v1/blocks/") && request.EndsWith("/children"))
-			.Select(request => request["GET /v1/blocks/".Length..^"/children".Length])
-			.ToArray();
-
-		public string[] Queries => _requests
-			.Where(request => request.StartsWith("POST /v1/data_sources/"))
-			.Select(request => request["POST /v1/data_sources/".Length..^"/query".Length])
-			.ToArray();
-
-		public int Searches => _requests.Count(request => request == "POST /v1/search");
-
-		public INotionClient CreateClient()
-			=> new NotionClient(
-				this, null, new DatabasesClient(this), new PagesClient(this), new SearchClient(this), null, new BlocksClient(this), null, null, new DataSourcesClient(this),
-				null, null
-			);
-
-		public void AddPage(Page page) => _pages[page.Id] = page;
-
-		public void AddDatabase(Database database, string sourceID) {
-			_databases[database.Id] = database;
-			_databaseBySource[sourceID] = database.Id;
-		}
-
-		public void SetBody(string ownerID, params IBlock[] blocks) => _bodies[ownerID] = blocks.ToList();
-
-		public void Edit(string pageID, DateTime edited) => _pages[pageID].LastEditedTime = edited;
-
-		public void EditDatabase(string databaseID, DateTime edited) => _databases[databaseID].LastEditedTime = edited;
-
-		public void Move(string pageID, IParentOfPage parent, DateTime? edited) {
-			_pages[pageID].Parent = parent;
-			if (edited.HasValue)
-				_pages[pageID].LastEditedTime = edited.Value;
-		}
-
-		public void RemoveRow(string pageID) => _pages.Remove(pageID);
-
-		public void ClearRequests() => _requests.Clear();
-
-		public Task<T> GetAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) {
-			cancellationToken.ThrowIfCancellationRequested();
-			_requests.Add("GET " + uri);
-			var id = uri.Split('/')[3];
-			if (uri.StartsWith("/v1/pages/") && _pages.TryGetValue(id, out var page))
-				return Result<T>(Clone(page));
-			if (uri.StartsWith("/v1/databases/") && _databases.TryGetValue(id, out var database))
-				return Result<T>(Clone(database));
-			if (uri.StartsWith("/v1/data_sources/") && _databaseBySource.TryGetValue(id, out var databaseID))
-				return Result<T>(new DataSource {
-					Id = id, Parent = new DatabaseParent { DatabaseId = databaseID }, Title = [], Description = [],
-					Properties = new Dictionary<string, DataSourcePropertyConfig>(), LastEditedTime = Old
-				});
-			if (uri.StartsWith("/v1/blocks/") && uri.EndsWith("/children"))
-				return Result<T>(new RetrieveChildrenResponse { Results = _bodies.TryGetValue(id, out var body) ? body.ToList() : [], HasMore = false });
-			if (uri.StartsWith("/v1/blocks/")) {
-				var block = _bodies.Values.SelectMany(blocks => blocks).FirstOrDefault(candidate => candidate.Id == id);
-				if (block != null)
-					return Result<T>(block);
-			}
-			throw new InvalidOperationException("Unexpected fixture request: " + uri);
-		}
-
-		public Task<T> PostAsync<T>(
-			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
-			CancellationToken cancellationToken = default
-		) {
-			cancellationToken.ThrowIfCancellationRequested();
-			_requests.Add("POST " + uri);
-			if (uri == "/v1/search") {
-				// Everything the integration sees, newest first.
-				var results = _pages.Values.Select(page => (ISearchResponseObject)Clone(page)).OrderByDescending(result => ((Page)result).LastEditedTime).ToList();
-				return Result<T>(new SearchResponse { Results = results, HasMore = false });
-			}
-			if (uri.StartsWith("/v1/data_sources/") && uri.EndsWith("/query")) {
-				var sourceID = uri.Split('/')[3];
-				var rows = _pages.Values.Where(page => page.Parent is DatasourceParent parent && parent.DataSourceId == sourceID);
-				return Result<T>(new QueryDataSourceResponse { Results = rows.Select(page => (IQueryDataSourceResponseObject)Clone(page)).ToList(), HasMore = false });
-			}
-			throw new InvalidOperationException("Unexpected fixture request: " + uri);
-		}
-
-		public Task<T> PostAsync<T>(
-			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No upload expected.");
-
-		public Task<T> PatchAsync<T>(
-			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No PATCH expected.");
-
-		public Task<T> DeleteAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
-
-		public Task DeleteAsync(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
-
-		private static Task<T> Result<T>(object value) => Task.FromResult((T)value);
 	}
 
 	#endregion

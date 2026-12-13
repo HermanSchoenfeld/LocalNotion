@@ -14,8 +14,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using LocalNotion.Core;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core.Tests;
@@ -87,7 +87,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(fresh);
 
 		// The page is pulled, with or without the edit time that the caller knows.
-		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
+		var changed = await new StandardSyncOrchestrator(transport.CreateGateway(), _repository).DownloadPageAsync(
 			_pageID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
 		);
 
@@ -126,7 +126,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(Clone(_cachedPage));
 
 		// The page is pulled, with or without the edit time that the caller knows.
-		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
+		var changed = await new StandardSyncOrchestrator(transport.CreateGateway(), _repository).DownloadPageAsync(
 			_pageID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
 		);
 
@@ -159,7 +159,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(fresh);
 
 		// The pull changes nothing, and the stored page keeps the repository's address.
-		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, options: new DownloadOptions { Render = false });
+		var changed = await new StandardSyncOrchestrator(transport.CreateGateway(), _repository).DownloadPageAsync(_pageID, options: new DownloadOptions { Render = false });
 		Assert.That(changed, Is.Empty);
 		Assert.That(transport.OtherRequests, Is.Zero);
 		Assert.That(((FilePageCover)((Page)_repository.Objects.Get(_pageID)).Cover).File.Url, Is.EqualTo(localUrl));
@@ -178,7 +178,7 @@ public class PageMetadataFreshnessTests {
 		var transport = new PageOnlyTransport(fresh);
 
 		// The page counts as changed and has the icon as its thumbnail, and the files of its body are as they were.
-		var changed = await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(_pageID, _edited, new DownloadOptions { Render = false });
+		var changed = await new StandardSyncOrchestrator(transport.CreateGateway(), _repository).DownloadPageAsync(_pageID, _edited, new DownloadOptions { Render = false });
 		Assert.That(changed.OfType<LocalNotionPage>().Select(page => page.ID), Is.EqualTo(new[] { _pageID }));
 		Assert.That(_repository.Resources.GetPage(_pageID).Thumbnail.Data, Is.EqualTo("🔧"));
 		Assert.That(transport.OtherRequests, Is.Zero);
@@ -244,7 +244,7 @@ public class PageMetadataFreshnessTests {
 		graph.Children = graph.Children.Append(new NotionObjectGraph { ObjectID = block.Id }).ToArray();
 		_repository.Graphs.Update(graph);
 		var builder = new PreviewBuilder();
-		var sync = new StandardSyncOrchestrator(new PageOnlyTransport(Clone(_cachedPage)).CreateClient(), _repository, builder);
+		var sync = new StandardSyncOrchestrator(new PageOnlyTransport(Clone(_cachedPage)).CreateGateway(), _repository, builder);
 		var options = new DownloadOptions { Render = false, FaultTolerant = false };
 
 		// Two downloads inside one pull ask for the preview once, and a download after that pull asks for it again.
@@ -268,6 +268,30 @@ public class PageMetadataFreshnessTests {
 		Assert.That(bookmark.Title, Is.EqualTo("Preview 2"));
 		Assert.That(bookmark.Description, Is.EqualTo("Stored description"));
 		Assert.That(builder.Calls, Is.EqualTo(2), "Projection reads persisted data without another fetch.");
+	}
+
+	/// <summary>
+	/// Checks that the objects of a stored page are read when its graph names one of them twice, as the graph of a page with a synced block
+	/// and a copy of it does. A pull reads them so before it pulls such a page again.
+	/// </summary>
+	[Test]
+	public async Task AnObjectThatAGraphNamesTwiceIsReadOnce() {
+		// The cached page gets two blocks that show the same paragraph beneath them.
+		await AddCachedPage();
+		var shared = new ParagraphBlock { Id = Guid.NewGuid().ToString(), Paragraph = new() { RichText = [Run("Shown twice.")] } };
+		var holders = new[] { new ParagraphBlock { Id = Guid.NewGuid().ToString(), Paragraph = new() }, new ParagraphBlock { Id = Guid.NewGuid().ToString(), Paragraph = new() } };
+		foreach (var block in holders.Append(shared))
+			_repository.Objects.Create(block);
+		var graph = _repository.Graphs.Get(_pageID);
+		graph.Children = graph.Children
+			.Concat(holders.Select(holder => new NotionObjectGraph { ObjectID = holder.Id, Children = [new NotionObjectGraph { ObjectID = shared.Id }] }))
+			.ToArray();
+		_repository.Graphs.Update(graph);
+
+		// Every object is there once.
+		var objects = _repository.Objects.Load(graph);
+		Assert.That(objects.Keys, Is.Unique);
+		Assert.That(objects.Keys, Is.SupersetOf(holders.Append(shared).Select(block => block.Id)));
 	}
 
 	/// <summary>Stores the page as an earlier pull left it, with a paragraph and an image as its body, the file of the image and an HTML render.</summary>
@@ -346,52 +370,21 @@ public class PageMetadataFreshnessTests {
 		}
 	}
 
-	private sealed class PageOnlyTransport : Notion.Client.IRestClient {
+	private sealed class PageOnlyTransport : NotionFixtureTransport {
 		private readonly Page _page;
 		public PageOnlyTransport(Page page) => _page = page;
 		public int PageReads { get; private set; }
 		public int OtherRequests { get; private set; }
-		public INotionClient CreateClient()
-			=> new NotionClient(this, null, null, new PagesClient(this), null, null, new BlocksClient(this), null, null, null, null, null);
 
-		public Task<T> GetAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) {
+		protected override Task<object> AnswerGetAsync(string uri, CancellationToken cancellationToken) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (uri == "/v1/pages/" + _page.Id) {
 				PageReads++;
-				return Task.FromResult((T)(object)Clone(_page));
+				return Answer(Clone(_page));
 			}
 			OtherRequests++;
 			throw new InvalidOperationException("Unchanged body must not require another request: " + uri);
 		}
-
-		public Task<T> PostAsync<T>(
-			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
-			CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No POST expected.");
-
-		public Task<T> PostAsync<T>(
-			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No upload expected.");
-
-		public Task<T> PatchAsync<T>(
-			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No PATCH expected.");
-
-		public Task<T> DeleteAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
-
-		public Task DeleteAsync(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
 	}
 	#endregion
 }

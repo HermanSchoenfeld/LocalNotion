@@ -6,7 +6,6 @@
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
-using Notion.Client;
 
 namespace LocalNotion.Core;
 
@@ -27,12 +26,16 @@ public static class ObjectRepositoryExtensions {
 			objects.Create(@object);
 	}
 
-	/// <summary>Reads every object that a graph names, by identifier.</summary>
+	/// <summary>
+	/// Reads every object that a graph names, by identifier. A graph names an object twice when a page holds a synced block and a copy
+	/// of it, since both show the same blocks, and the object is read once.
+	/// </summary>
 	/// <exception cref="InvalidOperationException">An object of the graph is not stored.</exception>
 	public static IDictionary<string, IObject> Load(this IObjectRepository objects, NotionObjectGraph graph)
 		=> graph
 			.VisitAll()
 			.Select(x => x.ObjectID)
+			.Distinct()
 			.Select(objects.Get)
 			.ToDictionary(x => x.Id, x => x);
 }

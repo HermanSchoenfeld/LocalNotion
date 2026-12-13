@@ -8,12 +8,19 @@
 
 using Sphere10.Framework;
 using Newtonsoft.Json;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 
 public class LocalNotionPage : LocalNotionEditableResource {
 
 	public override LocalNotionResourceType Type => LocalNotionResourceType.Page;
+
+	/// <summary>
+	/// The place of the page among the rows of its database, counted from one, as the first view of the database orders them: by the
+	/// sorts of that view, or as its rows were dragged into place. A pull sets it. It is null for a page that is not a row, for a
+	/// row that the first view leaves out, and while Notion has not told the order.
+	/// </summary>
+	[JsonProperty("sequence", NullValueHandling = NullValueHandling.Ignore)]
+	public int? Sequence { get; set; }
 	
 }

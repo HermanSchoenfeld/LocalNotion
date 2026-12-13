@@ -10,8 +10,8 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.RegularExpressions;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 

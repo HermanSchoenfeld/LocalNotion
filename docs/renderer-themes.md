@@ -212,6 +212,10 @@ middle column inside the frame. That column is as long as the article, so the co
 Moving between the pages of one library keeps the topic list in place: the script keeps the index markup it received, so a page that site
 navigation swaps in shows the list at once, and only the article and its rail fade.
 
+### Database view cards
+
+A gallery or board view of a database renders each page through `database_card.html`, and its cover through `database_card_cover.html`. Both come from the `default` theme, whose stylesheet draws the views of a database as Notion does: a strip of small tabs with the sign of each layout, tables with grey column names and thin lines, Notion's tag colours, and white cards with a faint shadow. The `cms` theme has no cards of its own. The tokens are the renderer's: `size` (`small`, `medium` or `large`), `density` (`compact` or `comfortable`), `cover`, `icon`, `title` (the linked title) and `properties` (the values of the view's columns). The cover template receives `url`, `fit` (`contain` or `cover`) and `image_attributes`, which holds the part of a page's cover that its author chose to show on a card. A site theme can override either file. The other view templates (`database_views.html`, `database_board.html`, `database_calendar.html` and the rest) come from the `default` theme. An override of a drawn view keeps its `data-ln-*` attributes and its JSON script element, which `ln.js` reads.
+
 ### Site navigation
 
 Online pages of the `cms` theme and `page_minimalist` move between the pages of a site with [Swup](https://swup.js.org) 4 and its Preload,

@@ -30,7 +30,7 @@ Find the first boundary missing expected evidence: Notion save, pull, render, tr
 | Page fails “exactly one part” with local framing | In 1.5.0.12, Published framing at the same ordinary Page route can be counted as another body part. Current builds do not count it; upgrade rather than hiding the framing row, which now takes it off the page. |
 | Breadcrumb keeps an old parent title | Regenerate descendants after renaming the parent. A fresh full render corrected the inspected unchanged article in the isolated 1.5.0.12 preview. |
 | Copy belongs to another record | Trace the owning Section/framing row, not just the visible URL. |
-| Order unstable | Use distinct integer Sequence values. |
+| Order wrong or unstable | Arrange the rows in the CMS database's first view, its leftmost tab. Check that the view does not filter the row out, then run a normal pull, because a fast pull without Notion's private API can miss a dragged row. |
 | Theme differs after upgrade | Existing extracted overrides can mask embedded defaults. |
 | Theme preset fails | A choice name does not install a theme; inspect catalog/configuration errors. |
 

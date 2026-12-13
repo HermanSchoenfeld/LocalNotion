@@ -13,8 +13,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
 using LocalNotion.Core;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 
@@ -90,7 +90,7 @@ public class CmsArticlePaginationTests {
 		int?[] sequences = [2, 1, 1, null, 1];
 		int[] days = [10, 1, 3, 20, 2];
 		for (var index = 0; index < _articles.Length; index++) {
-			_articles[index].CMSProperties.Sequence = sequences[index];
+			_articles[index].Sequence = sequences[index];
 			_articles[index].CreatedOn = new DateTime(2026, 1, days[index]);
 		}
 		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Tokens["slug"]),
@@ -102,7 +102,7 @@ public class CmsArticlePaginationTests {
 		await CreateRepository(3);
 		int[] days = [1, 3, 2];
 		for (var index = 0; index < _articles.Length; index++) {
-			_articles[index].CMSProperties.Sequence = null;
+			_articles[index].Sequence = null;
 			_articles[index].CreatedOn = new DateTime(2026, 1, days[index]);
 		}
 		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Tokens["slug"]),
@@ -113,7 +113,7 @@ public class CmsArticlePaginationTests {
 	public async Task MetadataEditsAndSourceEnumerationDoNotReorderCreationTies() {
 		await CreateRepository(3);
 		foreach (var article in _articles)
-			article.CMSProperties.Sequence = null;
+			article.Sequence = null;
 		var expected = _articles.Select(article => article.CMSProperties.CustomSlug).OrderBy(slug => slug, StringComparer.Ordinal).ToArray();
 		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Tokens["slug"]), Is.EqualTo(expected));
 		_articles[1].LastEditedOn = new DateTime(2026, 11, 12);
@@ -318,10 +318,10 @@ public class CmsArticlePaginationTests {
 			new HeadingThreeBlock { Id = Guid.NewGuid().ToString("D"), Heading_3 = new() { RichText = [Text("Example")] } }
 		};
 		var blocks = (authoredBreadcrumb
-			? new IBlock[] { new global::Notion.Client.BreadcrumbBlock { Id = Guid.NewGuid().ToString("D"), Breadcrumb = new() } }
+			? new IBlock[] { new LocalNotion.Core.BreadcrumbBlock { Id = Guid.NewGuid().ToString("D"), Breadcrumb = new() } }
 			: Array.Empty<IBlock>())
 			.Concat(authoredToc
-				? new IBlock[] { new global::Notion.Client.TableOfContentsBlock { Id = Guid.NewGuid().ToString("D"), TableOfContents = new() } }
+				? new IBlock[] { new LocalNotion.Core.TableOfContentsBlock { Id = Guid.NewGuid().ToString("D"), TableOfContents = new() } }
 				: Array.Empty<IBlock>())
 			.Concat(headings).ToArray();
 		SetContent(_articles[0], blocks);
@@ -334,7 +334,7 @@ public class CmsArticlePaginationTests {
 		var navigation = new HtmlParser().ParseDocument(html).QuerySelectorAll("nav")
 			.Where(node => node.GetAttribute("aria-label") == "breadcrumb" || node.ClassList.Contains("ln-toc")).ToArray();
 		Assert.That(navigation.Select(node => node.ClassList.Contains("ln-toc") ? "toc" : "breadcrumb"), Is.EqualTo(new[] { "breadcrumb", "toc" }));
-		foreach (var authoredBlock in blocks.Where(block => block is global::Notion.Client.BreadcrumbBlock or global::Notion.Client.TableOfContentsBlock))
+		foreach (var authoredBlock in blocks.Where(block => block is LocalNotion.Core.BreadcrumbBlock or LocalNotion.Core.TableOfContentsBlock))
 			Assert.That(navigation.Select(node => node.Id), Does.Contain(Guid.Parse(authoredBlock.Id).ToString("N")));
 		foreach (var heading in document.Children.OfType<HeadingBlock>())
 			Assert.That(html, Does.Contain("id=\"" + heading.Metadata.Anchor + "\""));
@@ -350,8 +350,8 @@ public class CmsArticlePaginationTests {
 	public async Task GeneratedTocFollowsAuthoredBreadcrumbWithoutMovingItsIntroductoryContent() {
 		// The author placed a paragraph, then a breadcrumb, then a heading.
 		await CreateRepository(1);
-		var intro = new global::Notion.Client.ParagraphBlock { Id = Guid.NewGuid().ToString("D"), Paragraph = new() { RichText = [Text("Authored introduction")] } };
-		var breadcrumb = new global::Notion.Client.BreadcrumbBlock { Id = Guid.NewGuid().ToString("D"), Breadcrumb = new() };
+		var intro = new LocalNotion.Core.ParagraphBlock { Id = Guid.NewGuid().ToString("D"), Paragraph = new() { RichText = [Text("Authored introduction")] } };
+		var breadcrumb = new LocalNotion.Core.BreadcrumbBlock { Id = Guid.NewGuid().ToString("D"), Breadcrumb = new() };
 		var heading = new HeadingOneBlock { Id = Guid.NewGuid().ToString("D"), Heading_1 = new() { RichText = [Text("Overview")] } };
 		SetContent(_articles[0], intro, breadcrumb, heading);
 		var item = _repository.CMSItems.Single(candidate => candidate.ItemType == CMSItemType.Page);
@@ -408,13 +408,13 @@ public class CmsArticlePaginationTests {
 		_articles = Enumerable.Range(1, count).Select(index => {
 			var page = new LocalNotionPage {
 				ID = Guid.NewGuid().ToString("D"), Name = "Article " + index, Title = "Article " + index, ParentResourceID = databaseId,
-				Keywords = [], CreatedOn = new DateTime(2026, 1, 1), LastEditedOn = new DateTime(2026, 1, 2)
+				Keywords = [], CreatedOn = new DateTime(2026, 1, 1), LastEditedOn = new DateTime(2026, 1, 2), Sequence = index
 			};
 			_repository.Resources.Create(page);
 			page.CMSProperties = new CMSProperties {
 				PageType = CMSPageType.Page, CustomSlug = articleCategorySlug + "/article-" + index, Root = categories[0],
 				Category1 = categories.ElementAtOrDefault(1), Category2 = categories.ElementAtOrDefault(2), Category3 = categories.ElementAtOrDefault(3),
-				Status = CMSPageStatus.Published, Themes = [], Tags = [], Summary = "Summary " + index, Sequence = index
+				Status = CMSPageStatus.Published, Themes = [], Tags = [], Summary = "Summary " + index
 			};
 			SetContent(page);
 			_repository.AddOrUpdateCMSItem(new CMSItem {

@@ -9,7 +9,7 @@ For an illustrated, practical introduction, start with [Design a website in Noti
 | Level | Control |
 | --- | --- |
 | Notion blocks | Paragraphs, headings, images, columns, lists and their order |
-| CMS composition | Page/Section/Gallery, framing, hierarchy and Sequence |
+| CMS composition | Page/Section/Gallery, framing, hierarchy and the row order of the first view |
 | Themes | Templates, spacing, alignment, typography, colors and effects |
 
 A theme cannot publish a Draft page, repair a slug or guarantee a contact-form backend.
@@ -48,7 +48,7 @@ This behavior was observed on staging and is explicit in the current CMS render-
 
 ## Compose a landing page
 
-Create Published Section rows with the same category path and distinct Sequence values: Welcome 10, Services 20, Contact 30. Their titles supply anchors. Add root NavBar/Footer framing and inspect the combined output. A Header is separate framing, not simply the first body Section.
+Create Published Section rows named Welcome, Services and Contact with the same category path, and drag them into that order in the CMS database's first view. Their titles supply anchors. Add root NavBar/Footer framing and inspect the combined output. A Header is separate framing, not simply the first body Section.
 
 Use only the base page path in a Section's Custom Slug, without a literal `#`; [routing](routing.md) explains why a hand-entered fragment can change the path instead of making an anchor. For an ordinary Page with exact-route Header/NavBar framing on installed 1.5.0.12, follow the [framing compatibility note](page-types-and-publication.md) rather than publishing both as ordinary page parts.
 

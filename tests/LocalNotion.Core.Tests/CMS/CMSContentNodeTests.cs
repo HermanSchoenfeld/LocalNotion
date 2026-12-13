@@ -10,8 +10,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using LocalNotion.Core;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -59,6 +59,27 @@ public class CMSContentNodeTests {
 
 		Assert.That(properties.Tags, Is.EqualTo(new[] { Constants.TagUseParentHeader, "featured" }));
 		Assert.That(properties.Summary, Is.Empty, "Framing metadata still excludes article-summary content.");
+	}
+
+	/// <summary>The name of a database that a page shows is a step of the addresses of its rows and no page, and its rows stand inside the page that shows it.</summary>
+	[Test]
+	public void DatabaseStepStandsBetweenAPageAndTheRowsItShows() {
+		// A page, the database that it shows and one row of it.
+		var page = new CMSContentNode { Slug = "coverage" };
+		page.Content.Add(CreateResource(CMSPageType.Page, []));
+		var database = new CMSContentNode { Slug = "coverage/projects", Parent = page, Database = new LocalNotionDatabase { Title = "Projects" } };
+		page.Children.Add(database);
+		var row = new CMSContentNode { Slug = "coverage/projects/atlas", Parent = database };
+		row.Content.Add(CreateResource(CMSPageType.Page, []));
+		database.Children.Add(row);
+
+		Assert.That(database.Type, Is.EqualTo(CMSContentType.Database));
+		Assert.That(database.Title, Is.EqualTo("Projects"));
+		Assert.That(row.Holder, Is.SameAs(page));
+		Assert.That(row.IsInsidePage, Is.True);
+		Assert.That(database.IsInsidePage, Is.False);
+		Assert.That(page.Holder, Is.Null);
+		Assert.That(page.DirectInsidePages, Is.EqualTo(new[] { row }));
 	}
 
 	[Test]
@@ -184,7 +205,6 @@ public class CMSContentNodeTests {
 			[Constants.StatusPropertyName] = new StatusPropertyValue { Status = new StatusPropertyValue.Data { Name = "Published" } },
 			[Constants.ThemesPropertyName] = new MultiSelectPropertyValue { MultiSelect = [] },
 			[Constants.SlugPropertyName] = new RichTextPropertyValue { RichText = [] },
-			[Constants.SequencePropertyName] = new NumberPropertyValue(),
 			[Constants.RootCategoryPropertyName] = new SelectPropertyValue { Select = new SelectOption { Name = "Catalogue" } },
 			[Constants.Category1PropertyName] = new SelectPropertyValue(),
 			[Constants.Category2PropertyName] = new SelectPropertyValue(),

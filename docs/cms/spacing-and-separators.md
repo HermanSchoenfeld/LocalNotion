@@ -24,7 +24,7 @@ Removing section padding does not remove the margins of every heading, paragraph
 
 Suppose **Our Services** is a short title-only Section and **Service Cards** is the following content Section.
 
-1. Give them the same page location and consecutive Sequence values.
+1. Give them the same page location. In the CMS database's first view, drag **Service Cards** below **Our Services** so that no other Section of that page comes between them.
 2. On **Our Services**, select `section_padding_bottom_xxs`.
 3. On **Service Cards**, select `section_padding_top_none`.
 4. Pull and check the pair together, including at a narrow width.

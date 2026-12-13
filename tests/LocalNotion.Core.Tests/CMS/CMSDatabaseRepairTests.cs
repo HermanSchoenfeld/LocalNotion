@@ -12,7 +12,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
 using NUnit.Framework;
 
 namespace LocalNotion.Core.Tests;
@@ -48,7 +47,6 @@ public class CMSDatabaseRepairTests {
 	/// <summary>A missing property is added with the template's type, and the others are not named in the request.</summary>
 	[TestCase("Keywords", "rich_text")]
 	[TestCase("Authentication", "rich_text")]
-	[TestCase("Sequence", "number")]
 	[TestCase("Publish On", "date")]
 	[TestCase("Created By", "created_by")]
 	[TestCase("Edited On", "last_edited_time")]
@@ -242,17 +240,6 @@ public class CMSDatabaseRepairTests {
 		Assert.That(repair.Remaining.MissingProperties, Is.EqualTo(new[] { "Keywords" }));
 	}
 
-	/// <summary>A number of another format is reported.</summary>
-	[Test]
-	public async Task NumberFormatIsReported() {
-		// A percentage is not a sequence.
-		var transport = new CMSRepairTransport();
-		transport.Schema["Sequence"]["number"]["format"] = "percent";
-		var repair = await Repair(transport);
-		Assert.That(repair.Remaining.Incompatibilities, Is.EqualTo(new[] { "The number format of 'Sequence' is percent and must be number." }));
-		Assert.That(transport.SchemaBodies, Is.Empty);
-	}
-
 	/// <summary>A list that would grow beyond what a request takes is reported and not shortened.</summary>
 	[Test]
 	public async Task SelectListBeyondTheLimitIsReported() {
@@ -320,13 +307,15 @@ public class CMSDatabaseRepairTests {
 	/// <summary>A cancellation while choices are added still moves the row to the trash.</summary>
 	[Test]
 	public async Task CancelledRepairStillMovesTheRowToTheTrash() {
-		// Cancel when the row exists.
+		// Cancel at the first request after the one that created the row, so that the repair knows the row it has to remove.
 		var transport = new CMSRepairTransport();
 		transport.Schema.Remove("Themes");
 		using var cancellation = new CancellationTokenSource();
+		var rowExists = false;
 		transport.Fail = request => {
-			if (request == "POST /v1/pages")
+			if (rowExists)
 				cancellation.Cancel();
+			rowExists |= request == "POST /v1/pages";
 			return null;
 		};
 		await Assert.ThatAsync(() => Repair(transport, cancellation.Token), Throws.TypeOf<CMSDatabaseRepairException>()

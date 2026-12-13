@@ -15,8 +15,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Other", "Other", "{089C5118
 		README.md = README.md
 	EndProjectSection
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Notion.Client", "Notion.Client\Notion.Client.csproj", "{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}"
-EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Docker", "Docker", "{A13B7225-0BAF-4908-A6D7-AA3785A20283}"
 	ProjectSection(SolutionItems) = preProject
 		.dockerignore = .dockerignore
@@ -94,18 +92,6 @@ Global
 		{DE1D2590-0B79-491B-B876-26561D468221}.Release|x64.Build.0 = Release|Any CPU
 		{DE1D2590-0B79-491B-B876-26561D468221}.Release|x86.ActiveCfg = Release|Any CPU
 		{DE1D2590-0B79-491B-B876-26561D468221}.Release|x86.Build.0 = Release|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Debug|x64.Build.0 = Debug|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Debug|x86.Build.0 = Debug|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Release|Any CPU.Build.0 = Release|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Release|x64.ActiveCfg = Release|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Release|x64.Build.0 = Release|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Release|x86.ActiveCfg = Release|Any CPU
-		{9E47ED98-200C-E88E-DE46-ADCA5D0D94E8}.Release|x86.Build.0 = Release|Any CPU
 		{D220F7AD-CBDA-41D6-8564-CF3EE470FECD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{D220F7AD-CBDA-41D6-8564-CF3EE470FECD}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D220F7AD-CBDA-41D6-8564-CF3EE470FECD}.Debug|x64.ActiveCfg = Debug|Any CPU

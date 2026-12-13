@@ -26,6 +26,13 @@ public class LocalNotionRegistry {
 	[JsonProperty("notion_api_key", NullValueHandling = NullValueHandling.Ignore)]
 	public string NotionApiKey { get; set; } = null;
 
+	/// <summary>
+	/// The <c>token_v2</c> cookie of a signed-in Notion user, with which a pull reads Notion's private API as well. Optional. Unlike the API
+	/// key it grants everything that user can do, so keep a registry that holds one out of public reach.
+	/// </summary>
+	[JsonProperty("notion_token_v2", NullValueHandling = NullValueHandling.Ignore)]
+	public string NotionTokenV2 { get; set; } = null;
+
 	[JsonProperty("default_themes")]
 	public string[] DefaultThemes { get; set; } = { "default" };
 

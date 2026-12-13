@@ -15,8 +15,8 @@ using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
 using LocalNotion.Core;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
@@ -33,7 +33,7 @@ public class AuthoredKeywordTests {
 	private readonly DateTime _edited = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 	private string _root;
 	private CMSLocalNotionRepository _repository;
-	private Notion.Client.ParagraphBlock _paragraph;
+	private LocalNotion.Core.ParagraphBlock _paragraph;
 	private HeadingOneBlock _heading;
 	private NotionObjectGraph _graph;
 
@@ -47,7 +47,7 @@ public class AuthoredKeywordTests {
 		_repository.Objects.Create(new Database { Id = _databaseID });
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = _databaseID });
 		_repository.Resources.Create(new LocalNotionDatabase { ID = _databaseID, PrimaryDataSourceID = _sourceID, Name = "cms", Title = "CMS", Keywords = [] });
-		_paragraph = new Notion.Client.ParagraphBlock {
+		_paragraph = new LocalNotion.Core.ParagraphBlock {
 			Id = Guid.NewGuid().ToString(), Parent = new PageParent { PageId = _pageID }, Paragraph = new() { RichText = [Text("Warehouse inventory indexing.")] }
 		};
 		_heading = new HeadingOneBlock {
@@ -194,7 +194,7 @@ public class AuthoredKeywordTests {
 		var fresh = Native(authored, type);
 		fresh.Properties[Constants.SummaryPropertyName] = Rich("Updated summary.");
 		var transport = new KeywordTransport(fresh, [_paragraph, _heading]);
-		await new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadPageAsync(
+		await new StandardSyncOrchestrator(transport.CreateGateway(), _repository).DownloadPageAsync(
 			_pageID, _edited, new DownloadOptions { Render = false, FaultTolerant = false, ForceRefresh = bodyPull }
 		);
 		return transport;
@@ -215,7 +215,6 @@ public class AuthoredKeywordTests {
 			[Constants.ThemesPropertyName] = new MultiSelectPropertyValue { MultiSelect = [] },
 			[Constants.TagsPropertyName] = new MultiSelectPropertyValue { MultiSelect = [] },
 			[Constants.SlugPropertyName] = Rich(""),
-			[Constants.SequencePropertyName] = new NumberPropertyValue { Number = 1 },
 			[Constants.RootCategoryPropertyName] = Rich("Articles"),
 			[Constants.Category1PropertyName] = Rich(""),
 			[Constants.Category2PropertyName] = Rich(""),
@@ -250,7 +249,7 @@ public class AuthoredKeywordTests {
 	}
 
 	#region Inner Types
-	private sealed class KeywordTransport : Notion.Client.IRestClient {
+	private sealed class KeywordTransport : NotionFixtureTransport {
 		private readonly Page _page;
 		private readonly IBlock[] _blocks;
 		public KeywordTransport(Page page, IBlock[] blocks) {
@@ -258,54 +257,15 @@ public class AuthoredKeywordTests {
 			_blocks = blocks;
 		}
 		public int BodyReads { get; private set; }
-		public INotionClient CreateClient() {
-			return new NotionClient(this, null, null, new PagesClient(this), null, null, new BlocksClient(this), null, null, null, null, null);
-		}
-		public Task<T> GetAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) {
+		protected override Task<object> AnswerGetAsync(string uri, CancellationToken cancellationToken) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (uri == "/v1/pages/" + _page.Id)
-				return Task.FromResult((T)(object)Clone(_page));
+				return Answer(Clone(_page));
 			if (uri == "/v1/blocks/" + _page.Id + "/children") {
 				BodyReads++;
-				return Task.FromResult((T)(object)new RetrieveChildrenResponse { Results = _blocks.ToList(), HasMore = false });
+				return Answer(new PaginatedList<IBlock> { Results = _blocks.ToList(), HasMore = false });
 			}
 			throw new InvalidOperationException("Unexpected fixture request: " + uri);
-		}
-		public Task<T> PostAsync<T>(
-			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
-			CancellationToken cancellationToken = default
-		) {
-			throw new InvalidOperationException("No POST expected.");
-		}
-
-		public Task<T> PostAsync<T>(
-			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
-		) {
-			throw new InvalidOperationException("No upload expected.");
-		}
-
-		public Task<T> PatchAsync<T>(
-			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) {
-			throw new InvalidOperationException("No PATCH expected.");
-		}
-
-		public Task<T> DeleteAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
-
-		public Task DeleteAsync(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
-		) {
-			throw new InvalidOperationException("No DELETE expected.");
 		}
 	}
 	#endregion

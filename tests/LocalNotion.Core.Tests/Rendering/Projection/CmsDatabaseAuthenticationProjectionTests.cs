@@ -13,8 +13,8 @@ using System.Linq;
 using AngleSharp.Html.Parser;
 using LocalNotion.Core;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;

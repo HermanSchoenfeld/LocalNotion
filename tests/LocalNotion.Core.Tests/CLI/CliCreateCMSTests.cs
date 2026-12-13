@@ -14,9 +14,9 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using LocalNotion.CLI;
-using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -201,7 +201,7 @@ public class CliCreateCMSTests {
 	[TestCase(HttpStatusCode.NotFound, "share that page")]
 	[TestCase(HttpStatusCode.TooManyRequests, "rate limit")]
 	public async Task APIErrorIsSanitizedAndDoesNotRetryOrReportSuccess(HttpStatusCode statusCode, string guidance) {
-		_transport.Error = new NotionApiException(statusCode, null, "secret response synthetic-explicit-secret");
+		_transport.Error = new V1.NotionApiException(statusCode, null, "secret response synthetic-explicit-secret");
 		var result = await Execute(Arguments());
 		Assert.That(result.ExitCode, Is.Not.Zero);
 		Assert.That(result.Output, Does.Contain($"HTTP {(int)statusCode}").And.Contain(guidance).And.Contain("No retry"));
@@ -282,7 +282,7 @@ public class CliCreateCMSTests {
 		Assert.That(_transport.CreateCount, Is.EqualTo(1));
 	}
 
-	private INotionClient CreateClient(string key) {
+	private V1.INotionClient CreateClient(string key) {
 		_factoryCalls++;
 		_receivedKey = key;
 		return _transport.CreateClient();

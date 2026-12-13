@@ -40,6 +40,9 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 
 	string DefaultNotionApiKey { get; }
 
+	/// <summary>The <c>token_v2</c> cookie that a pull reads Notion's private API with, or null when the repository has none.</summary>
+	string DefaultNotionTokenV2 { get; }
+
 	/// <summary>The CMS database that the repository publishes as a website, or null when it publishes none.</summary>
 	string CMSDatabaseID { get; }
 
@@ -76,6 +79,10 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 	Task SaveAsync();
 
 	void UpdateGitSettings(bool? enabled = null, bool? push = null);
+
+	/// <summary>Keeps the <c>token_v2</c> cookie that pulls read Notion's private API with, or forgets it when <paramref name="tokenV2"/> is null or blank.</summary>
+	/// <param name="tokenV2">The cookie of a signed-in Notion user. It grants that user's whole account.</param>
+	void UpdateNotionTokenV2(string tokenV2);
 
 	/// <summary>
 	/// Registers the CMS database that the repository publishes, or unregisters it when <paramref name="databaseID"/> is null. What was pulled stays, so
@@ -118,6 +125,18 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 	/// database records it, never a pull of a single page.
 	/// </summary>
 	void RecordDatabaseSync(string databaseID, DateTime startedOn);
+
+	/// <summary>
+	/// The version of a page, database or data source in Notion that the repository's copy is current as of, or null when none was recorded.
+	/// Only Notion's private API tells versions.
+	/// </summary>
+	long? GetObjectVersion(string objectID);
+
+	/// <summary>
+	/// Records the versions in Notion that the repository's copies are current as of, by object ID. They are kept with the times of the
+	/// database syncs, outside the registry.
+	/// </summary>
+	void RecordObjectVersions(IEnumerable<KeyValuePair<string, long>> versions);
 
 	public static bool IsValidObjectID(string objectID) => LocalNotionHelper.TryCovertObjectIdToGuid(objectID, out _);
 }

@@ -15,11 +15,12 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
-using Notion.Client;
+using Sphere10.Framework.Web.Notion.V1;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
-public sealed class RecordingNotionTransport : IRestClient {
+public sealed class RecordingNotionTransport : NotionFixtureTransport {
 	private readonly List<JObject> _pageBodies = new List<JObject>();
 	private JObject _schema;
 	private bool _hasSetupPage;
@@ -54,36 +55,15 @@ public sealed class RecordingNotionTransport : IRestClient {
 	public Func<CancellationToken, Task<Page>> PendingArchive { get; set; }
 	public bool SetupPageArchived { get; private set; }
 
-	public INotionClient CreateClient()
-		=> new NotionClient(this, null, new DatabasesClient(this), new PagesClient(this), null, null, null, null, null, new DataSourcesClient(this), null, null);
+	// The body is written as the real transport writes it, so that interface-only annotations cannot hide wire-format defects.
+	protected override Task<object> AnswerPostAsync(string uri, JObject body, CancellationToken cancellationToken)
+		=> HandleAsync("POST", uri, body, cancellationToken);
 
-	public async Task<T> PostAsync<T>(
-		string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-		IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-		IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
-	) {
-		// Match the real RestClient serialization; interface-only annotations must not hide wire-format defects.
-		return (T)await HandleAsync("POST", uri, Serialize(body), cancellationToken);
-	}
+	protected override Task<object> AnswerGetAsync(string uri, CancellationToken cancellationToken)
+		=> HandleAsync("GET", uri, null, cancellationToken);
 
-	public async Task<T> GetAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-		JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default)
-		=> (T)await HandleAsync("GET", uri, null, cancellationToken);
-
-	public Task<T> PostAsync<T>(string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-		IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-		IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default)
-		=> throw new InvalidOperationException("CMS creation must not upload files.");
-
-	public async Task<T> PatchAsync<T>(string uri, object body, IDictionary<string, string> queryParams = null,
-		IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default)
-		=> (T)await HandleAsync("PATCH", uri, Serialize(body), cancellationToken);
-
-	public Task<T> DeleteAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default) => throw new InvalidOperationException("No DELETE expected.");
-
-	public Task DeleteAsync(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-		CancellationToken cancellationToken = default)
-		=> throw new InvalidOperationException("CMS creation must not delete content.");
+	protected override Task<object> AnswerPatchAsync(string uri, JObject body, CancellationToken cancellationToken)
+		=> HandleAsync("PATCH", uri, body, cancellationToken);
 
 	public async Task<object> HandleAsync(string method, string uri, JObject body, CancellationToken cancellationToken) {
 		cancellationToken.ThrowIfCancellationRequested();
@@ -95,7 +75,7 @@ public sealed class RecordingNotionTransport : IRestClient {
 			if (Error != null)
 				throw Error;
 			if (body.SelectTokens("$..options").OfType<JArray>().Any(x => x.Count > 100))
-				throw new NotionApiException(HttpStatusCode.BadRequest, null, "Schema option arrays must contain at most 100 entries.");
+				throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "Schema option arrays must contain at most 100 entries.");
 			_schema = (JObject)body["initial_data_source"]["properties"].DeepClone();
 			if (PendingResponse != null)
 				return await PendingResponse(cancellationToken);
@@ -142,7 +122,7 @@ public sealed class RecordingNotionTransport : IRestClient {
 		}
 		if (method == "POST" && uri == "/v1/data_sources/" + DataSourceID + "/query") {
 			QueryCount++;
-			return new QueryDataSourceResponse {
+			return new PaginatedList<IQueryDataSourceResponseObject> {
 				Results = _hasSetupPage && (!SetupPageArchived || LeaveActiveRow)
 					? new List<IQueryDataSourceResponseObject> { new Page { Id = SetupPageID } }
 					: new List<IQueryDataSourceResponseObject>(),
@@ -157,17 +137,11 @@ public sealed class RecordingNotionTransport : IRestClient {
 			if (property.Value["multi_select"] is not JArray options)
 				continue;
 			if (options.Count > 100)
-				throw new NotionApiException(HttpStatusCode.BadRequest, null, "Page selections must contain at most 100 entries.");
+				throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "Page selections must contain at most 100 entries.");
 			var saved = (JArray)_schema[property.Name]["multi_select"]["options"];
 			foreach (var option in options)
 				if (!saved.Any(x => (string)x["name"] == (string)option["name"]))
 					saved.Add(new JObject { ["name"] = option["name"].DeepClone(), ["color"] = option["color"].DeepClone() });
 		}
 	}
-
-	private static JObject Serialize(object value)
-		=> JObject.Parse(JsonConvert.SerializeObject(value, new JsonSerializerSettings {
-			NullValueHandling = NullValueHandling.Ignore,
-			ContractResolver = new DefaultContractResolver { NamingStrategy = new CamelCaseNamingStrategy() }
-		}));
 }

@@ -6,8 +6,8 @@
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 

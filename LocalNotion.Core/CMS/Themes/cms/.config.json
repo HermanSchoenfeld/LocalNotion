@@ -6,6 +6,10 @@
     "page_navigation": {
       "offline": "off",
       "online": ""
+    },
+    "page_full_width": {
+      "offline": "off",
+      "online": "off"
     }
   }
 }

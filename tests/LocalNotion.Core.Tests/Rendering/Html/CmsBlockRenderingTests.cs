@@ -20,6 +20,13 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
+// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
+using BookmarkBlock = Sphere10.Framework.Web.VisualRenderer.BookmarkBlock;
+using CalloutBlock = Sphere10.Framework.Web.VisualRenderer.CalloutBlock;
+using CodeBlock = Sphere10.Framework.Web.VisualRenderer.CodeBlock;
+using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
+using TabBlock = Sphere10.Framework.Web.VisualRenderer.TabBlock;
+
 /// <summary>The renderer's blocks inside the site frame of the <c>cms</c> theme, which keeps what the renderer's own tests check of them.</summary>
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]

@@ -14,7 +14,6 @@ using System.Text;
 using System.Threading.Tasks;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository) {
@@ -623,7 +622,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		await using var writer = new FileTextWriter(redirectsFilePath, FileMode.Create);
 		await writer.WriteLineAsync(RedirectsFileHeader);
 		foreach (var redirect in LocalNotionRepository.Redirects.OrderBy(redirect => redirect.From, StringComparer.Ordinal)) {
-			if (!routes.Contains(redirect.To) || locations.Contains("/" + redirect.From))
+			if (!routes.Contains(redirect.To) || !locations.Add("/" + redirect.From))
 				continue;
 			if ((redirect.From + redirect.To).Any(character => character == '$' || char.IsControl(character))) {
 				LocalNotionRepository.Logger.Warning($"Skipping redirect '{redirect.From}': its addresses contain characters Nginx cannot match literally.");
@@ -634,6 +633,19 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 			// A relative Location keeps the visitor's scheme and host behind a proxy, instead of the origin's http address.
 			var destination = "/" + string.Join("/", redirect.To.Split('/').Select(Uri.EscapeDataString)) + "$is_args$args";
 			await writer.WriteLineAsync($"location = {QuoteNginxLiteral("/" + redirect.From)} {{ absolute_redirect off; return {status} {QuoteNginxLiteral(destination)}; }}");
+		}
+
+		// The name of a database that a page shows is part of the addresses of its rows and no page itself. Whoever shortens the address
+		// of a row to it is led to the database on the page that shows it. Nothing is recorded for it: it follows from the website as it is.
+		if (LocalNotionRepository is not CMSLocalNotionRepository { CMSDatabaseID: not null } website)
+			return;
+		foreach (var node in website.CMSDatabase.GetContent(string.Empty).Visit(node => node.Children)
+			.Where(node => node.Type == CMSContentType.Database && node.Holder != null && routes.Contains(node.Holder.Slug))
+			.OrderBy(node => node.Slug, StringComparer.Ordinal)) {
+			if (node.Slug.Any(character => character == '$' || char.IsControl(character)) || !locations.Add("/" + node.Slug))
+				continue;
+			var destination = "/" + string.Join("/", node.Holder.Slug.Split('/').Select(Uri.EscapeDataString)) + "$is_args$args#" + node.Database.ID.Replace("-", string.Empty);
+			await writer.WriteLineAsync($"location = {QuoteNginxLiteral("/" + node.Slug)} {{ absolute_redirect off; return 302 {QuoteNginxLiteral(destination)}; }}");
 		}
 	}
 

@@ -19,6 +19,12 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
+// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
+using ColumnBlock = Sphere10.Framework.Web.VisualRenderer.ColumnBlock;
+using ColumnListBlock = Sphere10.Framework.Web.VisualRenderer.ColumnListBlock;
+using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
+using ToggleBlock = Sphere10.Framework.Web.VisualRenderer.ToggleBlock;
+
 /// <summary>The website themes combined with the renderer's decorations, and the CDN addresses of their files when a site overrides them.</summary>
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]

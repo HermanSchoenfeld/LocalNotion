@@ -17,7 +17,7 @@ The native CLI apphost and Windows Docker launcher embed the same ICO. They do n
 
 ## Sources
 
-The original product mark is retained byte-for-byte as `local-notion-icon.svg` (SHA-256 `60a642015f12cfb76d59233d924f9adf1b9ef2d8ebc98e3660715eaad0a58c7b`). It is the existing Local Notion mark supplied with this product, separate from the vendored SDK's `Notion.Client/notion-logo.png`.
+The original product mark is retained byte-for-byte as `local-notion-icon.svg` (SHA-256 `60a642015f12cfb76d59233d924f9adf1b9ef2d8ebc98e3660715eaad0a58c7b`). It is the existing Local Notion mark supplied with this product.
 
 Typography comes from [Inter](https://github.com/google/fonts/tree/main/ofl/inter), with its [SIL Open Font License](https://github.com/google/fonts/blob/main/ofl/inter/OFL.txt) retained in `Inter-OFL.txt`. Source variable font SHA-256: `29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031`; the outlines use `wght=650`, `opsz=32`. The font itself is not a product runtime dependency. The product's existing license remains unchanged.
 

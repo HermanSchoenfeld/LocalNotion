@@ -6,7 +6,7 @@ Use the .NET SDK selected by `global.json`: 11.0.100, with stable patch updates 
 
 | Project | Folders and coverage |
 | --- | --- |
-| `LocalNotion.Core.Tests` | `Rendering/Projection`, `Rendering/Integration`, `Rendering/Characterization`, and `Repository`: Notion mapping, link resolution, graph safety, source immutability, repository/CMS rendering, legacy output parity, and portable paths. References Core, which supplies the renderer and Notion SDK dependencies, and CLI for compiled application metadata checks. External repository/live cases are explicit. |
+| `LocalNotion.Core.Tests` | `Rendering/Projection`, `Rendering/Integration`, `Rendering/Characterization`, and `Repository`: Notion mapping, link resolution, graph safety, source immutability, repository/CMS rendering, legacy output parity, and portable paths. `Notion` and `Sync`: the gateway to Notion, what the private API adds to a page and to change finding, normal and fast pulls, retries and client lifetime. `CLI`, `CMS`, `Hosting`, `Launcher`: command lines, CMS database creation and repair, generated hosting files and the Windows launcher. References Core, which supplies the renderer and the Notion client, and CLI for compiled application metadata checks. External repository/live cases are explicit. |
 
 Run all default tests from the repository root:
 
@@ -23,7 +23,9 @@ dotnet test tests/LocalNotion.Core.Tests/LocalNotion.Core.Tests.csproj -c Releas
 
 Core fixtures use `Unit`, `Integration`, and `Characterization` categories; external runs have their own `RepositoryIntegration`, `LiveIntegration`, and `RenderingComparison` categories.
 
-The release workflow runs the solution tests on Windows x64 and Linux x64 and uploads TRX results. Default filesystem fixtures use uniquely named temporary directories and clean them up. Test state is isolated before enabling fixture parallelism. Standalone renderer tests belong to the separate Commercial solution. LocalNotion projection and integration tests reference Core, the renderer package, and the Notion SDK.
+The release workflow runs the solution tests on Windows x64 and Linux x64 and uploads TRX results. Default filesystem fixtures use uniquely named temporary directories and clean them up. Test state is isolated before enabling fixture parallelism. Standalone renderer tests belong to the separate Commercial solution. LocalNotion projection and integration tests reference Core, the renderer package, and the Framework's Notion client.
+
+Pull and sync tests read an in-memory Notion. `Notion/NotionWorkspaceFixture.cs` answers the official API's requests for the pages, databases and data sources a test adds to it and records every request, and `Notion/PrivateNotionFixture.cs` answers the private API with the records a test sets. A test that needs both builds a `NotionGateway` over them.
 
 ## Existing repository and live Notion integration
 

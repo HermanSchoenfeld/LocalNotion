@@ -18,6 +18,7 @@ namespace LocalNotion.Core;
 /// </summary>
 public class LocalNotionSyncRecord {
 	private IDictionary<string, DateTime> _databases = new Dictionary<string, DateTime>(StringComparer.Ordinal);
+	private IDictionary<string, long> _versions = new Dictionary<string, long>(StringComparer.Ordinal);
 
 	/// <summary>
 	/// When the last complete pull of each database started, in UTC, by database ID. A fast pull reads from Notion only what changed after it.
@@ -27,6 +28,19 @@ public class LocalNotionSyncRecord {
 		get => _databases;
 		set => _databases = new Dictionary<string, DateTime>(value ?? new Dictionary<string, DateTime>(), StringComparer.Ordinal);
 	}
+
+	/// <summary>
+	/// The version of each page, database and data source in Notion that the repository's copy is current as of, by object ID. Only Notion's
+	/// private API tells versions, so a repository that is pulled without it records none. A fast pull compares them with Notion's.
+	/// </summary>
+	[JsonProperty("versions", DefaultValueHandling = DefaultValueHandling.Ignore)]
+	public IDictionary<string, long> Versions {
+		get => _versions;
+		set => _versions = new Dictionary<string, long>(value ?? new Dictionary<string, long>(), StringComparer.Ordinal);
+	}
+
+	/// <summary>Whether the versions are written, which they are once there is one.</summary>
+	public bool ShouldSerializeVersions() => _versions.Count > 0;
 
 	[JsonExtensionData]
 	public IDictionary<string, JToken> AdditionalData { get; set; }

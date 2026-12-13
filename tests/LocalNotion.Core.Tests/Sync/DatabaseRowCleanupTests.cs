@@ -13,9 +13,10 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LocalNotion.Core;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -231,7 +232,7 @@ public class DatabaseRowCleanupTests {
 	}
 
 	private Task<LocalNotionResource[]> Download(DatabaseTransport transport, bool suppliedTimestamp = true)
-		=> new StandardSyncOrchestrator(transport.CreateClient(), _repository).DownloadDatabaseAsync(
+		=> new StandardSyncOrchestrator(transport.CreateGateway(), _repository).DownloadDatabaseAsync(
 			_databaseID, suppliedTimestamp ? _edited : null, new DownloadOptions { Render = false, FaultTolerant = false }
 		);
 
@@ -283,7 +284,7 @@ public class DatabaseRowCleanupTests {
 
 	private static T Clone<T>(T value) => JsonConvert.DeserializeObject<T>(JsonConvert.SerializeObject(value));
 
-	private sealed class DatabaseTransport : Notion.Client.IRestClient {
+	private sealed class DatabaseTransport : NotionFixtureTransport {
 		private readonly Database _database;
 		private readonly string _sourceID;
 		private readonly Page[] _rows;
@@ -302,43 +303,35 @@ public class DatabaseRowCleanupTests {
 		public string[] PageReads => _pageReads.ToArray();
 		public string[] OtherRequests => _otherRequests.ToArray();
 
-		public INotionClient CreateClient()
-			=> new NotionClient(
-				this, null, new DatabasesClient(this), new PagesClient(this), null, null, new BlocksClient(this), null, null, new DataSourcesClient(this), null, null
-			);
-
-		public Task<T> GetAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) {
+		protected override Task<object> AnswerGetAsync(string uri, CancellationToken cancellationToken) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (uri == "/v1/databases/" + _database.Id)
-				return Task.FromResult((T)(object)Clone(_database));
+				return Answer(Clone(_database));
 			if (uri == "/v1/data_sources/" + _sourceID)
-				return Task.FromResult((T)(object)new DataSource {
+				return Answer(new DataSource {
 					Id = _sourceID, Parent = new DatabaseParent { DatabaseId = _database.Id }, Title = [], Description = [],
 					Properties = new Dictionary<string, DataSourcePropertyConfig>()
 				});
 			var row = _rows.FirstOrDefault(page => uri == "/v1/pages/" + page.Id);
 			if (row != null) {
 				_pageReads.Add(row.Id);
-				return Task.FromResult((T)(object)Clone(row));
+				return Answer(Clone(row));
 			}
+
+			// A pull also lists the views of a database, of which this one has none.
+			if (uri == "/v1/views")
+				return Answer(new JObject { ["object"] = "list", ["type"] = "view", ["has_more"] = false, ["next_cursor"] = null, ["results"] = new JArray() });
 			_otherRequests.Add("GET " + uri);
 			throw new InvalidOperationException("Unexpected fixture request: " + uri);
 		}
 
-		public Task<T> PostAsync<T>(
-			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
-			CancellationToken cancellationToken = default
-		) {
+		protected override Task<object> AnswerPostAsync(string uri, JObject body, CancellationToken cancellationToken) {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (uri == "/v1/data_sources/" + _sourceID + "/query") {
 				_queriedSources.Add(_sourceID);
 				if (FailQuery)
 					throw new InvalidOperationException("Fixture query failed.");
-				return Task.FromResult((T)(object)new QueryDataSourceResponse {
+				return Answer(new PaginatedList<IQueryDataSourceResponseObject> {
 					Results = _rows.Select(page => (IQueryDataSourceResponseObject)Clone(page)).ToList(),
 					HasMore = false
 				});
@@ -346,25 +339,5 @@ public class DatabaseRowCleanupTests {
 			_otherRequests.Add("POST " + uri);
 			throw new InvalidOperationException("Unexpected fixture request: " + uri);
 		}
-
-		public Task<T> PostAsync<T>(
-			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No upload expected.");
-
-		public Task<T> PatchAsync<T>(
-			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No PATCH expected.");
-
-		public Task<T> DeleteAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
-
-		public Task DeleteAsync(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
 	}
 }

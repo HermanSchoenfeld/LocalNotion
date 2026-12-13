@@ -34,7 +34,7 @@ A Notion edit can save without being pulled. A Git push can succeed while a runn
 
 Several Section rows can produce one route. Categories can create intermediate documentation/article listings without a dedicated row for every listing. Shared framing contributes to many routes. `sectioned_page` is a generated composition label, not a Notion Type choice.
 
-Notion child pages within a CMS row can become standalone pages with inherited CMS information. They differ from top-level rows whose website hierarchy comes from Root and categories.
+Notion child pages within a CMS row can become standalone pages with inherited CMS information. They differ from top-level rows whose website hierarchy comes from Root and categories. The rows of a database that such a page shows are standalone pages in the same way, one step further down: page, database name, row name. A linked database holds no rows. It is drawn from the rows of the database that holds them.
 
 ## Database setup details
 

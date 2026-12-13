@@ -18,7 +18,6 @@ public static class Constants {
 	public const string StatusPropertyName = "Status";
 	public const string ThemesPropertyName = "Themes";
 	public const string SlugPropertyName = "Custom Slug";
-	public const string SequencePropertyName = "Sequence";
 	public const string RootCategoryPropertyName = "Root";
 	public const string Category1PropertyName = "Category1";
 	public const string Category2PropertyName = "Category2";

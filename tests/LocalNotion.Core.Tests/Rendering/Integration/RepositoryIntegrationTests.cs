@@ -19,7 +19,6 @@ using AngleSharp.Html.Parser;
 using LocalNotion.Core;
 using Sphere10.Framework.Web.VisualRenderer;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
 
@@ -106,10 +105,13 @@ public class RepositoryIntegrationTests {
 			var logger = new IntegrationLogger();
 			using var repository = await LocalNotionRepository.Open(clone, logger);
 			using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(15));
-			var client = NotionClientFactory.Create(new ClientOptions { AuthToken = copy.Original.NotionApiKey });
+			using var notion = new NotionGateway(
+				new Sphere10.Framework.Web.Notion.V1.NotionClient(new Sphere10.Framework.Web.Notion.V1.NotionClientOptions { AuthToken = copy.Original.NotionApiKey }),
+				ownsClients: true
+			);
 
 			// Sync retrieves objects and files into this isolated copy; the credential remains in memory.
-			var orchestrator = new StandardSyncOrchestrator(client, repository);
+			var orchestrator = new StandardSyncOrchestrator(notion, repository);
 			var updated = await orchestrator.DownloadDatabaseAsync(
 				copy.Original.CMSDatabase,
 				options: new DownloadOptions { ForceRefresh = TestContext.Parameters.Get("ForceRefresh", true), FaultTolerant = false, Render = true },
@@ -131,6 +133,7 @@ public class RepositoryIntegrationTests {
 			await repository.SaveAsync();
 			var saved = JsonConvert.DeserializeObject<LocalNotionRegistry>(await File.ReadAllTextAsync(Path.Combine(clone, ".localnotion", "registry.json")));
 			Assert.That(saved.NotionApiKey, Is.Null.Or.Empty, "The test registry must never persist credentials.");
+			Assert.That(saved.NotionTokenV2, Is.Null.Or.Empty, "The test registry must never persist credentials.");
 			TestContext.Progress.WriteLine(
 				$"Refreshed {updated.OfType<LocalNotionPage>().Count()} pages, {updated.OfType<LocalNotionDatabase>().Count()} databases " +
 				$"and {updated.OfType<LocalNotionFile>().Count()} files in the isolated copy."
@@ -250,6 +253,7 @@ public class RepositoryIntegrationTests {
 			Directory.CreateDirectory(clone);
 			var registry = JsonConvert.DeserializeObject<LocalNotionRegistry>(_registryText);
 			registry.NotionApiKey = null;
+			registry.NotionTokenV2 = null;
 			registry.GitSettings = new GitSettings();
 			registry.NGinxSettings = new NGinxSettings();
 			registry.ApacheSettings = new ApacheSettings();
@@ -287,6 +291,8 @@ public class RepositoryIntegrationTests {
 		public string Sanitize(string value) {
 			if (!string.IsNullOrEmpty(Original.NotionApiKey))
 				value = value.Replace(Original.NotionApiKey, "[redacted]", StringComparison.Ordinal);
+			if (!string.IsNullOrEmpty(Original.NotionTokenV2))
+				value = value.Replace(Original.NotionTokenV2, "[redacted]", StringComparison.Ordinal);
 			return Regex.Replace(value, @"https?://[^\s<>]+", "[url]");
 		}
 

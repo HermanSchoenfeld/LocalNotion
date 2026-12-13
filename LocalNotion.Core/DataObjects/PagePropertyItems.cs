@@ -11,9 +11,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Microsoft.Extensions.Logging;
-using Notion.Client;
 using Tools;
 
 namespace LocalNotion.Core {

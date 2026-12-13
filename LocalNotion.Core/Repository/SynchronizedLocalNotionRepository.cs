@@ -84,6 +84,13 @@ public class SynchronizedLocalNotionRepository : LocalNotionRepositoryDecorator,
 		}
 	}
 
+	public override string DefaultNotionTokenV2 {
+		get {
+			using (EnterReadScope())
+				return InternalRepository.DefaultNotionTokenV2;
+		}
+	}
+
 	/// <summary>The Notion objects, with every read and write under the lock of this repository.</summary>
 	public override IObjectRepository Objects {
 		get {
@@ -167,6 +174,12 @@ public class SynchronizedLocalNotionRepository : LocalNotionRepositoryDecorator,
 	}
 
 	/// <inheritdoc />
+	public override void UpdateNotionTokenV2(string tokenV2) {
+		using (EnterWriteScope())
+			InternalRepository.UpdateNotionTokenV2(tokenV2);
+	}
+
+	/// <inheritdoc />
 	public override void UpdateCMSDatabase(string databaseID) {
 		using (EnterWriteScope())
 			InternalRepository.UpdateCMSDatabase(databaseID);
@@ -212,6 +225,16 @@ public class SynchronizedLocalNotionRepository : LocalNotionRepositoryDecorator,
 	public override void RecordDatabaseSync(string databaseID, DateTime startedOn) {
 		using (EnterWriteScope())
 			base.RecordDatabaseSync(databaseID, startedOn);
+	}
+
+	public override long? GetObjectVersion(string objectID) {
+		using (EnterReadScope())
+			return base.GetObjectVersion(objectID);
+	}
+
+	public override void RecordObjectVersions(IEnumerable<KeyValuePair<string, long>> versions) {
+		using (EnterWriteScope())
+			base.RecordObjectVersions(versions);
 	}
 
 	public ReadScope EnterReadScope() => _syncObj.EnterReadScope();

@@ -112,11 +112,13 @@ public sealed partial class CmsRenderModelBuilder {
 		var step = item;
 		while (step is { ItemType: CMSItemType.Page, Parts.Length: 1 }) {
 			// The row itself says that it is a Library page.
-			if (_repository.Resources.GetPage(step.Parts[0]).CMSProperties?.PageType == CMSPageType.Library)
+			var page = _repository.Resources.GetPage(step.Parts[0]);
+			if (page.CMSProperties?.PageType == CMSPageType.Library)
 				return true;
 
-			// A page inside a page has that page one step up its address.
-			var above = Tools.Url.CalculateBreadcrumbFromPath(step.Slug).Skip(1).FirstOrDefault();
+			// A page inside a page has that page one step up its address, and a row of a database that the page shows has it two steps up,
+			// above the name of the database.
+			var above = Tools.Url.CalculateBreadcrumbFromPath(step.Slug).Skip(CMSHelper.TryGetShownDatabase(_repository, page, out _, out _) ? 2 : 1).FirstOrDefault();
 			if (above == null || !_repository.TryGetCMSItem(above, out step))
 				return false;
 		}

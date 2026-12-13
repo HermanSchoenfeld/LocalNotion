@@ -7,8 +7,8 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using LocalNotion.Core;
-using Notion.Client;
 using Sphere10.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.CLI;
 
@@ -30,15 +30,14 @@ public static partial class Program {
 		}
 
 		// List the workspace when no object is named, and each named object otherwise.
-		var client = CreateRetryingNotionClient(apiKey, consoleLogger);
+		using var notion = CreateNotionGateway(apiKey, null, consoleLogger);
 		if (!arguments.Objects.Any()) {
 			// List workspace level
 			Console.WriteLine(
 				$"Listing workspace {$"filtering by '{arguments.Filter}'".AsAmendmentIf(!string.IsNullOrWhiteSpace(arguments.Filter))}" +
 				$"{"(use --all switch to include child objects)".AsAmendmentIf(!arguments.All)}"
 			);
-			var searchParameters = new SearchRequest { Query = arguments.Filter };
-			var results = client.EnumerateAllWorkspaceObjectsAsync(searchParameters, cancellationToken: cancellationToken);
+			var results = notion.Workspace.FetchObjectsAsync(arguments.Filter, cancellationToken: cancellationToken);
 			if (!arguments.All)
 				results = results.Where(IsWorkspaceRoot);
 			await foreach (var obj in results.WithCancellation(cancellationToken))
@@ -46,18 +45,20 @@ public static partial class Program {
 		} else {
 			// Lists database contents
 			foreach (var @obj in arguments.Objects.Select(x => x.ToString())) {
-				switch (await client.QualifyObjectAsync(@obj, cancellationToken)) {
+				switch (await notion.Workspace.QualifyObjectAsync(@obj, cancellationToken)) {
 					case (LocalNotionResourceType.Database, _, _):
-						PrintObject(await client.Databases.RetrieveAsync(@obj, cancellationToken));
+						// The rows of a database are those of its data sources.
+						var database = await notion.Databases.FetchDatabaseAsync(@obj, cancellationToken);
+						PrintObject(database);
 						if (arguments.All) {
-							var searchParameters = new QueryDataSourceRequest();
-							var results = client.DataSources.EnumerateAsync(@obj, searchParameters, cancellationToken);
-							await foreach (var dbPage in results)
-								PrintObject(dbPage);
+							foreach (var dataSource in database.DataSources ?? []) {
+								await foreach (var dbPage in notion.DataSources.FetchRowsAsync(dataSource.DataSourceId, cancellationToken: cancellationToken))
+									PrintObject(dbPage);
+							}
 						}
 						break;
 					case (LocalNotionResourceType.Page, _, _):
-						PrintObject(await client.Pages.RetrieveAsync(@obj, cancellationToken));
+						PrintObject(await notion.Pages.FetchPageAsync(@obj, cancellationToken));
 						break;
 					default:
 						Console.WriteLine($"Unrecognized object: {@obj}");
@@ -79,15 +80,15 @@ public static partial class Program {
 		}
 
 		// The letters that stand for a kind of object in the listing.
-		string ToAcronym(ObjectType objectType)
+		string ToAcronym(V1.ObjectType objectType)
 			=> objectType.ToString() switch {
-				ObjectType.PageValue => "P",
-				ObjectType.DatabaseValue => "DB",
-				ObjectType.DataSourceValue => "DS",
-				ObjectType.BlockValue => "B",
-				ObjectType.UserValue => "U",
-				ObjectType.CommentValue => "C",
-				ObjectType.FileUploadValue => "F",
+				V1.ObjectType.PageValue => "P",
+				V1.ObjectType.DatabaseValue => "DB",
+				V1.ObjectType.DataSourceValue => "DS",
+				V1.ObjectType.BlockValue => "B",
+				V1.ObjectType.UserValue => "U",
+				V1.ObjectType.CommentValue => "C",
+				V1.ObjectType.FileUploadValue => "F",
 				_ => throw new ArgumentOutOfRangeException(nameof(objectType), objectType, null)
 			};
 

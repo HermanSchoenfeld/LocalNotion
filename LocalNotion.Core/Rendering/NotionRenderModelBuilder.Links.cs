@@ -14,7 +14,7 @@ using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
-using Notion.Client;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core;

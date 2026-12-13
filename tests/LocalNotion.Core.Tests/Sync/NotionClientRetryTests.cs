@@ -16,9 +16,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using LocalNotion.Core;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
+using Sphere10.Framework.Application;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -72,8 +73,8 @@ public class NotionClientRetryTests {
 	/// <summary>Checks that a pull gives up after the last attempt, with what the last attempt ended with.</summary>
 	/// <param name="failure">What happens to every attempt.</param>
 	/// <param name="error">The type of the error.</param>
-	[TestCase(Failure.RateLimited, typeof(NotionApiRateLimitException))]
-	[TestCase(Failure.BadGateway, typeof(NotionApiException))]
+	[TestCase(Failure.RateLimited, typeof(V1.NotionApiRateLimitException))]
+	[TestCase(Failure.BadGateway, typeof(V1.NotionApiException))]
 	[TestCase(Failure.NetworkError, typeof(HttpRequestException))]
 	[TestCase(Failure.Timeout, typeof(TimeoutException))]
 	public async Task APullGivesUpAfterTheLastAttempt(Failure failure, Type error) {
@@ -92,9 +93,9 @@ public class NotionClientRetryTests {
 	[TestCase(409)]
 	[TestCase(501)]
 	public void ARejectedRequestIsNotRepeated(int status) {
-		// The policy sees the request through the response, as HttpClient sets it.
+		// The policy is asked with the request and what Notion answered to it.
 		using var response = CreateResponse(HttpMethod.Get, "/v1/pages/1", status);
-		Assert.That(new NotionRetryPolicy().ShouldRetry(response, HttpMethod.Get, 0), Is.False);
+		Assert.That(new NotionRetryPolicy().ShouldRetry(response.RequestMessage, response, 0), Is.False);
 	}
 
 	/// <summary>Checks that an upload is never repeated, because its content is gone after the first attempt.</summary>
@@ -103,7 +104,7 @@ public class NotionClientRetryTests {
 		// Not even when Notion refused it without processing it.
 		using var response = CreateResponse(HttpMethod.Post, "/v1/file_uploads/1/send", 429);
 		response.RequestMessage.Content = new MultipartFormDataContent();
-		Assert.That(new NotionRetryPolicy().ShouldRetry(response, HttpMethod.Post, 0), Is.False);
+		Assert.That(new NotionRetryPolicy().ShouldRetry(response.RequestMessage, response, 0), Is.False);
 	}
 
 	/// <summary>Checks that a pull waits as long as Notion asks for, and a minute at most.</summary>
@@ -116,11 +117,11 @@ public class NotionClientRetryTests {
 		// The header as a number of seconds.
 		using var response = CreateResponse(HttpMethod.Get, "/v1/pages/1", 429);
 		response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(requested));
-		Assert.That(new NotionRetryPolicy().GetDelay(response, 0), Is.EqualTo(TimeSpan.FromSeconds(expected)));
+		Assert.That(new NotionRetryPolicy().GetDelay(response.RequestMessage, response, 0), Is.EqualTo(TimeSpan.FromSeconds(expected)));
 
 		// The header as a point in time.
 		response.Headers.RetryAfter = new RetryConditionHeaderValue(DateTimeOffset.UtcNow.AddSeconds(requested));
-		Assert.That(new NotionRetryPolicy().GetDelay(response, 0).TotalSeconds, Is.EqualTo(expected).Within(2));
+		Assert.That(new NotionRetryPolicy().GetDelay(response.RequestMessage, response, 0).TotalSeconds, Is.EqualTo(expected).Within(2));
 	}
 
 	/// <summary>Checks that the delay doubles from a second, plus up to a second, when Notion asks for none.</summary>
@@ -134,8 +135,8 @@ public class NotionClientRetryTests {
 		// A response without the header, and no response.
 		using var response = CreateResponse(HttpMethod.Get, "/v1/pages/1", 503);
 		var policy = new NotionRetryPolicy();
-		Assert.That(policy.GetDelay(response, attempt).TotalSeconds, Is.InRange(seconds, seconds + 1));
-		Assert.That(policy.GetDelay(new TimeoutException(), response.RequestMessage, attempt).TotalSeconds, Is.InRange(seconds, seconds + 1));
+		Assert.That(policy.GetDelay(response.RequestMessage, response, attempt).TotalSeconds, Is.InRange(seconds, seconds + 1));
+		Assert.That(policy.GetDelay(response.RequestMessage, new TimeoutException(), attempt).TotalSeconds, Is.InRange(seconds, seconds + 1));
 	}
 
 	/// <summary>Checks that a repetition is reported by its path, without the query.</summary>
@@ -144,7 +145,7 @@ public class NotionClientRetryTests {
 		// A pull that waits for Notion looks stuck otherwise.
 		var logger = new RecordingLogger();
 		using var response = CreateResponse(HttpMethod.Get, "/v1/blocks/1/children?start_cursor=private", 502);
-		new NotionRetryPolicy(logger).GetDelay(response, 1);
+		new NotionRetryPolicy(logger).GetDelay(response.RequestMessage, response, 1);
 		Assert.That(logger.Warnings.Single(), Does.Contain("GET /v1/blocks/1/children: HTTP 502").And.Contain("(2 of 4)").And.Not.Contain("private"));
 	}
 
@@ -160,13 +161,16 @@ public class NotionClientRetryTests {
 		Assert.That(transport.Attempts, Is.EqualTo(1));
 	}
 
-	/// <summary>Checks that the timeout of the HTTP client itself is a timeout as well.</summary>
-	[Test]
-	public async Task TheTimeoutOfTheHttpClientFailsAsATimeout() {
-		// HttpClient reports its own timeout as a cancellation that nobody asked for.
-		using var http = new HttpClient(new ScriptedTransport(Failure.Timeout)) { Timeout = TimeSpan.FromMilliseconds(50) };
-		var client = new RestClient(new ClientOptions { BaseUrl = "http://example.invalid/", HttpClient = http });
-		await Assert.ThatAsync(async () => await client.GetAsync<JObject>("v1/pages/1"), Throws.TypeOf<TimeoutException>());
+	/// <summary>Checks that every call of the private API is repeated like a read, because Local Notion only reads through it.</summary>
+	/// <param name="failure">What happens to the first attempt.</param>
+	[TestCase(Failure.BadGateway)]
+	[TestCase(Failure.NetworkError)]
+	[TestCase(Failure.Timeout)]
+	public async Task ACallOfThePrivateApiIsRepeated(Failure failure) {
+		// The private API reads with posts.
+		var transport = new ScriptedTransport(failure);
+		await transport.CreateClient(new ImmediateRetryPolicy()).PostAsync<JObject>("api/v3/syncRecordValuesMain", new { requests = Array.Empty<object>() });
+		Assert.That(transport.Attempts, Is.EqualTo(2));
 	}
 
 	/// <summary>Checks that cancelling ends the request at once, whether it waits for an answer or for its next attempt.</summary>
@@ -174,9 +178,10 @@ public class NotionClientRetryTests {
 	[TestCase(Failure.Timeout)]
 	[TestCase(Failure.BadGateway)]
 	public async Task CancellingEndsTheRequest(Failure failure) {
-		// The timeout is long and so is the delay, so only the cancellation can end it.
-		using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-		var transport = new ScriptedTransport(failure, failure);
+		// The timeout is long and so is the delay, so only the cancellation can end it. The caller gives up once the first attempt
+		// has arrived, however long the machine took to send it.
+		using var cancellation = new CancellationTokenSource();
+		var transport = new ScriptedTransport(failure, failure) { AttemptReceived = () => cancellation.CancelAfter(TimeSpan.FromMilliseconds(20)) };
 		var client = transport.CreateClient(new NotionRetryPolicy(), TimeSpan.FromMinutes(5));
 		await Assert.ThatAsync(
 			async () => await client.GetAsync<JObject>("v1/pages/1", cancellationToken: cancellation.Token),
@@ -220,10 +225,28 @@ public class NotionClientRetryTests {
 	private sealed class ImmediateRetryPolicy : NotionRetryPolicy {
 
 		/// <inheritdoc />
-		public override TimeSpan GetDelay(HttpResponseMessage response, int attempt) => TimeSpan.Zero;
+		public override TimeSpan GetDelay(HttpRequestMessage request, HttpResponseMessage response, int attempt) => TimeSpan.Zero;
 
 		/// <inheritdoc />
-		public override TimeSpan GetDelay(Exception error, HttpRequestMessage request, int attempt) => TimeSpan.Zero;
+		public override TimeSpan GetDelay(HttpRequestMessage request, Exception error, int attempt) => TimeSpan.Zero;
+	}
+
+	/// <summary>The client of the official API with the network replaced by a handler.</summary>
+	private sealed class ScriptedClient : V1.NotionClient {
+
+		private readonly HttpMessageHandler _handler;
+
+		/// <summary>Creates the client.</summary>
+		/// <param name="handler">Answers the requests.</param>
+		/// <param name="options">The address, retry policy and time limit.</param>
+		public ScriptedClient(HttpMessageHandler handler, V1.NotionClientOptions options)
+			: base(options) {
+			_handler = handler;
+		}
+
+		/// <inheritdoc />
+		protected override HttpMessageHandler CreateHttpMessageHandler()
+			=> _handler;
 	}
 
 	/// <summary>Fails the first requests as it is told, and answers the rest.</summary>
@@ -245,21 +268,28 @@ public class NotionClientRetryTests {
 		/// <summary>The bodies of the requests received.</summary>
 		public string[] Bodies => _bodies.ToArray();
 
+		/// <summary>Called when a request arrives, before it is answered or left unanswered.</summary>
+		public Action AttemptReceived { get; init; }
+
 		/// <summary>Creates a client that sends its requests here.</summary>
 		/// <param name="policy">The client's retry policy.</param>
-		/// <param name="timeout">The time a request may take, a moment when not given.</param>
-		public RestClient CreateClient(IRetryPolicy policy, TimeSpan? timeout = null)
-			=> new(new ClientOptions {
+		/// <param name="timeout">
+		/// The time a request may take. When not given it is a quarter of a second, which an answered request stays well within on
+		/// a busy machine and an unanswered one reaches soon.
+		/// </param>
+		public V1.NotionClient CreateClient(IRestRetryPolicy policy, TimeSpan? timeout = null)
+			=> new ScriptedClient(this, new V1.NotionClientOptions {
+				AuthToken = "synthetic-key",
 				BaseUrl = "http://example.invalid/",
-				HttpClient = new HttpClient(this),
 				RetryPolicy = policy,
-				RequestTimeout = timeout ?? TimeSpan.FromMilliseconds(50)
+				RequestTimeout = timeout ?? TimeSpan.FromMilliseconds(250)
 			});
 
 		/// <inheritdoc />
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
 			// The content is gone once the request is.
 			Attempts++;
+			AttemptReceived?.Invoke();
 			if (request.Content != null)
 				_bodies.Add(await request.Content.ReadAsStringAsync(cancellationToken));
 			if (!_failures.TryDequeue(out var failure))

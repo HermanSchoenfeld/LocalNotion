@@ -82,16 +82,21 @@ CMSProperties: not null })
 			var pageSlug = Tools.Url.StripAnchorTag(item.CMSProperties.CustomSlug);
 			var pageNode = allNodes[pageSlug];
 			pageNode.Content.Add(item);
+
+			// A row of a database that a page shows stands beneath the name of that database, which is no category of the website.
+			if (pageNode.Parent != null && CMSHelper.TryGetShownDatabase(Repository, item, out var database, out _))
+				pageNode.Parent.Database ??= database;
 		}
 
 		// Sort all node content
 		foreach(var (_, node) in allNodes) {
-			node.Content.Sort(ComparerBuilder.For<LocalNotionPage>().StartWith(x => x.CMSProperties.Sequence ?? int.MaxValue));
+			node.Content.Sort(ComparerBuilder.For<LocalNotionPage>().StartWith(x => x.Sequence ?? int.MaxValue));
 		}
 
-		// Sort all node children
+		// Sort all node children. A node takes the place of the first page it shows. A header, menu, footer or Internal page frames a
+		// node without being its content, so a node that holds nothing else keeps its place by address, before the nodes that have pages.
 		foreach(var (_, node) in allNodes) {
-			node.Children.Sort(ComparerBuilder.For<CMSContentNode>().StartWith(x => x.Content.FirstOrDefault()?.CMSProperties.Sequence ?? 0));
+			node.Children.Sort(ComparerBuilder.For<CMSContentNode>().StartWith(x => x.NonFramingContent.FirstOrDefault()?.Sequence ?? 0));
 		}
 
 		return allNodes;

@@ -51,15 +51,15 @@ Check home, About, navigation and footer through a suitable preview/staging host
 
 Move the original Page to a distinct custom route, or set it Hidden and complete regeneration, before introducing root Sections. Avoid competing content at `/`.
 
-Create Published Sections with blank Root/categories/Custom Slug:
+Create Published Sections with blank Root/categories/Custom Slug, and drag their rows into this order in the CMS database's first view, its leftmost tab:
 
-| Item | Sequence | Content |
-| --- | ---: | --- |
-| Welcome | 10 | Introduction |
-| What We Do | 20 | Services in Notion columns |
-| Contact | 30 | Contact details and a clear next step |
+| Item | Content |
+| --- | --- |
+| Welcome | Introduction |
+| What We Do | Services in Notion columns |
+| Contact | Contact details and a clear next step |
 
-They combine at home with title-based anchors; root navigation/footer still frame the route. Pull and inspect order, anchors, narrow-screen columns and links. Add [themes](themes-and-layout.md) one at a time.
+They combine at home in that order with title-based anchors; root navigation/footer still frame the route. Pull and inspect order, anchors, narrow-screen columns and links. Add [themes](themes-and-layout.md) one at a time.
 
 ## 6. Add documentation
 
@@ -71,7 +71,7 @@ Create Published Pages:
 | Writing Content | Guides | CMS | `/guides/cms/writing-content` |
 | Publishing | Guides | CMS | `/guides/cms/publishing` |
 
-Use distinct Sequence values for reading order and concise Summaries for listings. Hierarchy comes from these fields, not Parent relations. A custom overview Page is possible; check how it changes the inferred article/book structure.
+Drag the rows into reading order in the first view and write concise Summaries for listings. Hierarchy comes from the Root and category fields, not Parent relations. A custom overview Page is possible; check how it changes the inferred article/book structure.
 
 ## 7. Add a gallery
 

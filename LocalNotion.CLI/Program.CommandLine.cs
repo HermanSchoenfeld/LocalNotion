@@ -133,6 +133,13 @@ public static partial class Program {
 		[CommandLineArg("--key", "-k", HelpText = "Notion API key to use when contacting notion (do not pass in low security environment)")]
 		public string APIKey { get; set; } = null;
 
+		/// <summary>The token_v2 cookie of a Notion user, which the repository keeps so that its pulls read Notion's private API as well.</summary>
+		[CommandLineArg("--token-v2", HelpText =
+			"Notion token_v2 cookie of a signed-in user (browser F12 > Application > Cookies > https://www.notion.so), kept in the repository so pulls " +
+			"also read Notion's private API; without one, page width, fonts, dragged sizes and view arrangement cannot be read (it grants that " +
+			"user's whole account)")]
+		public string TokenV2 { get; set; } = null;
+
 		/// <summary>The CMS database the repository mirrors.</summary>
 		[CommandLineArg("--cms", "-c", HelpText = "Specifies that this repo will mirror Notion CMS database")]
 		public string CMSDatabase { get; set; } = null;
@@ -408,6 +415,12 @@ public static partial class Program {
 		/// <summary>The API key for Notion, over the repository's.</summary>
 		[CommandLineArg("--key", "-k", HelpText = "Notion API key to use (overrides repository key if any)")]
 		public string APIKey { get; set; } = null;
+
+		/// <summary>The token_v2 cookie of a Notion user, over the repository's. With one, a pull reads Notion's private API as well.</summary>
+		[CommandLineArg("--token-v2", HelpText =
+			"Notion token_v2 cookie (browser F12 > Application > Cookies > https://www.notion.so) that lets the pull also read Notion's private API " +
+			"(overrides repository token if any; prefer NOTION_TOKEN_V2_FILE)")]
+		public string TokenV2 { get; set; } = null;
 
 		/// <summary>The folder of the repository.</summary>
 		[CommandLineArg("--path", "-p", HelpText = "Path to Local Notion repository (default is current working dir)")]

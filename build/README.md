@@ -36,7 +36,7 @@ The build system lives in this repository. It does not require `Y:\builds`, the 
 Every build, including CI, Docker and the local packaging scripts, restores the
 public Sphere10 Framework packages from NuGet.org at the exact
 `Sphere10FrameworkVersion` in [Directory.Build.props](../Directory.Build.props),
-currently `3.2.3`. No Framework checkout, private feed or Enterprise package is
+currently `3.2.4`. No Framework checkout, private feed or Enterprise package is
 needed. To move Local Notion to a newer Framework release, change that version,
 run the build and tests, and commit it with the release; the release metadata job
 rejects a missing, inexact or source-mode default. A master or pull-request build may
@@ -51,13 +51,13 @@ describes. Public Framework.Application 3.1.2 still contains DRM and is rejected
 
 Use the .NET 11 SDK selected by [global.json](../global.json), Git, and PowerShell **7.4 or later** for packaging and CI helpers. The release entry point requires PowerShell 7 or later; use 7.4 for the complete toolchain. Docker Desktop or Docker Engine is needed for Docker builds and image checks. The local release command requires authenticated Git push access to the official repository. GitHub Actions supplies GitHub CLI and its own token for the publishing job; you do not need to install GitHub CLI locally.
 
-The .NET 11 upgrade uses SDK **11.0.100**, selected by global.json, and runtime **11.0.0**. CLI and Core target net11.0; the vendored Notion.Client retains netstandard2.0 compatibility. SDK and runtime version numbers are separate. Docker builds use the matching SDK image and the official .NET 11 runtime-deps images based on Ubuntu 26.04 (Resolute). These runtime images support ARM32, so the linux-arm archive smoke test and all eight native release targets remain supported.
+The .NET 11 upgrade uses SDK **11.0.100**, selected by global.json, and runtime **11.0.0**. CLI and Core target net11.0. SDK and runtime version numbers are separate. Docker builds use the matching SDK image and the official .NET 11 runtime-deps images based on Ubuntu 26.04 (Resolute). These runtime images support ARM32, so the linux-arm archive smoke test and all eight native release targets remain supported.
 
 The native Windows archive installer is a separate end-user script compatible with Windows PowerShell **5.1**. Users do not need the .NET SDK to run self-contained native archives or the Windows Docker launcher bundle.
 
 ## Version and build number
 
-[Version.props](../Version.props) is the shared source for the CLI and Core release version, currently `1.8.1`. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value. The vendored `Notion.Client` keeps its upstream package version.
+[Version.props](../Version.props) is the shared source for the CLI and Core release version, currently `1.8.2`. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value.
 
 For version `1.7.0`, build number `17`, and commit `<commit>`:
 
@@ -209,15 +209,15 @@ switch and sets these values before the ReadyToRun defaults apply:
 | `PublishReadyToRun` | `false` |
 | `EnableCompressionInSingleFile` | `false` |
 | `TrimmerSingleWarn` | `false` |
-| `TrimmerRootAssembly` | `LocalNotion.Core`, `Notion.Client` |
+| `TrimmerRootAssembly` | `LocalNotion.Core`, `Sphere10.Framework.Web.Notion` |
 
 Pass the switch and not `-p:PublishAot=true`. A command-line property reaches
-every referenced project, and the SDK rejects Native AOT for the `netstandard2.0`
-target of `Notion.Client` (NETSDK1207).
+every referenced project and leaves the other values of the table unset.
 
 Local Notion stores its registry and the Notion objects with Newtonsoft.Json,
 which reads the models by reflection. A native build removes what no code
-references, so the switch keeps `LocalNotion.Core` and `Notion.Client` whole, and
+references, so the switch keeps `LocalNotion.Core` and the Framework's Notion
+client, `Sphere10.Framework.Web.Notion`, whole, and
 [AOTFixes.cs](../LocalNotion.CLI/AOTFixes.cs) declares the converters and closed
 generic types that Newtonsoft.Json constructs by name. Without them `init` writes
 an empty registry (`{}`) and every later command fails, while `--version` and

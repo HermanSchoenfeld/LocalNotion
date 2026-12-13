@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Build on the Framework 3.2.4 packages.
+- Read Notion through `Sphere10.Framework.Web.Notion`, the Notion client of Sphere10 Framework, in place of the client that was vendored in `Notion.Client`. The commands, their options and what they store are unchanged.
+- Give Local Notion its own model of Notion's objects in `LocalNotion.Core/DataObjects/Notion`. Its pages, databases, data sources, views and blocks inherit the types of the Framework's client of the official API (`Sphere10.Framework.Web.Notion.V1`) and add what Notion's private API tells of a page and its blocks, so each of them serves wherever the client's type is asked for. Code that uses `LocalNotion.Core` finds these types in the `LocalNotion.Core` namespace and every other type of the official API (property values, rich text, files, parents, colours) in `Sphere10.Framework.Web.Notion.V1`, both instead of `Notion.Client`, and reads Notion through the `Pages`, `DataSources`, `Databases`, `Views`, `Workspace` and `Changes` of an `INotionGateway`.
+- Keep every data model of `LocalNotion.Core` in its `DataObjects` folder, and thank the projects that inspired the Notion model in `LocalNotion.Core/ACKNOWLEDGEMENTS.md`, which builds copy to `licenses/LocalNotion.Core/`.
+- Optionally read Notion's private API with the `token_v2` cookie of a signed-in user, given by `--token-v2` on `init`, `pull` and `sync` or by a file named in `NOTION_TOKEN_V2_FILE`. A fast pull then compares the version of every page, database and data source it holds with Notion's and pulls those that changed, also when Notion's search has not listed the edit yet, and removes a page that went to the trash. Every pulled page also stores its width, text size and font, the width and alignment of its blocks, bookmark previews, code wrapping and table column widths. All content still comes through the official API, and a pull goes on without the private API when it fails. See [Notion's private API](docs/cms/publishing.md#notions-private-api).
+- Record the views of every pulled database (table, board, gallery, list, calendar, timeline, chart, map, form and dashboard) with the pages each view shows in Notion's order, and render a database with a tab for each view. With the private API a view also keeps its version, the order of its tabs and the arrangement of its groups, and a fast pull finds an edit to a view alone. See [Database views](README.md#database-views).
+- Render pages with the sizes their authors gave them when the private API recorded them: the width, height and alignment of images, videos, files and embeds, the visible part of a cover, the share of each column and the widths of table columns. Blocks that were shown as unsupported, such as the fourth heading level and generic embeds, are rendered.
+- The cards of a gallery or board view use the card of the CMS gallery on websites of the `cms` theme.
+- Render a page in the format its author gave it in Notion when the private API recorded it: small text, a serif or monospaced font and, in a backup, its width (a full-width page fills the window and a page of normal width is Notion's narrow column). A website keeps one width for every page, because the `cms` theme sets the new `page_full_width` token to `off`. A page pulled without the `token_v2` cookie is unchanged.
+- `init` warns when it is given no `token_v2`, as a pull does, and asks for it once at a console. The warning names what cannot be read without the token and where the cookie is found in a browser.
+- Read the private API's record of a page that is shared with an integration. Notion gives the role of such a sharing rule as the capabilities it grants instead of a name, and the pull warned for every such page and left the private API alone.
+- Draw a table column that its author did not resize at Notion's 120 pixels once the table has an authored width. It shrank to a single letter beside the resized columns on a narrow screen.
+
 ## 1.8.2
 
 - Build on the Framework 3.2.3 packages.
@@ -48,7 +63,7 @@
 - Verify external `link_mention` and `link_preview` values deserialize and render their text without requiring a Notion object ID; unknown mention types also retain their text instead of aborting rendering.
 
 - Import and render native Notion tab blocks, including nested tabs, keyboard controls and links that reveal a hidden panel. Every panel stays in the static page, so readers without JavaScript, text output and print keep all content.
-- Update the vendored Notion client to upstream `notion-sdk-net` main, preserving the HTTP-client lifetime fix and the existing JSON fixes. See [SDK provenance](Notion.Client/UPSTREAM.md).
+- Update the vendored Notion client to its upstream main, preserving the HTTP-client lifetime fix and the existing JSON fixes.
 - Fetch web bookmark previews during pull from Open Graph, Twitter Card and HTML metadata, and store them with the page so that rendering makes no destination requests.
 - Add the optional **Keywords** CMS property. Authored phrases override automatic keyword extraction, and clearing them restores it.
 - Remove a CMS row's cached page and route when its data source no longer returns it. Rows of other sources and databases are kept, and a missing source or failed query never prunes cached rows.

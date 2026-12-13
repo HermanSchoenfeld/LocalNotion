@@ -1,10 +1,4 @@
 {
-  "Sequence": {
-    "type": "number",
-    "number": {
-      "format": "number"
-    }
-  },
   "Status": {
     "type": "select",
     "select": {

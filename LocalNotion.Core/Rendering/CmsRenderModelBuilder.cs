@@ -16,7 +16,6 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Sphere10.Framework.Web.VisualRenderer;
-using Notion.Client;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core;
@@ -80,7 +79,7 @@ public sealed partial class CmsRenderModelBuilder {
 		// Standalone native child pages can opt into modifiers without inheriting section layout themes.
 		if (item.ItemType == CMSItemType.Page) {
 			var page = _repository.Resources.GetPage(item.Parts[0]);
-			if (page.ParentResourceID != null && _repository.Resources.TryGet(page.ParentResourceID, out var parent) && parent.Type == LocalNotionResourceType.Page) {
+			if (StandsInsidePage(page)) {
 				var commonThemes = tokens.TryGetValue("embedded_page_themes", out var common) ? common : null;
 				var pageThemes = Guid.TryParse(page.ID, out var pageID) && tokens.TryGetValue($"embedded_page_themes:{pageID:D}", out var scoped) ? scoped : null;
 				if (commonThemes != null || pageThemes != null)
@@ -341,6 +340,11 @@ public sealed partial class CmsRenderModelBuilder {
 		Children = children
 	};
 
+	// Whether a page stands inside another page: as its native child page, or as a row of a database that a page of the website shows.
+	private bool StandsInsidePage(LocalNotionPage page)
+		=> page.ParentResourceID != null && _repository.Resources.TryGet(page.ParentResourceID, out var parent) && parent.Type == LocalNotionResourceType.Page ||
+			CMSHelper.TryGetShownDatabase(_repository, page, out _, out _);
+
 	// The document of one page of the database in the role that it plays on the website.
 	private DocumentBlock BuildPart(string pageId, CMSPageType type) {
 		// The role decides whether the part is a fragment and which theme it starts with. A page that lies inside another page also takes the themes
@@ -364,7 +368,7 @@ public sealed partial class CmsRenderModelBuilder {
 			if (ancestor.ParentResourceID == null || !_repository.Resources.TryGet(ancestor.ParentResourceID, out ancestor))
 				break;
 		}
-		if (ancestry.Skip(1).FirstOrDefault()?.Type == LocalNotionResourceType.Page)
+		if (StandsInsidePage(page))
 			themes.AddRange(ancestry.OfType<LocalNotionEditableResource>()
 				.Where(value => value.CMSProperties is { PageType: CMSPageType.Page or CMSPageType.Library, Themes: not null })
 				.SelectMany(value => value.CMSProperties.Themes).Distinct());
@@ -394,7 +398,7 @@ public sealed partial class CmsRenderModelBuilder {
 		if (!string.IsNullOrWhiteSpace(item.InternalID))
 			foreach (var graphNode in EnumerateInternalNodes(_sources.Graphs.Get(item.InternalID))) {
 				if (string.IsNullOrWhiteSpace(graphNode.ObjectID) || !_sources.Objects.TryGet(graphNode.ObjectID, out var source)
-					|| source is not global::Notion.Client.CodeBlock block)
+					|| source is not LocalNotion.Core.CodeBlock block)
 					continue;
 				var caption = block.Code.Caption.ToPlainText();
 				if (!string.IsNullOrWhiteSpace(caption))

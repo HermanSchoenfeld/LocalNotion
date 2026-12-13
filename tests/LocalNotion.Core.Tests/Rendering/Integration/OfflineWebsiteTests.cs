@@ -17,8 +17,8 @@ using AngleSharp.Html.Parser;
 using LocalNotion.CLI;
 using LocalNotion.Core;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
 
@@ -350,7 +350,7 @@ public class OfflineWebsiteTests {
 	}
 
 	/// <summary>A paragraph of runs, each plain or linked to an address.</summary>
-	private static global::Notion.Client.ParagraphBlock Paragraph(params (string Text, string Address)[] runs)
+	private static LocalNotion.Core.ParagraphBlock Paragraph(params (string Text, string Address)[] runs)
 		=> new() {
 			Id = NewID(),
 			Paragraph = new() {

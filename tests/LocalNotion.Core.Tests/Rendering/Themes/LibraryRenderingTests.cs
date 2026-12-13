@@ -21,6 +21,9 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
+// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
+using TemplateBlock = Sphere10.Framework.Web.VisualRenderer.TemplateBlock;
+
 /// <summary>The stock <c>cms_library</c> theme, which frames a page or a listing with the hierarchy of its library.</summary>
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]

@@ -171,7 +171,7 @@ Current development builds include refined and standard menu layouts, optional l
 - **.NET 11 SDK** (the SDK version is selected by [global.json](global.json))
 - Visual Studio 2026 (18.0+) for optional Windows IDE builds
 
-> **Note:** This repository includes projects targeting both **.NET 11** and **.NET Standard 2.0**. Install the .NET 11 SDK selected by global.json to build the full solution.
+> **Note:** Every project of the solution targets **.NET 11**. Install the .NET 11 SDK selected by global.json to build it.
 
 ### Framework dependency and build modes
 
@@ -182,9 +182,10 @@ MIT Sphere10.Framework.Web.VisualRenderer library.
 By default every build restores the public Sphere10 Framework packages from
 [NuGet.org](https://www.nuget.org/packages/Sphere10.Framework) at the one exact
 version that [Directory.Build.props](Directory.Build.props) selects in
-`Sphere10FrameworkVersion` (currently **3.2.3**). `Sphere10.Framework`,
-`Sphere10.Framework.Data`, `Sphere10.Framework.Application` and
-`Sphere10.Framework.Web.VisualRenderer` always use that same version.
+`Sphere10FrameworkVersion` (currently **3.2.4**). `Sphere10.Framework`,
+`Sphere10.Framework.Data`, `Sphere10.Framework.Application`,
+`Sphere10.Framework.Web.VisualRenderer` and the Notion client
+`Sphere10.Framework.Web.Notion` always use that same version.
 [NuGet.Config](NuGet.Config) restores every package from NuGet.org, so no Framework
 checkout, private feed, Enterprise package or product key is needed. Framework.Application
 3.1.2 still contains legacy DRM and is rejected; the version must be 3.1.3 or later.
@@ -195,8 +196,8 @@ Framework source instead, for example while changing Framework and Local Notion
 together, pass `-p:UseSphere10FrameworkSource=true`. Source mode uses a sibling
 `../Framework` checkout, or the one named by `-p:Sphere10FrameworkRoot=/absolute/path/to/Framework`.
 That checkout must contain `src/Sphere10.Framework`, `src/Sphere10.Framework.Data`,
-`src/Sphere10.Framework.Application` and `src/Sphere10.Framework.Web.VisualRenderer`,
-with the DRM implementation removed from Application. The public source is
+`src/Sphere10.Framework.Application`, `src/Sphere10.Framework.Web.VisualRenderer` and
+`src/Sphere10.Framework.Web.Notion`, with the DRM implementation removed from Application. The public source is
 [HermanSchoenfeld/Sphere10.Framework](https://github.com/HermanSchoenfeld/Sphere10.Framework);
 each NuGet release is built from its `v<version>` tag. Releases and CI always build
 in package mode.
@@ -303,6 +304,44 @@ localnotion sync --all
 # Custom poll frequency (every 10 seconds)
 localnotion sync --all -f 10
 ```
+
+### Database views
+
+A pull records the views of every database it reads: tables, boards, galleries, lists, calendars, timelines, charts, maps, forms and dashboards. For each view it asks Notion which pages the view shows and in which order, so the view's filter and sorts are Notion's own. The rendered database then has a tab for each view, laid out as that view is in Notion:
+
+| View | Rendered as |
+|---|---|
+| Table | The view's columns in its order and widths, optionally in groups |
+| Board | A column of cards for each group |
+| Gallery | Cards with the cover the view chooses: the page cover, the first image of the page or a files property |
+| List | One line for each page |
+| Calendar | A month or a week, with each page on its dates |
+| Timeline | A Gantt chart, from a start and an optional end date, at the view's scale |
+| Chart | A column, bar, line or donut chart, or a single figure, calculated during rendering |
+| Map | A marker for each page with a place |
+| Form | The questions of the form, for reading |
+| Dashboard | Its widgets, each of which is another view |
+
+The views are read again when the database or one of its rows changes. An edit to a view alone, such as a new filter, a renamed tab or a new view, changes nothing that the official API reports for the database. With the [private API](#notions-private-api-optional) a fast pull finds it at once, through the version of the view and of the database. Without it, the edit arrives with the next change of the database or a row, or with `pull --force`. A database pulled before this release shows its views after its next pull, and until then it is drawn as one table. Only the first data source of a database is pulled, so a view of another data source is not shown.
+
+### Notion's private API (optional)
+
+A pull reads Notion through the official API with the integration token. Given the `token_v2` cookie of a signed-in Notion user as well, it also reads the private API that Notion's own web application uses.
+
+```bash
+# Name a private file that holds the cookie's value, for the pulls of this shell
+export NOTION_TOKEN_V2_FILE="../private/notion-token-v2.txt"
+localnotion pull --all --fast
+
+# Or keep the token in the repository's registry, when the repository is set up
+localnotion init -k secret_YourIntegrationToken --token-v2 YourTokenV2
+```
+
+To get the token, sign in to <https://www.notion.so> in a browser, open the developer tools (F12) and copy the value of the cookie named `token_v2`: in Chrome and Edge under **Application > Cookies > https://www.notion.so**, in Firefox under **Storage > Cookies**. It stops working when that user signs out. An `init` or a pull without a token warns what cannot be read and, at a console, asks for it once; press Enter alone to go on without it. Code that uses `LocalNotion.Core` passes it to `LocalNotionRepository.CreateNew(..., notionTokenV2: token)` or sets it later with `repository.UpdateNotionTokenV2(token)`.
+
+With a token, a fast pull asks Notion for the current version of every page, database, data source and view that the repository holds and pulls those whose version changed, also when Notion's search has not listed the edit yet. Every view also stores how its author arranged it: the tabs of a database in their order, and the groups of a board or grouped table in the order the author dragged them into, without those the author hid. Every pulled page also stores how Notion presents it: whether it is full width, in small text or in another font, the width, height and alignment its author gave each image, video, file and embed, the part of the cover that shows on the page and on a card, the share of each column, table column widths, bookmark previews and code wrapping. The official API returns none of these, so without the token a page is rendered with the sizes of its theme. A backup shows a full-width page as wide as the window and a page of normal width as Notion's narrow column, while a website of the `cms` theme keeps one width for every page. All content still comes through the official API, and a pull goes on without the private API when it fails.
+
+The cookie grants the whole account of its user, while an integration token reaches only what was shared with the integration. A token kept in the registry is committed and pushed beside the integration token, so it reaches whoever can read the repository and the host that serves it: keep those private and `/.localnotion/` denied by the web server. A table with authored column widths draws every column its author did not resize at Notion's 120 pixels. The private API is not a published contract and Notion can change it without notice. See [Pull, render and publish](docs/cms/publishing.md#notions-private-api).
 
 ### Git change tracking
 
@@ -453,3 +492,5 @@ The [VisualRenderer linking exception](COPYING.EXCEPTION) grants additional perm
 **Website:** [https://sphere10.com/products/localnotion](https://sphere10.com/products/localnotion)
 
 **Copyright:** © Herman Schoenfeld 2018 - Present. All rights reserved.
+
+**Acknowledgements:** Local Notion's model of Notion was inspired by the [Notion SDK for .NET](https://github.com/notion-dotnet/notion-sdk-net) and [react-notion-x](https://github.com/NotionX/react-notion-x). See [`ACKNOWLEDGEMENTS.md`](LocalNotion.Core/ACKNOWLEDGEMENTS.md).

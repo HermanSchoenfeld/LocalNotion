@@ -7,8 +7,8 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using System.Runtime.CompilerServices;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 
@@ -24,7 +24,6 @@ public class CMSHelper {
 		   database.Properties.ContainsKey(Constants.StatusPropertyName) &&
 		   database.Properties.ContainsKey(Constants.ThemesPropertyName) &&
 		   database.Properties.ContainsKey(Constants.SlugPropertyName) &&
-		   database.Properties.ContainsKey(Constants.SequencePropertyName) &&
 		   database.Properties.ContainsKey(Constants.RootCategoryPropertyName) &&
 		   database.Properties.ContainsKey(Constants.Category1PropertyName) &&
 		   database.Properties.ContainsKey(Constants.Category2PropertyName) &&
@@ -37,8 +36,7 @@ public class CMSHelper {
 		   database.Properties.ContainsKey(Constants.CreatedOnPropertyName) &&
 		   database.Properties.ContainsKey(Constants.EditedByPropertyName) &&
 		   database.Properties.ContainsKey(Constants.EditedOnPropertyName) &&
-		   database.Properties[Constants.ThemesPropertyName] is MultiSelectDataSourcePropertyConfig &&
-		   database.Properties[Constants.SequencePropertyName] is NumberDataSourcePropertyConfig;
+		   database.Properties[Constants.ThemesPropertyName] is MultiSelectDataSourcePropertyConfig;
 
 	public static bool IsCMSDatabase(DataSource dataSource)
 		=> dataSource.Properties != null &&
@@ -48,7 +46,6 @@ public class CMSHelper {
 		   dataSource.Properties.ContainsKey(Constants.StatusPropertyName) &&
 		   dataSource.Properties.ContainsKey(Constants.ThemesPropertyName) &&
 		   dataSource.Properties.ContainsKey(Constants.SlugPropertyName) &&
-		   dataSource.Properties.ContainsKey(Constants.SequencePropertyName) &&
 		   dataSource.Properties.ContainsKey(Constants.RootCategoryPropertyName) &&
 		   dataSource.Properties.ContainsKey(Constants.Category1PropertyName) &&
 		   dataSource.Properties.ContainsKey(Constants.Category2PropertyName) &&
@@ -61,8 +58,7 @@ public class CMSHelper {
 		   dataSource.Properties.ContainsKey(Constants.CreatedOnPropertyName) &&
 		   dataSource.Properties.ContainsKey(Constants.EditedByPropertyName) &&
 		   dataSource.Properties.ContainsKey(Constants.EditedOnPropertyName) &&
-		   dataSource.Properties[Constants.ThemesPropertyName] is MultiSelectDataSourcePropertyConfig &&
-		   dataSource.Properties[Constants.SequencePropertyName] is NumberDataSourcePropertyConfig;
+		   dataSource.Properties[Constants.ThemesPropertyName] is MultiSelectDataSourcePropertyConfig;
 
 	public static bool IsCMSPage(Page page)
 		=> page.Properties != null &&
@@ -72,7 +68,6 @@ public class CMSHelper {
 		   page.Properties.ContainsKey(Constants.StatusPropertyName) &&
 		   page.Properties.ContainsKey(Constants.ThemesPropertyName) &&
 		   page.Properties.ContainsKey(Constants.SlugPropertyName) &&
-		   page.Properties.ContainsKey(Constants.SequencePropertyName) &&
 		   page.Properties.ContainsKey(Constants.RootCategoryPropertyName) &&
 		   page.Properties.ContainsKey(Constants.Category1PropertyName) &&
 		   page.Properties.ContainsKey(Constants.Category2PropertyName) &&
@@ -85,8 +80,7 @@ public class CMSHelper {
 		   page.Properties.ContainsKey(Constants.CreatedOnPropertyName) &&
 		   page.Properties.ContainsKey(Constants.EditedByPropertyName) &&
 		   page.Properties.ContainsKey(Constants.EditedOnPropertyName) &&
-		   page.Properties[Constants.ThemesPropertyName] is MultiSelectPropertyValue &&
-		   page.Properties[Constants.SequencePropertyName] is NumberPropertyValue;
+		   page.Properties[Constants.ThemesPropertyName] is MultiSelectPropertyValue;
 
 	public static bool IsPublicContent(LocalNotionPage page) 
 		=> IsPublished(page) && page.CMSProperties.PageType != CMSPageType.Internal;
@@ -128,7 +122,6 @@ public class CMSHelper {
 			Constants.StatusPropertyName,
 			Constants.ThemesPropertyName,
 			Constants.SlugPropertyName,
-			Constants.SequencePropertyName,
 			Constants.RootCategoryPropertyName,
 			Constants.Category1PropertyName,
 			Constants.Category2PropertyName,
@@ -150,7 +143,6 @@ public class CMSHelper {
 	
 		var userCustomSlug= page.GetPropertyDisplayValue(Constants.SlugPropertyName);
 		result.CustomSlug = !string.IsNullOrWhiteSpace(userCustomSlug) ? LocalNotionHelper.SanitizeSlug(userCustomSlug).TrimStart('/') : null;
-		result.Sequence = (int?)((NumberPropertyValue)page.Properties[Constants.SequencePropertyName]).Number;
 		result.Root = page.GetPropertyDisplayValue(Constants.RootCategoryPropertyName)?.Trim().ToNullWhenWhitespace();
 		result.Category1 = page.GetPropertyDisplayValue(Constants.Category1PropertyName)?.Trim().ToNullWhenWhitespace();
 		result.Category2 = page.GetPropertyDisplayValue(Constants.Category2PropertyName)?.Trim().ToNullWhenWhitespace();
@@ -176,11 +168,25 @@ public class CMSHelper {
 
 	public static CMSProperties ParseCMSPropertiesAsChildPage(string childPageName, Page childPage, LocalNotionPage parentPage, CMSProperties result) {
 		Guard.ArgumentNotNull(childPage, nameof(childPage));
+		return InheritCMSProperties(childPage.Id, childPageName, childPage.GetTextTitle(), parentPage, result);
+	}
+
+	/// <summary>
+	/// The website properties of a page that stands inside a page of the website, as its native child page does. It is a page of its own at the
+	/// address of the page that holds it followed by its own name, and is published, categorised and protected as that page is.
+	/// </summary>
+	/// <param name="childPageID">The ID of the page inside.</param>
+	/// <param name="childPageName">The name of the page inside, which the tokens of an address may name.</param>
+	/// <param name="childPageTitle">The title of the page inside.</param>
+	/// <param name="parentPage">The page of the website that holds it.</param>
+	/// <param name="result">The properties to fill, or null for new ones.</param>
+	public static CMSProperties InheritCMSProperties(string childPageID, string childPageName, string childPageTitle, LocalNotionPage parentPage, CMSProperties result = null) {
 		Guard.ArgumentNotNull(parentPage, nameof(parentPage));
 		Guard.Argument(parentPage.CMSProperties != null, nameof(parentPage), "No CMS properties were defined on parent page");
 
+		result ??= new CMSProperties();
 		var parentCMSProps = parentPage.CMSProperties;
-		var pageTitle = childPage.GetTextTitle().ToValueWhenNullOrEmpty(Constants.DefaultResourceTitle);
+		var pageTitle = childPageTitle.ToValueWhenNullOrEmpty(Constants.DefaultResourceTitle);
 		result.PageType = CMSPageType.Page;
 		result.PublishOn = parentCMSProps.PublishOn;
 		result.Status = parentCMSProps.Status;
@@ -197,8 +203,68 @@ public class CMSHelper {
 		result.Authentication = parentCMSProps.Authentication; // child pages inherit parent page authentication
 
 		// Process slug tokens if any
-		result.CustomSlug = ProcessSlugTokens(result.CustomSlug, childPage.Id, childPageName, result);
+		result.CustomSlug = ProcessSlugTokens(result.CustomSlug, childPageID, childPageName, result);
 		return result;
+	}
+
+	/// <summary>
+	/// The website properties of a row of a database that a page of the website shows. The row is a page of its own at the address of the page
+	/// that shows the database, followed by the name of the database and the name of the row, and is published, categorised and protected as
+	/// that page is.
+	/// </summary>
+	/// <param name="rowID">The ID of the row.</param>
+	/// <param name="rowName">The name of the row, which the tokens of an address may name.</param>
+	/// <param name="rowTitle">The title of the row.</param>
+	/// <param name="databaseTitle">The title of the database.</param>
+	/// <param name="holderPage">The page of the website that shows the database.</param>
+	public static CMSProperties InheritCMSPropertiesAsDatabaseRow(string rowID, string rowName, string rowTitle, string databaseTitle, LocalNotionPage holderPage) {
+		// Everything but the address is what a page inside the page has.
+		var result = InheritCMSProperties(rowID, rowName, rowTitle, holderPage);
+		var holder = holderPage.CMSProperties;
+		var databaseSlug = CalculateNestedPageSlug(holder.PageType, holder.CustomSlug, databaseTitle.ToValueWhenNullOrEmpty(Constants.DefaultResourceTitle));
+		result.CustomSlug = CalculateNestedPageSlug(CMSPageType.Page, databaseSlug, rowTitle.ToValueWhenNullOrEmpty(Constants.DefaultResourceTitle));
+		result.CustomSlug = ProcessSlugTokens(result.CustomSlug, rowID, rowName, result);
+		return result;
+	}
+
+	/// <summary>
+	/// Finds the database whose row a page is, when a page of the website shows that database. The CMS database itself is no such database, and
+	/// neither is one that a header, menu, footer or Internal page shows, because those pages frame the website and are no place on it.
+	/// </summary>
+	/// <param name="repository">The repository that holds the page.</param>
+	/// <param name="row">The page.</param>
+	/// <param name="database">The database whose row the page is.</param>
+	/// <param name="holderPage">The page of the website that shows the database.</param>
+	public static bool TryGetShownDatabase(ILocalNotionRepository repository, LocalNotionPage row, out LocalNotionDatabase database, out LocalNotionPage holderPage) {
+		// A row names its data source as its parent, which the repository resolves to the database.
+		database = null;
+		holderPage = null;
+		if (row.ParentResourceID == null || !repository.Resources.TryGet(row.ParentResourceID, out var parent) || parent is not LocalNotionDatabase found)
+			return false;
+		if (string.Equals(found.ID, repository.CMSDatabaseID, StringComparison.OrdinalIgnoreCase) || found.ParentResourceID == null)
+			return false;
+		if (!repository.Resources.TryGetPage(found.ParentResourceID, out var holder) || holder.CMSProperties == null || IsFramingContent(holder))
+			return false;
+		database = found;
+		holderPage = holder;
+		return true;
+	}
+
+	/// <summary>
+	/// The website properties that a page takes from what holds it: a page inside a page of the website takes them from that page, and a row of
+	/// a database that a page of the website shows takes them from that page and the name of the database.
+	/// </summary>
+	/// <param name="repository">The repository that holds the page and what holds it.</param>
+	/// <param name="page">The page, with its parent, name and title.</param>
+	/// <returns>The properties, or null for a page that neither stands inside a page of the website nor is such a row.</returns>
+	public static CMSProperties InheritCMSProperties(ILocalNotionRepository repository, LocalNotionPage page) {
+		if (page.ParentResourceID == null || !repository.Resources.TryGet(page.ParentResourceID, out var parent))
+			return null;
+		if (parent is LocalNotionPage { CMSProperties: not null } parentPage)
+			return InheritCMSProperties(page.ID, page.Name, page.Title, parentPage);
+		return TryGetShownDatabase(repository, page, out var database, out var holderPage)
+			? InheritCMSPropertiesAsDatabaseRow(page.ID, page.Name, page.Title, database.Title, holderPage)
+			: null;
 	}
 
 	public static string CalculatePageSlug(string pageTitle, CMSProperties cmsProperties)  {

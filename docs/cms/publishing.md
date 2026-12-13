@@ -30,7 +30,61 @@ localnotion pull --all --fast --path "./website"
 
 A pull of the database records when it started, by database ID, in the JSON file `.localnotion/LASTSYNC` beside the registry, once it completes without a failure, whether or not anything changed. Git ignores that file, so a pull that changed nothing leaves nothing to commit, and a repository without it (a fresh clone) has never been synced: its next fast pull pulls everything and creates the file. A pull of single objects (`--objects`) leaves that record alone. A fast pull then lists every row, which finds new, changed, moved and deleted rows, and asks Notion's search for the pages and data sources edited since the minute of that record, less two minutes. Each page found is climbed through its parents to the CMS database; one of another site is ignored. The changed pages are pulled first, then every page and child database above them, deepest first and each once, and all of them are rendered again. An ancestor's body is downloaded only when its own edit time changed.
 
+A database that a page shows has rows of its own, see [Databases on a page](routing.md#databases-on-a-page). A fast pull lists the rows of every such database with each pull, as it lists the rows of the CMS database, because Notion stamps neither the database nor the page when a row is added or deleted, and its search lists an edit late. A new or changed row is pulled, a row that is gone is removed, and the database and the pages above it are rendered again. A database that went to the trash is removed with its rows, and its page is read again. That costs one request for every hundred rows of each database. A linked database has no rows to list. When the rows that it shows changed, its views are read again and the page that shows it is rendered again.
+
 Without a record, with `--force`, or when the database itself changed, a fast pull pulls everything as a normal pull does. Notion leaves no edit time when a page below a row is moved or deleted through the API, so a fast pull does not see that; a normal pull does. `sync --fast` polls the same way.
+
+### Notion's private API
+
+The official API, which the integration token signs, reads all content. A pull can also read the private API that Notion's own web application uses, signed with the `token_v2` cookie that a browser holds for `www.notion.so` once a user has signed in. The token is taken from `--token-v2` on the `pull` or `sync` line, then from a non-empty readable file named by `NOTION_TOKEN_V2_FILE`, then from the repository, where `init --token-v2` stores it in the registry as `notion_token_v2`.
+
+To get the token:
+
+1. Sign in to <https://www.notion.so> in a browser, as a user who can see the pages of the website.
+2. Open the developer tools with F12.
+3. In Chrome or Edge open **Application**, then **Cookies**, then `https://www.notion.so`. In Firefox open **Storage**, then **Cookies**.
+4. Copy the value of the cookie named `token_v2`.
+
+The token stops working when that user signs out of Notion, and a new one is then needed. Give it when you set the repository up, together with the integration token, or name a file that holds it:
+
+```sh
+localnotion init --key secret_YourIntegrationToken --token-v2 YourTokenV2 --path "./website"
+```
+
+Code that uses `LocalNotion.Core` gives it the same way: `LocalNotionRepository.CreateNew(..., notionTokenV2: token)` stores it with a new repository, and `repository.UpdateNotionTokenV2(token)` followed by `SaveAsync()` sets, replaces or (with an empty value) forgets it on one that exists.
+
+```sh
+export NOTION_TOKEN_V2_FILE="../private/notion-token-v2.txt"
+localnotion pull --all --fast --path "./website"
+```
+
+In PowerShell, set the variable with `$env:NOTION_TOKEN_V2_FILE = "../private/notion-token-v2.txt"` before the same command. The Docker launcher and the compose file mount only the integration token, so a container reads the private API with a token kept in the repository, or with a file that you mount and name in the container's `NOTION_TOKEN_V2_FILE` yourself.
+
+Nothing fails without the token, but a lot of what Notion shows cannot be read. An `init` or a pull that finds no token warns of it: it lists the three ways of giving one, names what will be missed and says where the cookie is found. At a console where a person can answer, it then asks for the token: paste it and press Enter, or press Enter alone to go on without it. What is pasted does not show. The token is kept in the registry as `notion_token_v2`, so the next pull has it. A `sync` asks once and not again at every poll. A command whose input or output is redirected, as in a script, a service or a container, asks nobody and goes on with the official API alone.
+
+A fast pull with a token first asks Notion for the record of every page, database, data source and view that the repository holds, a hundred per request, and compares each record's version with the one that the last pull recorded in `.localnotion/LASTSYNC`. An object whose version changed is pulled although the search has not listed it yet, and a page that went to the trash is removed from the repository. An object without a recorded version is pulled when Notion stamped its last edit in the minute of its last pull or later.
+
+A view keeps its version with the view itself, on the database object. The official API reports nothing for a database when its author edits, adds, deletes or reorders a view, so the version of the view and of the database is the only sign of it. A fast pull that finds such a change reads the views of that database again, with the pages each shows, and renders the database and the pages that show it. It does not list the rows again.
+
+The order of the rows of a CMS database is the order of its first view, as [Set the Order in the First View](index.md#set-the-order-in-the-first-view) describes. A standard pull asks Notion for that order every time, because dragging a row changes neither the row nor the database. A fast pull with a token sees the drag in the version of the view. A fast pull without a token asks for that order as well, for the CMS database and for every database on a page, which is one more request per database. Any other edit of a view, such as a filter, a sort, a hidden column or a new tab, changes nothing that the official API reports. Without a token it shows once a row of that database changed, or after a pull with `--force`. A standard pull reads the views of a linked database every time.
+
+Every pull with a token also stores, with the objects of a page, what only the private API tells:
+
+| Object | What is stored |
+| --- | --- |
+| Page | Its workspace, full width, small text, font, cover position and the position of its cover on a card |
+| Block | Its version and workspace, width, height, aspect ratio, alignment and whether it spans the page |
+| Bookmark | The title, description, icon and image of the preview that Notion shows |
+| Code block | Whether its lines wrap |
+| Column | Its share of the width of its row of columns |
+| Table | The width and color of each column its author resized; a table with widths draws every other column at Notion's 120 pixels |
+| View | Its version and workspace, the order its author gave its groups with the groups hidden, and the order rows were dragged into |
+
+The rendered pages use the sizes, the cover position, the column shares and the arrangement of views, and a page is drawn in the text size and font it has in Notion. A backup also shows whether a page is full width, while a website keeps one width for every page (see [Page width, text size and font](customization.md#page-width-text-size-and-font)). Without a token each of them falls back to what its theme sets, and the tabs of a database stand in the order the official API lists them.
+
+The private API only tells a pull where to look, and each changed object is read through the official API. When the private API fails, for example because the token expired, the pull warns and goes on with the official API alone. After three failures in a row it leaves the private API alone for the rest of that pull.
+
+The cookie grants the whole account of its user, while an integration token reaches only what was shared with the integration, and it is withdrawn only by signing that user out of every Notion session. Sign in as a user who sees no more than the website needs. A token stored with `init --token-v2`, or by answering a pull that asks for it, sits in the registry beside the integration token and is committed and pushed with the repository, so it reaches whoever can read the repository, its Git remotes and the host that serves it. Keep those private and keep `/.localnotion/` denied by the web server, as the generated `nginx.conf` does (see [Keep private repository files inaccessible](#keep-private-repository-files-inaccessible)). A token named by `NOTION_TOKEN_V2_FILE` stays outside the repository. The private API is not a published contract, so Notion can change it without notice.
 
 To rebuild from stored state without fetching Notion changes:
 

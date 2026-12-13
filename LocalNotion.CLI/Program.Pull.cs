@@ -8,7 +8,6 @@
 
 using System.Diagnostics;
 using LocalNotion.Core;
-using Notion.Client;
 using Sphere10.Framework;
 
 namespace LocalNotion.CLI;
@@ -16,18 +15,18 @@ namespace LocalNotion.CLI;
 // The pull command.
 public static partial class Program {
 
-	/// <summary>Pulls objects with a client that sends a failed request again, as the retry policy of a pull decides.</summary>
+	/// <summary>Pulls objects through a gateway that sends a failed request again, as the retry policy of a pull decides.</summary>
 	public static Task<int> ExecutePullCommandAsync(PullRepositoryCommandArguments arguments, CancellationToken cancellationToken)
-		=> ExecutePullCommandAsync(arguments, cancellationToken, CreateRetryingNotionClient);
+		=> ExecutePullCommandAsync(arguments, cancellationToken, CreateNotionGateway);
 
 	/// <summary>Pulls objects, and reports at the end what could not be pulled.</summary>
 	/// <param name="arguments">The arguments. <see cref="PullRepositoryCommandArguments.FailedObjects" /> holds the objects that failed afterwards.</param>
 	/// <param name="cancellationToken">Cancels the pull.</param>
-	/// <param name="clientFactory">Creates the client for an API key.</param>
+	/// <param name="gatewayFactory">Creates the gateway to Notion for an API key and the token of the private API, which is null when there is none.</param>
 	public static async Task<int> ExecutePullCommandAsync(
 		PullRepositoryCommandArguments arguments,
 		CancellationToken cancellationToken,
-		Func<string, ILogger, INotionClient> clientFactory
+		Func<string, string, ILogger, INotionGateway> gatewayFactory
 	) {
 		// Open the repository that the objects are pulled into.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
@@ -41,11 +40,19 @@ public static partial class Program {
 				consoleLogger.Info("No API key was supplied by --key, NOTION_API_KEY_FILE, or the repository");
 				return -1;
 			}
-			var client = clientFactory(apiKey, consoleLogger);
+
+			// The private API is read as well when the line, the token file or the repository gives its token. A pull without one says what
+			// it will miss and asks for the token when someone is there to answer.
+			var tokenV2 = ResolveNotionTokenV2(arguments.TokenV2, repo.DefaultNotionTokenV2);
+			if (string.IsNullOrWhiteSpace(tokenV2))
+				tokenV2 = RequestNotionTokenV2(repo, consoleLogger, TokenV2Console);
+			using var notion = gatewayFactory(apiKey, tokenV2, consoleLogger);
+			if (notion.UsesPrivateApi)
+				consoleLogger.Debug("Reading Notion's private API as well as the official one");
 
 			// One pull session spans every object of the command, so that they share the bookmark metadata it fetches. A fast pull visits only what
 			// changed in a database since its last pull.
-			SyncOrchestratorBase syncOrchestrator = arguments.Fast ? new FastSyncOrchestrator(client, repo) : new StandardSyncOrchestrator(client, repo);
+			SyncOrchestratorBase syncOrchestrator = arguments.Fast ? new FastSyncOrchestrator(notion, repo) : new StandardSyncOrchestrator(notion, repo);
 			using var pullSession = syncOrchestrator.BeginPull();
 
 			// The arguments keep only what was asked for. A sync uses them again for its next poll, which finds its own objects.
@@ -57,10 +64,10 @@ public static partial class Program {
 					consoleLogger.Info("Querying Notion for objects to pull");
 					// Under API version 2025-09-03 Search returns Page and DataSource objects and never a
 					// Database, so a database sitting directly at the workspace root would never be seen.
-					// EnumerateAllWorkspaceObjectsAsync resolves each DataSource back to its parent Database
+					// The workspace listing resolves each DataSource back to its parent Database
 					// and yields both, which restores those roots.
-					var visibleObjects = await client
-						.EnumerateAllWorkspaceObjectsAsync(new SearchRequest(), arguments.EditedSince, cancellationToken)
+					var visibleObjects = await notion.Workspace
+						.FetchObjectsAsync(null, arguments.EditedSince, cancellationToken)
 						.Where(x => x is Database or Page)
 						.ToArrayAsync(cancellationToken);
 
@@ -100,7 +107,7 @@ public static partial class Program {
 				// objects *within* a root, never the root itself. Without this, one bad root aborts
 				// every root after it.
 				try {
-					var objType = await client.QualifyObjectAsync(@obj, cancellationToken);
+					var objType = await notion.Workspace.QualifyObjectAsync(@obj, cancellationToken);
 					switch (objType) {
 						case (null, _, _):
 							consoleLogger.Info($"Unrecognized object: {@obj}");

@@ -16,8 +16,8 @@ using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
 using LocalNotion.CLI;
 using LocalNotion.Core;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
-using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
 
@@ -95,7 +95,7 @@ public class RenderingIntegrationTests {
 			Assert.That(File.Exists(Path.Combine(themesValue, "default", "paragraph.html")), Is.True, "Repository creation deploys built-in themes.");
 			var first = AddPage(repository, "Identical title", [Paragraph("Hello <world> {contents}")]);
 			var second = AddPage(repository, "Identical title", [Paragraph("Second page")]);
-			global::Notion.Client.ParagraphBlock linkValue = Paragraph("Forward target", "/p/" + second.ID.Replace("-", "") + "#target-anchor");
+			LocalNotion.Core.ParagraphBlock linkValue = Paragraph("Forward target", "/p/" + second.ID.Replace("-", "") + "#target-anchor");
 			Append(repository, first.ID, linkValue);
 			var fileValue = new LocalNotionFile { ID = ID(), Title = "pixel.png", ParentResourceID = first.ID };
 			repository.Resources.Create(fileValue);
@@ -177,7 +177,7 @@ public class RenderingIntegrationTests {
 			</style>
 			""";
 		using var repository = await LocalNotionRepository.CreateNew(NewDirectory("injected-stylesheet"));
-		var page = AddPage(repository, "Styled", [new global::Notion.Client.CodeBlock { Id = ID(), Code = new global::Notion.Client.CodeBlock.Info {
+		var page = AddPage(repository, "Styled", [new LocalNotion.Core.CodeBlock { Id = ID(), Code = new LocalNotion.Core.CodeBlock.Info {
 			Language = "html", Caption = [Text("{INJECT}")], RichText = [Text(stylesheet)]
 		} }]);
 		var manager = new RenderingManager(repository);
@@ -305,7 +305,7 @@ public class RenderingIntegrationTests {
 		var headerValue = AddPage(repository, "Header", [Paragraph("Header marker")], databaseId);
 		var menu = AddPage(repository, "Menu", [Paragraph("Menu marker")], databaseId);
 		var footerValue = AddPage(repository, "Footer", [Paragraph("Footer marker")], databaseId);
-		var internalPage = AddPage(repository, "Internal", [new global::Notion.Client.CodeBlock { Id = ID(), Code = new global::Notion.Client.CodeBlock.Info {
+		var internalPage = AddPage(repository, "Internal", [new LocalNotion.Core.CodeBlock { Id = ID(), Code = new LocalNotion.Core.CodeBlock.Info {
 			Language = "html", Caption = [Text("html_head_start")], RichText = [Text("<meta name=\"fixture-internal\" content=\"present\">")]
 		} }], databaseId);
 		var manager = new RenderingManager(repository);
@@ -600,9 +600,9 @@ public class RenderingIntegrationTests {
 			? await CreateCmsRepository("mermaid-assets", pathProfile: profile)
 			: await LocalNotionRepository.CreateNew(NewDirectory("mermaid-assets"), pathProfile: profile);
 		var root = repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute);
-		var page = AddPage(repository, "Mermaid", [new global::Notion.Client.CodeBlock {
+		var page = AddPage(repository, "Mermaid", [new LocalNotion.Core.CodeBlock {
 			Id = ID(),
-			Code = new global::Notion.Client.CodeBlock.Info { Language = "mermaid", RichText = [Text(source)], Caption = [Text("Publication flow")] }
+			Code = new LocalNotion.Core.CodeBlock.Info { Language = "mermaid", RichText = [Text(source)], Caption = [Text("Publication flow")] }
 		}], cms ? ((CMSLocalNotionRepository)repository).CMSDatabaseID : null);
 		var manager = new RenderingManager(repository);
 		string htmlPath;
@@ -1030,7 +1030,7 @@ public class RenderingIntegrationTests {
 	}
 
 	/// <summary>Adds a page with its blocks to a repository, under a parent when one is given.</summary>
-	private static LocalNotionPage AddPage(ILocalNotionRepository repository, string titleValue, Block[] blocks, string parentValue = null) {
+	private static LocalNotionPage AddPage(ILocalNotionRepository repository, string titleValue, IBlock[] blocks, string parentValue = null) {
 		// The Notion object of the page, its blocks and its graph come first, and the resource of the page last.
 		var idValue = ID();
 		var pageValue = new Page {
@@ -1063,7 +1063,7 @@ public class RenderingIntegrationTests {
 	}
 
 	/// <summary>Adds a block to the end of a page that a repository holds.</summary>
-	private static void Append(ILocalNotionRepository repository, string idValue, Block blockValue) {
+	private static void Append(ILocalNotionRepository repository, string idValue, IBlock blockValue) {
 		// The block becomes the last child in the graph of the page.
 		blockValue.Parent ??= new PageParent { PageId = idValue };
 		repository.Objects.Create(blockValue);
@@ -1072,17 +1072,17 @@ public class RenderingIntegrationTests {
 		repository.Graphs.Update(graph);
 	}
 
-	private static global::Notion.Client.ParagraphBlock Paragraph(string textValue, string urlValue = null)
+	private static LocalNotion.Core.ParagraphBlock Paragraph(string textValue, string urlValue = null)
 		=> new() {
 			Id = ID(),
-			Paragraph = new global::Notion.Client.ParagraphBlock.Info { Color = global::Notion.Client.Color.Default, RichText = [Text(textValue, urlValue)] }
+			Paragraph = new LocalNotion.Core.ParagraphBlock.Info { Color = Sphere10.Framework.Web.Notion.V1.Color.Default, RichText = [Text(textValue, urlValue)] }
 		};
 
 	private static RichTextText Text(string value, string urlValue = null)
 		=> new() {
 			PlainText = value,
 			Text = new Text { Content = value, Link = urlValue == null ? null : new Link { Url = urlValue } },
-			Annotations = new Annotations { Color = global::Notion.Client.Color.Default }
+			Annotations = new Annotations { Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 		};
 
 	private static string ID() => Guid.NewGuid().ToString();

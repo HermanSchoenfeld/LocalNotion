@@ -9,34 +9,14 @@
 using LocalNotion.Core;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
 [TestFixture]
 [Category("Unit")]
 public class NativeTabsTests {
-
-	[Test]
-	public void RequestPreservesNativeTabShapeAndLabelIcon() {
-		var request = new TabBlockRequest {
-			Tab = new() {
-				Children = [new ParagraphBlockRequest {
-					Paragraph = new() {
-						RichText = [new RichTextText { Text = new() { Content = "Overview" } }],
-						Icon = new EmojiPageIconRequest { Emoji = "📋" },
-						Children = [new ParagraphBlockRequest { Paragraph = new() { RichText = [new RichTextText { Text = new() { Content = "Panel content" } }] } }]
-					}
-				}]
-			}
-		};
-		var json = JObject.Parse(JsonConvert.SerializeObject(request));
-		Assert.That((string)json["type"], Is.EqualTo("tab"));
-		Assert.That((string)json.SelectToken("tab.children[0].type"), Is.EqualTo("paragraph"));
-		Assert.That((string)json.SelectToken("tab.children[0].paragraph.icon.emoji"), Is.EqualTo("📋"));
-		Assert.That((string)json.SelectToken("tab.children[0].paragraph.children[0].paragraph.rich_text[0].text.content"), Is.EqualTo("Panel content"));
-	}
 
 	[Test]
 	public void TabResponseSurvivesCachedObjectRoundTrip() {

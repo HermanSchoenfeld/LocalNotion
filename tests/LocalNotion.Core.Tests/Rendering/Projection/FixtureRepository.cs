@@ -9,7 +9,6 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using Notion.Client;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 using LocalNotion.Core;
@@ -98,6 +97,13 @@ internal sealed class FixtureRepository(IPathResolver pathResolver) : LocalNotio
 	/// <summary>Answers from the resource map and the parents map. It finds renders by address and supports no files, renders or scopes.</summary>
 	private sealed class FixtureResourceRepository(FixtureRepository fixture)
 		: DictionaryRepositoryAdapter<LocalNotionResource, string>(fixture.ResourceMap, resource => resource.ID), IResourceRepository {
+
+		/// <inheritdoc />
+		public override bool TryGet(string identity, out LocalNotionResource entity) {
+			// A resource without a parent names none, as in the repository proper.
+			entity = null;
+			return identity != null && base.TryGet(identity, out entity);
+		}
 
 		/// <inheritdoc />
 		public bool ContainsName(string name) => throw new NotSupportedException();

@@ -19,7 +19,7 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
-using Notion.Client;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -87,7 +87,7 @@ public sealed class LoopbackNotionServer : IAsyncDisposable {
 			object response;
 			try {
 				response = await _state.HandleAsync(request[0], request[1], body, _shutdown.Token);
-			} catch (NotionApiException error) {
+			} catch (V1.NotionApiException error) {
 				status = (int)error.StatusCode;
 				response = new { @object = "error", status, code = "validation_error", message = error.Message };
 			}

@@ -27,7 +27,7 @@ if ((Get-FileHash -LiteralPath $savedRegistry).Hash -ne (Get-FileHash -LiteralPa
 if (-not (Test-Path -LiteralPath (Join-Path $recovery '.git'))) { throw 'Git history backup missing' }
 ```
 
-Verify that the private backup is complete and restorable, including any untracked files and custom theme package. Preserve site configuration such as CMS connection, paths, Nginx settings, original Git policy and repository-specific Git configuration. The registry can contain an integration key; do not print it or attach it to a report. Once recovery is confirmed, remove the exact active folder:
+Verify that the private backup is complete and restorable, including any untracked files and custom theme package. Preserve site configuration such as CMS connection, paths, Nginx settings, original Git policy and repository-specific Git configuration. The registry can contain an integration key and a `token_v2` cookie (`notion_token_v2`), which the seed below keeps; do not print them or attach them to a report. Once recovery is confirmed, remove the exact active folder:
 
 ```powershell
 if ($site -ne 'C:\Websites\staging.example.com') { throw 'Unexpected deletion target' }

@@ -26,7 +26,6 @@ on:
       - 'docker/**'
       - 'LocalNotion.CLI/**'
       - 'LocalNotion.Core/**'
-      - 'Notion.Client/**'
       - 'tests/**'
 permissions:
   contents: read

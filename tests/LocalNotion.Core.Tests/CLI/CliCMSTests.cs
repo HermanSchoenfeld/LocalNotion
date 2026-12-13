@@ -13,9 +13,9 @@ using System.Net;
 using System.Threading.Tasks;
 using LocalNotion.CLI;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -39,7 +39,7 @@ public class CliCMSTests {
 
 	private string _receivedKey;
 
-	private Func<INotionClient> _client;
+	private Func<V1.INotionClient> _client;
 
 	/// <summary>Creates an ordinary repository with settings the command must not touch.</summary>
 	[SetUp]
@@ -267,7 +267,7 @@ public class CliCMSTests {
 	[TestCase(HttpStatusCode.TooManyRequests, "rate limit")]
 	public async Task FixReportsARejectionWithoutItsContent(HttpStatusCode statusCode, string guidance) {
 		// The answer holds something private.
-		var transport = new CMSRepairTransport { Fail = _ => new NotionApiException(statusCode, null, "synthetic-private-response") };
+		var transport = new CMSRepairTransport { Fail = _ => new V1.NotionApiException(statusCode, null, "synthetic-private-response") };
 		_client = transport.CreateClient;
 		var result = await Run("cms", "--path", _site, "--fix", "--database", DatabaseID);
 		Assert.That(result.ExitCode, Is.EqualTo(Constants.ERRORCODE_FAIL));

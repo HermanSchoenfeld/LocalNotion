@@ -99,8 +99,13 @@ public static partial class Program {
 			nginxSettings,
 			apacheSettings,
 			logger: consoleLogger,
-			themeHosting: arguments.ThemeHosting
+			themeHosting: arguments.ThemeHosting,
+			notionTokenV2: arguments.TokenV2
 		);
+
+		// A repository that its pulls have no token_v2 for says what they will miss, and a person at the console can give one now.
+		if (string.IsNullOrWhiteSpace(ResolveNotionTokenV2(arguments.TokenV2)) && RequestNotionTokenV2(repo, consoleLogger, TokenV2Console) != null)
+			await repo.SaveAsync();
 		if (gitSettings.Enabled && !await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken))
 			return Constants.ERRORCODE_FAIL;
 		consoleLogger.Info("Location Notion repository has been created");

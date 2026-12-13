@@ -15,8 +15,8 @@ using AngleSharp.Dom;
 using AngleSharp.Html.Dom;
 using AngleSharp.Html.Parser;
 using LocalNotion.Core;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 
@@ -72,6 +72,21 @@ public class CmsLibraryTests {
 		Assert.That(pages.Select(page => _repository.GetCMSItem(page.CMSProperties.CustomSlug).ItemType), Is.All.EqualTo(CMSItemType.Page));
 		Assert.That(_repository.CMSDatabase.GetContent("docs").Title, Is.EqualTo("Docs"));
 		Assert.That(_repository.CMSDatabase.GetContent("docs/reference/api").Title, Is.EqualTo("API"));
+	}
+
+	/// <summary>A header places no topic: a topic that holds a header alone keeps the order of its address among the topics.</summary>
+	[Test]
+	public async Task AHeaderGivesItsTopicNoPlace() {
+		// The first topic by address has a header, which has a place in the first view as every row has.
+		await CreateRepository();
+		AddLibrary();
+		AddPage(CMSPageType.Header, ["Docs"], "Guide", sequence: 7);
+
+		// The topics stand in the order of their addresses, as they do without the header.
+		Assert.That(
+			_repository.CMSDatabase.GetContent("docs").Children.Select(topic => topic.Slug),
+			Is.EqualTo(new[] { "docs/guide", "docs/intro", "docs/reference" })
+		);
 	}
 
 	/// <summary>One ordinary page turns the branches above it into an article collection, which still lists the library pages beneath it.</summary>
@@ -472,6 +487,7 @@ public class CmsLibraryTests {
 			Keywords = [title.ToLowerInvariant()],
 			CreatedOn = new DateTime(2026, 1, 1),
 			LastEditedOn = new DateTime(2026, 1, 2),
+			Sequence = sequence,
 			CMSProperties = new CMSProperties {
 				PageType = type,
 				Status = CMSPageStatus.Published,
@@ -479,7 +495,6 @@ public class CmsLibraryTests {
 				Root = categories.First(),
 				Category1 = categories.ElementAtOrDefault(1),
 				Category2 = categories.ElementAtOrDefault(2),
-				Sequence = sequence,
 				Authentication = authentication,
 				Summary = "Summary of " + title,
 				Themes = themes ?? [],

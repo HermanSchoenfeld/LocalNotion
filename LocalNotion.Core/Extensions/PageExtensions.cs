@@ -7,14 +7,15 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using System.Xml.Schema;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
-using Notion.Client;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core;
 
 public static class PageExtensions {
 
-	public static string GetTextTitle(this Page page) 
+	public static string GetTextTitle(this V1.Page page) 
 		=> (page.Properties.Values.FirstOrDefault(x => x is TitlePropertyValue) as TitlePropertyValue)?.Title.ToPlainText() ?? string.Empty;
 
 	public static string GetPropertyDisplayValue(this Page page, string propertyName) {

@@ -11,9 +11,9 @@
 using System.Text;
 using System.Xml.Schema;
 using Newtonsoft.Json.Linq;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 
@@ -22,6 +22,7 @@ namespace LocalNotion.Core;
 /// Which rows and child pages a pull visits is decided by the subclass: <see cref="StandardSyncOrchestrator" /> visits all of them,
 /// <see cref="FastSyncOrchestrator" /> only what changed since the last pull of the database.
 /// </summary>
+/// <remarks>Everything is read from Notion through an <see cref="INotionGateway" />, so a pull names neither of Notion's APIs.</remarks>
 public abstract class SyncOrchestratorBase {
 	/// <summary>The longest name that the file of an external download keeps from its address.</summary>
 	public const int MaximumExternalFileNameLength = 80;
@@ -46,12 +47,15 @@ public abstract class SyncOrchestratorBase {
 	private readonly IBookmarkBuilder _bookmarkBuilder;
 	private readonly List<PullFailure> _failures = new();
 	private Dictionary<string, LocalNotionBookmark> _pullBookmarks;
+	private readonly List<string> _unheldSources = new();
+	private readonly HashSet<string> _adopting = new(StringComparer.Ordinal);
 	private int _databaseDepth;
+	private int _downloadDepth;
 
-	protected SyncOrchestratorBase(INotionClient notionClient, ILocalNotionRepository repository, IBookmarkBuilder bookmarkBuilder = null) {
-		Guard.ArgumentNotNull(notionClient, nameof(notionClient));
+	protected SyncOrchestratorBase(INotionGateway notion, ILocalNotionRepository repository, IBookmarkBuilder bookmarkBuilder = null) {
+		Guard.ArgumentNotNull(notion, nameof(notion));
 		Guard.ArgumentNotNull(repository, nameof(repository));
-		NotionClient = notionClient;
+		Notion = notion;
 		Repository = repository;
 		Logger = Repository.Logger ?? new NoOpLogger();
 		_bookmarkBuilder = bookmarkBuilder ?? new WebBookmarkBuilder();
@@ -62,7 +66,8 @@ public abstract class SyncOrchestratorBase {
 
 	protected ILogger Logger { get; }
 
-	protected INotionClient NotionClient { get; }
+	/// <summary>Reads pages, databases and data sources from Notion, and finds what changed there.</summary>
+	protected INotionGateway Notion { get; }
 
 	protected ILocalNotionRepository Repository { get; }
 
@@ -72,6 +77,15 @@ public abstract class SyncOrchestratorBase {
 			return new ActionScope(() => { });
 		_pullBookmarks = new Dictionary<string, LocalNotionBookmark>(StringComparer.Ordinal);
 		return new ActionScope(() => _pullBookmarks = null);
+	}
+
+	/// <summary>
+	/// Spans a download together with every download that it starts beneath it. What concerns the whole of them, such as the addresses
+	/// that pages take from what holds them, is done once, by the outermost.
+	/// </summary>
+	protected ActionScope EnterDownload() {
+		_downloadDepth++;
+		return new ActionScope(() => _downloadDepth--);
 	}
 
 	/// <summary>Logs something that could not be downloaded or rendered, and adds it to <see cref="Failures" />.</summary>
@@ -143,6 +157,13 @@ public abstract class SyncOrchestratorBase {
 	protected abstract bool ShouldDownloadChild(string childID);
 
 	/// <summary>
+	/// Whether a page or database is known to have changed in Notion, whatever its edit time says. Notion stamps an edit to the minute, so a
+	/// subclass that learns of a change another way has the object downloaded in full although its edit time is the one the repository holds.
+	/// </summary>
+	/// <param name="objectID">The ID of the page or database, as the repository writes it.</param>
+	protected virtual bool IsKnownChanged(string objectID) => false;
+
+	/// <summary>
 	/// Downloads a database's header and all of its rows, removes the rows that Notion no longer holds, and renders what was downloaded when the
 	/// options ask for that.
 	/// </summary>
@@ -151,6 +172,7 @@ public abstract class SyncOrchestratorBase {
 	) {
 		// A download that no pull session spans is a pull session of its own, and everything it changes in the repository is one batch.
 		using var pull = BeginPull();
+		using var download = EnterDownload();
 		string datasourceID = null;
 		var downloadedResources = new List<LocalNotionResource>();
 		var processedPages = new List<Page>();
@@ -184,16 +206,28 @@ public abstract class SyncOrchestratorBase {
 			if (knownNotionLastEditTime == null)
 				await FetchNotionDatabase();
 
+			// A database that a page showed and that is in the trash is removed with its rows, and nothing of it is pulled. The stored blocks
+			// of an unchanged page can name it for a while yet, so one that was removed before is passed over as well
+			if (notionDatabase is { InTrash: true } && (RemoveTrashedDatabase(databaseID, notionDatabase, out _) || !Repository.Resources.Contains(databaseID))) {
+				Logger.Info($"Database '{databaseID}' is in the trash and is not pulled");
+				return [];
+			}
+
 			// Compare the database that the repository holds with the edit time that Notion reports, to decide whether to download it.
 			var containsDatabase = Repository.Resources.TryGetDatabase(databaseID, out var localDatabase);
 			// Only adopt the locally recorded data source: a registry entry written without one must
 			// not clobber an id we just resolved from Notion, or the row query below runs with null.
 			if (containsDatabase && !string.IsNullOrWhiteSpace(localDatabase.PrimaryDataSourceID))
 				datasourceID = localDatabase.PrimaryDataSourceID;
+			else if (containsDatabase && localDatabase.IsLinked)
+				datasourceID = localDatabase.LinkedDataSourceID;
 			var databaseDifferent = containsDatabase && localDatabase.LastEditedOn != knownNotionLastEditTime;
 			var wasPrematurelySynced = containsDatabase && !databaseDifferent && knownNotionLastEditTime.HasValue
 				&& WasSyncedInEditMinute(localDatabase);
-			var shouldDownload = !containsDatabase || databaseDifferent || options.ForceRefresh || wasPrematurelySynced;
+			// A linked database whose data source no database holds any more finds out again whose rows it shows, and so does one that takes them.
+			var lostHolder = containsDatabase && localDatabase.IsLinked && !TryGetHolder(localDatabase.LinkedDataSourceID, databaseID, out _);
+			var shouldDownload = !containsDatabase || databaseDifferent || options.ForceRefresh || wasPrematurelySynced || IsKnownChanged(databaseID)
+				|| lostHolder || _adopting.Contains(databaseID);
 			var lastKnownParent = localDatabase?.ParentResourceID;
 			needHeader = shouldDownload || !containsDatabase;
 
@@ -207,9 +241,15 @@ public abstract class SyncOrchestratorBase {
 			if (string.IsNullOrWhiteSpace(datasourceID))
 				await FetchNotionDatabase();
 
+			// A linked database shows the rows of a data source that another database holds. Those rows are pulled with that database and
+			// stay with it, so a linked database has its views read and nothing else. Where no database holds them, the outermost download
+			// has this one take them once everything else was pulled, since the database that holds them may be pulled after this one.
+			var unheld = false;
+			var linked = shouldDownload ? IsLinkedDatabase(databaseID, notionPrimaryDataSource, out unheld) : containsDatabase && localDatabase.IsLinked;
+
 			// Row pages retain native data-source parents. Reconcile only the queried source and
 			// legacy database parents; this operation cannot establish deletions in sibling sources.
-			var preDownloadLocalRows = string.IsNullOrWhiteSpace(datasourceID)
+			var preDownloadLocalRows = linked || string.IsNullOrWhiteSpace(datasourceID)
 				? Array.Empty<LocalNotionPage>()
 				: Repository.Resources.GetChildren(databaseID)
 					.Concat(Repository.Resources.GetChildren(datasourceID))
@@ -218,7 +258,10 @@ public abstract class SyncOrchestratorBase {
 					.ToArray();
 
 			// The rows that the data source holds in Notion now.
-			if (!string.IsNullOrWhiteSpace(datasourceID)) {
+			if (linked) {
+				Logger.Info($"Database '{databaseID}' is a linked database, whose rows are pulled with the database that holds them");
+				notionChildPages = new List<Page>();
+			} else if (!string.IsNullOrWhiteSpace(datasourceID)) {
 				notionChildPages = await FetchDatabasePagesAsync(datasourceID, null, cancellationToken).ToListAsync(cancellationToken);
 			} else {
 				Logger.Warning($"Database '{databaseID}' exposes no data source - skipping its rows.");
@@ -237,8 +280,23 @@ public abstract class SyncOrchestratorBase {
 					if (containsDatabase)  
 						Repository.Resources.Delete(databaseID, false);  // dangling child resources removed when fetching rows below
 
+					// The database that Notion made the data source in holds its rows from now on, whichever database held them before
+					if (!linked)
+						ReleaseDataSource(datasourceID, databaseID);
+
 					// Hydrate the fetched database from notion
 					localDatabase = LocalNotionHelper.ParseDatabase(notionDatabase, notionPrimaryDataSource);
+
+					// A linked database names the data source that it shows, and takes its name when it was given none of its own
+					if (linked) {
+						localDatabase.LinkedDataSourceID = datasourceID;
+						localDatabase.PrimaryDataSourceID = null;
+					}
+					if (notionPrimaryDataSource?.Parent is DatabaseParent { DatabaseId: { Length: > 0 } madeIn } && !SameID(madeIn, databaseID) &&
+						notionDatabase.GetTextTitle().ToNullWhenWhitespace() is null or Constants.DefaultResourceTitle) {
+						localDatabase.Title = notionPrimaryDataSource.Title.ToPlainText().ToValueWhenNullOrWhitespace(localDatabase.Title);
+						localDatabase.Name = LocalNotionHelper.CalculatePageName(notionDatabase.Id, localDatabase.Title);
+					}
 
 					// Ensure page name is unique (resolve conflicts)
 					localDatabase.Name = CalculateUniqueResourceName(localDatabase.Name);
@@ -315,10 +373,12 @@ public abstract class SyncOrchestratorBase {
 				}
 			}
 
+			// When each held row was last downloaded, which afterwards tells a row that was downloaded again from one that was only looked at.
+			var rowSyncTimes = preDownloadLocalRows.ToDictionary(row => row.ID, row => row.LastSyncedOn);
+
 			// Fetch updated database pages
 			var postDownloadRows = new List<Page>();
 			// Download
-			var pageSequence = 0;
 			foreach (var page in notionChildPages) {
 				cancellationToken.ThrowIfCancellationRequested();
 				try {
@@ -327,7 +387,6 @@ public abstract class SyncOrchestratorBase {
 					var downloads = await DownloadPageAsync(page.Id, page.LastEditedTime, DownloadOptions.WithoutRender(options), cancellationToken: cancellationToken);
 					downloadedResources.AddRange(downloads);
 					processedPages.Add(page);
-					pageSequence++;
 				} catch (OperationCanceledException) {
 					throw;
 				} catch (Exception error) {
@@ -338,13 +397,348 @@ public abstract class SyncOrchestratorBase {
 			}
 
 			// Locally delete rows that were removed in Notion
-			foreach (var oldResource in preDownloadLocalRows.Select(x => x.ID).Except(postDownloadRows.Select(x => x.Id)))
+			var removedRows = preDownloadLocalRows.Select(x => x.ID).Except(postDownloadRows.Select(x => x.Id)).ToArray();
+			foreach (var oldResource in removedRows)
 				Repository.Resources.Delete(oldResource, true);
+
+			// Notion tells nothing about a view with the database or with its rows. The views, and the pages each shows, are read again
+			// when the database was downloaded and when a row was added, changed or removed, and once for a database pulled before
+			// views were recorded. A database that was not downloaded but whose views were read is drawn again with them.
+			var rowsChanged = removedRows.Length > 0 || postDownloadRows.Any(
+				row => !rowSyncTimes.TryGetValue(row.Id, out var syncedOn) || !Repository.Resources.TryGetPage(row.Id, out var held) || held.LastSyncedOn != syncedOn
+			);
+			// A linked database cannot tell whether the rows that it shows changed, so its views are read with every pull of it.
+			var rowsRecorded = !shouldDownload && !linked && RecordDatabaseRows(databaseID, notionChildPages.Select(row => row.Id));
+			var viewsRecorded = await RefreshDatabaseViewsAsync(databaseID, shouldDownload || rowsChanged || linked, cancellationToken, true);
+			if ((viewsRecorded || rowsRecorded) && !shouldDownload && Repository.Resources.TryGetDatabase(databaseID, out var redrawnDatabase))
+				downloadedResources.Add(redrawnDatabase);
+			if (unheld)
+				_unheldSources.Add(databaseID);
+
+			// What concerns everything that was pulled is done once it all was
+			await CompleteDownloadAsync(downloadedResources, options, cancellationToken);
 
 			// Render
 			if (options.Render)
 				RenderDownloads(downloadedResources, options, cancellationToken);
 			return downloadedResources.ToArray();
+		}
+	}
+
+	/// <summary>
+	/// Reads the views of a database, with the pages each shows, and records them on the database object that the repository holds.
+	/// Views are an addition to a database: one whose views cannot be read keeps the views recorded before and the pull goes on.
+	/// </summary>
+	/// <param name="databaseID">The ID of the database.</param>
+	/// <remarks>
+	/// The rows of the database then take their <see cref="LocalNotionPage.Sequence" /> from the first view. Dragging a row to another
+	/// place changes neither the row nor the database, so a caller that has no other way of telling asks for the order of the first
+	/// view to be read again with <paramref name="orderMayHaveChanged" />.
+	/// </remarks>
+	/// <param name="databaseID">The ID of the database.</param>
+	/// <param name="changed">Whether the database or its rows changed. Otherwise the views are read only when none were ever recorded.</param>
+	/// <param name="cancellationToken">Cancels the read.</param>
+	/// <param name="orderMayHaveChanged">Whether the pages of the first view are read again when the views themselves are not.</param>
+	/// <returns>Whether views, or the order of the first of them, were read and recorded.</returns>
+	protected async Task<bool> RefreshDatabaseViewsAsync(string databaseID, bool changed, CancellationToken cancellationToken, bool orderMayHaveChanged = false) {
+		// The views are recorded on the database object. A database that the repository does not hold has nowhere to record them.
+		if (!Repository.Objects.TryGet(databaseID, out var stored) || stored is not Database database)
+			return false;
+		if (!changed && database.Views != null) {
+			// Only the order of the first view is asked for again, which is one query.
+			var reordered = orderMayHaveChanged && await RefreshFirstViewOrderAsync(database, cancellationToken);
+			if (reordered) {
+				Repository.Objects.Delete(databaseID);
+				Repository.Objects.Save(database);
+			}
+
+			// A row pulled since the views were read has no place yet, so the rows take their places either way.
+			ApplyRowSequences(database);
+			return reordered;
+		}
+
+		// Read the views, then the pages of each. A dashboard shows other views and has no pages of its own.
+		try {
+			Logger.Info($"Fetching database views: {databaseID}");
+			var views = await Notion.Views.FetchViewsAsync(databaseID, cancellationToken);
+			foreach (var view in views.Where(view => !string.IsNullOrWhiteSpace(view.DataSourceId))) {
+				cancellationToken.ThrowIfCancellationRequested();
+				view.Rows = await FetchViewRowsOrNullAsync(view, cancellationToken);
+			}
+			database.Views = views;
+		} catch (OperationCanceledException) {
+			throw;
+		} catch (Exception error) {
+			// Without views the database is drawn as its plain table. Nothing is recorded, so the next pull asks again.
+			Logger.Warning($"Unable to read the views of database '{databaseID}' - continuing without them. {error.ToDisplayString()}");
+			return false;
+		}
+
+		// Record the database with its views, and give its rows their places in the first of them.
+		Repository.Objects.Delete(databaseID);
+		Repository.Objects.Save(database);
+		ApplyRowSequences(database);
+		return true;
+	}
+
+	/// <summary>The view whose order is the order of the rows of a database: its first tab that shows a data source.</summary>
+	/// <param name="database">The database with the views recorded for it.</param>
+	/// <returns>The view, or null when the database has no such view.</returns>
+	public static View FirstRowView(Database database)
+		=> database?.Views?.FirstOrDefault(view => !string.IsNullOrWhiteSpace(view.DataSourceId) && string.IsNullOrWhiteSpace(view.DashboardViewId));
+
+	// Reads the pages of the first view again and records them on the view. Whether their order or number differs from what was recorded.
+	private async Task<bool> RefreshFirstViewOrderAsync(Database database, CancellationToken cancellationToken) {
+		if (FirstRowView(database) is not { } first)
+			return false;
+		var rows = await FetchViewRowsOrNullAsync(first, cancellationToken);
+		if (rows is null || (first.Rows != null && rows.SequenceEqual(first.Rows, StringComparer.OrdinalIgnoreCase)))
+			return false;
+		Logger.Info($"The rows of database '{database.Id}' changed places in its first view '{first.Name}'");
+		first.Rows = rows;
+		return true;
+	}
+
+	/// <summary>
+	/// Gives each row of a database that the repository holds its place in the first view of the database, counted from one. A row
+	/// that the view leaves out has no place. Nothing changes while the pages of the view are not known.
+	/// </summary>
+	/// <param name="database">The database with the views recorded for it.</param>
+	protected void ApplyRowSequences(Database database) {
+		if (FirstRowView(database)?.Rows is not { } ordered)
+			return;
+
+		// A linked database shows rows in an order of its own, and they keep the places that the database which holds them gives.
+		if (Repository.Resources.TryGetDatabase(database.Id, out var shown) && shown.IsLinked)
+			return;
+		var places = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+		foreach (var row in ordered)
+			places.TryAdd(LocalNotionHelper.SanitizeObjectID(row), places.Count + 1);
+
+		// The rows sit under the database, or under its data sources.
+		var sources = database.DataSources.ToEmptyIfNull().Select(source => source.DataSourceId);
+		if (Repository.Resources.TryGetDatabase(database.Id, out var held))
+			sources = sources.Append(held.PrimaryDataSourceID);
+		var rows = Repository.Resources.GetChildren(database.Id)
+			.Concat(sources.Where(source => !string.IsNullOrWhiteSpace(source)).Distinct().SelectMany(source => Repository.Resources.GetChildren(source)))
+			.OfType<LocalNotionPage>()
+			.DistinctBy(row => row.ID)
+			.ToArray();
+		foreach (var row in rows) {
+			int? place = places.TryGetValue(row.ID, out var found) ? found : null;
+			if (row.Sequence == place)
+				continue;
+
+			// Keep repository change notifications detached from the stored instance.
+			var moved = Tools.Object.Clone(row);
+			moved.Sequence = place;
+			Repository.Resources.Update(moved);
+		}
+	}
+
+	// The website properties that a page takes from the page that holds it, or from the page that shows the database whose row it is. Two pages
+	// of one name in one place would have one address, so the second of them has the end of its ID added to its own.
+	private CMSProperties InheritCMSProperties(LocalNotionPage page) {
+		var properties = CMSHelper.InheritCMSProperties(Repository, page);
+		if (properties?.CustomSlug != null && Repository.Resources.GetChildren(page.ParentResourceID).OfType<LocalNotionPage>().Any(other =>
+			!string.Equals(other.ID, page.ID, StringComparison.OrdinalIgnoreCase) &&
+			string.Equals(other.CMSProperties?.CustomSlug, properties.CustomSlug, StringComparison.OrdinalIgnoreCase)))
+			properties.CustomSlug += "-" + page.ID[^6..];
+		return properties;
+	}
+
+	/// <summary>
+	/// Finishes the outermost download once everything beneath it was pulled: a linked database whose data source no database holds takes its
+	/// rows, and the pages whose address changed with the name of what holds them are rendered with the rest. A download beneath another
+	/// leaves this to the outermost.
+	/// </summary>
+	/// <param name="downloads">What the download renders.</param>
+	/// <param name="options">The options of the download.</param>
+	/// <param name="cancellationToken">Cancels the download.</param>
+	protected async Task CompleteDownloadAsync(List<LocalNotionResource> downloads, DownloadOptions options, CancellationToken cancellationToken) {
+		if (_downloadDepth != 1)
+			return;
+
+		// A database that takes rows can show a linked database in turn, so the list is worked off until it is empty.
+		while (_unheldSources.Count > 0) {
+			cancellationToken.ThrowIfCancellationRequested();
+			var databaseID = _unheldSources[0];
+			_unheldSources.RemoveAt(0);
+			if (!Repository.Resources.TryGetDatabase(databaseID, out var linked) || !linked.IsLinked || TryGetHolder(linked.LinkedDataSourceID, databaseID, out _))
+				continue;
+			Logger.Info($"No database of the repository holds the rows that '{linked.Title}' shows, so it takes them");
+			_adopting.Add(databaseID);
+			try {
+				downloads.AddRange(await DownloadDatabaseContentAsync(databaseID, null, DownloadOptions.WithoutRender(options), cancellationToken));
+			} finally {
+				_adopting.Remove(databaseID);
+			}
+		}
+		AddMovedPages(downloads);
+	}
+
+	/// <summary>
+	/// Removes a database that a page showed and that went to the trash, with its rows. Notion stamps neither the database nor its page
+	/// then, takes the database off the blocks of the page and refuses to list its rows, so the trash flag is the only sign. The stored
+	/// database keeps the flag, which leaves it undrawn on a page whose stored blocks still name it. The database of the website and a
+	/// database that no held page shows are never removed this way.
+	/// </summary>
+	/// <param name="databaseID">The ID of the database.</param>
+	/// <param name="notionDatabase">The database as Notion returned it, or null when Notion no longer returns it.</param>
+	/// <param name="holderID">The ID of the page that showed the database.</param>
+	/// <returns>Whether the database was removed.</returns>
+	protected bool RemoveTrashedDatabase(string databaseID, Database notionDatabase, out string holderID) {
+		holderID = null;
+		databaseID = LocalNotionHelper.SanitizeObjectID(databaseID);
+		if (!Repository.Resources.TryGetDatabase(databaseID, out var held) || SameID(databaseID, Repository.CMSDatabaseID) ||
+			string.IsNullOrWhiteSpace(held.ParentResourceID) || !Repository.Resources.TryGetPage(held.ParentResourceID, out _))
+			return false;
+		holderID = held.ParentResourceID;
+		Logger.Info($"Removing database '{held.Title}' ({databaseID}), which is in the trash");
+		if (notionDatabase is null && Repository.Objects.TryGet(databaseID, out var stored) && stored is Database storedDatabase) {
+			storedDatabase.InTrash = true;
+			notionDatabase = storedDatabase;
+		}
+		if (notionDatabase is not null)
+			Repository.Objects.Save(notionDatabase);
+		Repository.Resources.Delete(databaseID, true);
+		return true;
+	}
+
+	// Whether a database shows the rows of a data source that another database holds. Notion makes a data source in one database, and a
+	// linked database is another database that shows it.
+	private bool IsLinkedDatabase(string databaseID, DataSource dataSource, out bool unheld) {
+		// The database that Notion made the data source in holds its rows.
+		unheld = false;
+		if (dataSource?.Parent is not DatabaseParent { DatabaseId: { Length: > 0 } madeIn } || SameID(madeIn, databaseID))
+			return false;
+
+		// Another database of the repository holds them: the one Notion made the data source in, or one that took them.
+		if (TryGetHolder(dataSource.Id, databaseID, out _))
+			return true;
+
+		// This database holds them itself, because it took them in an earlier pull or takes them now.
+		if (_adopting.Contains(databaseID) || Repository.Resources.TryGetDatabase(databaseID, out var held) && SameID(held.PrimaryDataSourceID, dataSource.Id))
+			return false;
+
+		// No database holds them. The rows of a data source in the trash cannot be listed, so nothing takes those.
+		unheld = !dataSource.InTrash;
+		return true;
+	}
+
+	// Finds the database of the repository that holds the rows of a data source, other than the given one.
+	private bool TryGetHolder(string dataSourceID, string exceptDatabaseID, out LocalNotionDatabase holder) {
+		holder = !string.IsNullOrWhiteSpace(dataSourceID) && Repository.Resources.TryGet(dataSourceID, out var resource) ? resource as LocalNotionDatabase : null;
+		if (holder != null && SameID(holder.ID, exceptDatabaseID))
+			holder = null;
+		return holder != null;
+	}
+
+	// Has every database but the given one that holds the rows of a data source show them as a linked database instead.
+	private void ReleaseDataSource(string dataSourceID, string exceptDatabaseID) {
+		foreach (var other in Repository.Resources.OfType<LocalNotionDatabase>()
+			.Where(other => !SameID(other.ID, exceptDatabaseID) && SameID(other.PrimaryDataSourceID, dataSourceID)).ToArray()) {
+			// Keep repository change notifications detached from the stored instance.
+			Logger.Info($"Database '{other.Title}' ({other.ID}) no longer holds the rows that it shows, which belong to '{exceptDatabaseID}'");
+			var shown = Tools.Object.Clone(other);
+			shown.PrimaryDataSourceID = null;
+			shown.LinkedDataSourceID = dataSourceID;
+			Repository.Resources.Update(shown);
+		}
+	}
+
+	/// <summary>
+	/// Records the rows of a database that was not downloaded again. The database is drawn from the rows that its graph names, and Notion
+	/// adds and removes a row without stamping the database.
+	/// </summary>
+	/// <param name="databaseID">The ID of the database.</param>
+	/// <param name="rowIDs">The IDs of its rows, in the order Notion lists them.</param>
+	/// <returns>Whether the rows differ from the ones recorded.</returns>
+	protected bool RecordDatabaseRows(string databaseID, IEnumerable<string> rowIDs) {
+		// The graph names the rows last first, as a download of the database writes it.
+		var rows = rowIDs.Reverse().ToArray();
+		if (Repository.Graphs.TryGet(databaseID, out var graph) &&
+			(graph.Children ?? []).Select(node => LocalNotionHelper.SanitizeObjectID(node.ObjectID)).SequenceEqual(rows.Select(LocalNotionHelper.SanitizeObjectID)))
+			return false;
+		Logger.Info($"The rows of database '{databaseID}' changed");
+		if (Repository.Graphs.Contains(databaseID))
+			Repository.Graphs.Delete(databaseID);
+		Repository.Graphs.Save(new NotionObjectGraph { ObjectID = databaseID, Children = rows.Select(row => new NotionObjectGraph { ObjectID = row }).ToArray() });
+		return true;
+	}
+
+	private static bool SameID(string left, string right)
+		=> !string.IsNullOrWhiteSpace(left) && !string.IsNullOrWhiteSpace(right) &&
+			string.Equals(LocalNotionHelper.SanitizeObjectID(left), LocalNotionHelper.SanitizeObjectID(right), StringComparison.OrdinalIgnoreCase);
+
+	// Adds the pages whose address changed with the name of what holds them to what the outermost download renders.
+	private void AddMovedPages(List<LocalNotionResource> downloads) {
+		foreach (var moved in RefreshInheritedCMSProperties()) {
+			downloads.RemoveAll(download => download.ID == moved.ID);
+			downloads.Add(moved);
+		}
+	}
+
+	/// <summary>
+	/// Gives every page that takes its website properties from what holds it those properties again. The name of a page and the name of a
+	/// database are parts of the addresses of what they hold, so renaming one changes those addresses without an edit to the pages beneath
+	/// it, and a repository that an earlier version pulled holds rows that have no address yet. Nothing is read from Notion.
+	/// </summary>
+	/// <returns>The pages whose properties changed, which have to be rendered again.</returns>
+	private LocalNotionPage[] RefreshInheritedCMSProperties() {
+		if (Repository.CMSDatabaseID is null)
+			return [];
+
+		// A page is worked out after the pages above it, whose properties it takes. A row of the CMS database has its own, and so has a row
+		// of any database that has the properties of one.
+		var changed = new List<LocalNotionPage>();
+		var pages = Repository.Resources.OfType<LocalNotionPage>()
+			.Where(page => page.ParentResourceID != null && Repository.Resources.TryGet(page.ParentResourceID, out var parent) &&
+				!string.Equals(parent.ID, Repository.CMSDatabaseID, StringComparison.OrdinalIgnoreCase) &&
+				!(parent is LocalNotionDatabase database && CMSHelper.IsCMSDatabase(database)))
+			.OrderBy(page => Repository.Resources.GetAncestry(page).Count())
+			.ThenBy(page => page.ID, StringComparer.Ordinal)
+			.ToArray();
+		foreach (var held in pages) {
+			// The page is read again, because a pass over a page above may have replaced what the list holds.
+			var page = Repository.Resources.GetPage(held.ID);
+			var properties = InheritCMSProperties(page);
+
+			// The summary comes from the text of the page and not from what holds it. A page that had no properties gets it from the text
+			// that the repository holds.
+			if (properties != null && page.CMSProperties != null)
+				properties.Summary = page.CMSProperties.Summary;
+			if (JToken.DeepEquals(ToToken(page.CMSProperties), ToToken(properties)))
+				continue;
+			if (properties != null && page.CMSProperties == null && Repository.Graphs.TryGet(page.ID, out var pageGraph)) {
+				try {
+					properties.Summary = LocalNotionHelper.ExtractDefaultPageSummary(pageGraph, Repository.Objects.Load(pageGraph));
+				} catch (Exception error) {
+					Logger.Warning($"Failed to summarise '{page.Title}' ({page.ID}) - continuing without a summary. {error.ToDisplayString()}");
+				}
+			}
+
+			// Keep repository change notifications detached from the stored instance.
+			Logger.Info($"Page '{page.Title}' ({page.ID}) is now at '{properties?.CustomSlug}'");
+			var moved = Tools.Object.Clone(page);
+			moved.CMSProperties = properties;
+			Repository.Resources.Update(moved);
+			changed.Add(moved);
+		}
+		return changed.ToArray();
+
+		JToken ToToken(CMSProperties properties) => properties is null ? JValue.CreateNull() : JToken.FromObject(properties);
+	}
+
+	// The pages a view shows, or null when Notion does not tell, which leaves the view with every page of its data source.
+	private async Task<string[]> FetchViewRowsOrNullAsync(View view, CancellationToken cancellationToken) {
+		try {
+			return await Notion.Views.FetchViewRowsAsync(view.Id, cancellationToken);
+		} catch (OperationCanceledException) {
+			throw;
+		} catch (Exception error) {
+			Logger.Warning($"Unable to read the pages of view '{view.Name}' ({view.Id}) - it will show every page. {error.ToDisplayString()}");
+			return null;
 		}
 	}
 
@@ -396,6 +790,7 @@ public abstract class SyncOrchestratorBase {
 	) {
 		// A download that no pull session spans is a pull session of its own.
 		using var pull = BeginPull();
+		using var download = EnterDownload();
 		Guard.ArgumentNotNull(pageID, nameof(pageID));
 		options ??= DownloadOptions.Default;
 		var downloadedResources = new List<LocalNotionResource>();
@@ -417,7 +812,7 @@ public abstract class SyncOrchestratorBase {
 			// tries to avoid calling this)
 			async Task FetchNotionPage() {
 				Logger.Info($"Fetching page '{pageID}'");
-				notionPage = await NotionClient.Pages.RetrieveAsync(pageID, cancellationToken);
+				notionPage = await Notion.Pages.FetchPageAsync(pageID, cancellationToken);
 				knownNotionLastEditTime = notionPage.LastEditedTime;
 			}
 
@@ -439,7 +834,8 @@ public abstract class SyncOrchestratorBase {
 			// its former cached graph is unavailable. Other cache decisions stay unchanged.
 			var clearedKeywordsNeedBody = containsPage && localPage.CMSProperties?.Keywords is { Length: > 0 } && notionPage != null &&
 				CMSHelper.ParseAuthoredKeywords(notionPage) is not { Length: > 0 } && !Repository.Graphs.Contains(pageID);
-			var shouldDownloadBody = !containsPage || pageDifferent || options.ForceRefresh || wasPrematurelySynced || clearedKeywordsNeedBody;
+			var shouldDownloadBody = !containsPage || pageDifferent || options.ForceRefresh || wasPrematurelySynced || clearedKeywordsNeedBody
+				|| IsKnownChanged(pageID);
 			var metadataDifferent = containsPage && notionPage != null &&
 				(!Repository.Objects.TryGet(pageID, out var cachedRoot) || cachedRoot is not Page cachedPage ||
 				 !JToken.DeepEquals(PageMetadata(cachedPage), PageMetadata(notionPage)));
@@ -465,6 +861,9 @@ public abstract class SyncOrchestratorBase {
 				// Hydrate the fetched page from notion
 				localPage = LocalNotionHelper.ParsePage(notionPage);
 
+				// The place of a row among the rows of its database comes with the views of the database, so the page keeps the place it had.
+				localPage.Sequence = previousPage?.Sequence;
+
 				// Ensure page name is unique (resolve conflicts)
 				localPage.Name = metadataOnly && previousPage.Title == localPage.Title
 					? previousPage.Name
@@ -479,9 +878,9 @@ public abstract class SyncOrchestratorBase {
 					localPage.Renders = previousPage.Renders;
 				} else {
 					Logger.Info($"Fetching page graph for '{notionPage.GetTextTitle()}' ({notionPage.Id})");
-					pageObjects = new Dictionary<string, IObject>();
-					pageObjects.Add(notionPage.Id, notionPage);    // optimization: pre-add Page root object to avoid expensive fetch
-					pageGraph = await NotionClient.Blocks.GetObjectGraphAsync(notionPage.Id, pageObjects, cancellationToken);
+					var content = await Notion.Pages.FetchContentAsync(notionPage, cancellationToken);
+					pageObjects = content.Objects;
+					pageGraph = content.Graph;
 				}
 
 				// Determine the parent page
@@ -515,10 +914,9 @@ public abstract class SyncOrchestratorBase {
 					if (CMSHelper.IsCMSPage(notionPage)) {
 						// Page is a CMSDatabase page
 						localPage.CMSProperties = CMSHelper.ParseCMSProperties(localPage.Name, notionPage);
-					} else if (localPage.ParentResourceID != null && Repository.Resources.TryGetPage(localPage.ParentResourceID, out var parentPage)
-						&& parentPage.CMSProperties != null) {
-						// Page has a CMSDatabase page ancestor, so propagate CMS properties down
-						localPage.CMSProperties = CMSHelper.ParseCMSPropertiesAsChildPage(localPage.Name, notionPage, parentPage);
+					} else {
+						// A page inside a page of the website, or a row of a database that such a page shows, takes its properties from that page
+						localPage.CMSProperties = InheritCMSProperties(localPage);
 					}
 				}
 
@@ -611,6 +1009,11 @@ public abstract class SyncOrchestratorBase {
 					// since ChildPageBlock and Page share same ID, we avoid overwriting child page
 					if (obj is ChildPageBlock && Repository.Objects.Contains(obj.Id))
 						continue;
+
+					// A child database block and its database share one ID as well. The page is drawn from the database, with its views, so
+					// the block must not replace it when the page is read again and the database is not
+					if (obj is ChildDatabaseBlock && Repository.Objects.TryGet(obj.Id, out var heldObject) && heldObject is Database)
+						continue;
 					Repository.Objects.Save(obj);
 				}
 
@@ -636,13 +1039,6 @@ public abstract class SyncOrchestratorBase {
 				#endregion
 			} else {
 				#region CASE: Page already downloaded and is unchanged
-
-				// Case: the page is unchanged but it was moved within the table, thus sequence is different
-				// TODO: uncomment this when Notion return table records in correct order
-				//if (localPage.Sequence != sequence && sequence != null) {
-				//	localPage.Sequence = sequence; 
-				//	Repository.Resources.Update(localPage);
-				//}
 
 				// Fetch local versions of page objcets and graph
 				// since we still need to downlaod  child pages (and if
@@ -725,16 +1121,20 @@ public abstract class SyncOrchestratorBase {
 			#region Download any child databases
 
 			// Bring the child databases up to date that the subclass selects.
+			var databaseChanged = false;
 			foreach (var childDatabase in childDatabases.Where(child => ShouldDownloadChild(child.Item1))) {
 				// We download child database but with rendering off, only top-level will ever render itself and all children
+				var wasHeld = Repository.Resources.Contains(LocalNotionHelper.SanitizeObjectID(childDatabase.Item1));
 				var subPageDownloads = await DownloadDatabaseAsync(childDatabase.Item1, childDatabase.Item2, DownloadOptions.WithoutRender(options), cancellationToken);
 				downloadedResources.AddRange(subPageDownloads);
+				databaseChanged |= subPageDownloads.Length > 0;
+
+				// A database that went to the trash is gone from the page as well
+				databaseChanged |= wasHeld && !Repository.Resources.Contains(LocalNotionHelper.SanitizeObjectID(childDatabase.Item1));
 			}
 
-			// If page was not changed but a child page was changed, then we add it to renderable
-			// set because links and other things may be changed
-			if (!downloadedResources.Contains(localPage) &&
-			    downloadedResources.Any(x => x is LocalNotionPage && childPages.Any(y => x.ID == y.Item1)))
+			// A page shows the rows and views of its databases itself, so it is rendered again when one of them changed
+			if (databaseChanged && !downloadedResources.Contains(localPage))
 				downloadedResources.Add(localPage);
 
 			#endregion
@@ -746,13 +1146,33 @@ public abstract class SyncOrchestratorBase {
 				Repository.Resources.GetChildren(pageID),
 				EqualityComparerBuilder.For<LocalNotionResource>().By(r => r.ID)
 			)) {
+				// A database that was found in the trash is gone already
+				if (!Repository.Resources.Contains(childResource.ID))
+					continue;
 				Logger.Info($"Removing '{childResource.Title}' ({childResource.ID})");
 				Repository.Resources.Delete(childResource.ID, true);
+			}
+
+			// A page or database that the page held and that its blocks, as Notion returned them now, no longer name has left the page. It
+			// went to the trash, or to a place that this pull has not reached yet, where it is pulled again.
+			if (shouldDownload && !metadataOnly) {
+				var named = childPages.Select(child => child.Item1).Concat(childDatabases.Select(child => child.Item1))
+					.Select(LocalNotionHelper.SanitizeObjectID).ToHashSet(StringComparer.Ordinal);
+				foreach (var left in Repository.Resources.GetChildren(pageID)
+					.Where(child => child is LocalNotionPage or LocalNotionDatabase && !named.Contains(LocalNotionHelper.SanitizeObjectID(child.ID))).ToArray()) {
+					if (!Repository.Resources.Contains(left.ID))
+						continue;
+					Logger.Info($"Removing '{left.Title}' ({left.ID}), which the page no longer holds");
+					Repository.Resources.Delete(left.ID, true);
+				}
 			}
 
 			#endregion
 
 			#region Render page and child-pages
+
+			// What concerns everything that was pulled is done once it all was
+			await CompleteDownloadAsync(downloadedResources, options, cancellationToken);
 
 			// The downloads of children are started without rendering, so the download above them renders their pages with its own.
 			if (options.Render)
@@ -791,24 +1211,18 @@ public abstract class SyncOrchestratorBase {
 		throw new NotImplementedException();
 	}
 
-	public async Task<Database> FetchDatabaseHeader(string databaseID, CancellationToken cancellationToken = default) {
-		return await NotionClient.Databases.RetrieveAsync(databaseID, cancellationToken);
-	}
+	public Task<Database> FetchDatabaseHeader(string databaseID, CancellationToken cancellationToken = default)
+		=> Notion.Databases.FetchDatabaseAsync(databaseID, cancellationToken);
 
-	public async Task<DataSource> FetchDatasourceHeader(string datasourceID, CancellationToken cancellationToken = default) {
-		return await NotionClient.DataSources.RetrieveAsync(datasourceID, cancellationToken);
-	}
+	public Task<DataSource> FetchDatasourceHeader(string datasourceID, CancellationToken cancellationToken = default)
+		=> Notion.DataSources.FetchDataSourceAsync(datasourceID, cancellationToken);
 
 	public IAsyncEnumerable<Page> FetchDatabasePagesAsync(string dataSourceID, DateTime? updatedOnOrAfter = null, CancellationToken cancellationToken = default) {
 		Logger.Info(
 			$"Fetching updated pages from datasource {dataSourceID} " +
 			$"{(updatedOnOrAfter.HasValue ? $" (updated on or after {updatedOnOrAfter:yyyy-MM-dd HH:mm:ss.fff}" : string.Empty)}"
 		);
-		return NotionClient.DataSources.EnumerateAsync(
-			dataSourceID,
-			new QueryDataSourceRequest { Filter = updatedOnOrAfter.HasValue ? new TimestampLastEditedTimeFilter(onOrAfter: updatedOnOrAfter) : null, },
-			cancellationToken
-		);
+		return Notion.DataSources.FetchRowsAsync(dataSourceID, updatedOnOrAfter, cancellationToken);
 	}
 
 	private async Task<LocalNotionBookmark[]> FetchBookmarks(IEnumerable<IObject> objects, DownloadOptions options, CancellationToken cancellationToken) {
@@ -822,15 +1236,26 @@ public abstract class SyncOrchestratorBase {
 				try {
 					bookmark = await _bookmarkBuilder.Build(url, cancellationToken);
 				} catch (Exception error) when (!cancellationToken.IsCancellationRequested && options.FaultTolerant) {
-					Logger.Warning("Unable to retrieve bookmark preview; using its authored URL.");
+					// The preview that Notion itself shows stands in when the gateway read one, and the bare address when it did not.
+					Logger.Warning("Unable to retrieve bookmark preview; using what Notion holds of it.");
 					Logger.Exception(error);
-					bookmark = new LocalNotionBookmark { Url = url, Title = url };
+					bookmark = CreateFallbackBookmark(url, objects);
 				}
 				_pullBookmarks.Add(url, bookmark);
 			}
 			bookmarks.Add(bookmark);
 		}
 		return bookmarks.ToArray();
+	}
+
+	// The bookmark of an address whose own page could not be read: Notion's preview of it, which only the private API tells, else the address alone.
+	private static LocalNotionBookmark CreateFallbackBookmark(string url, IEnumerable<IObject> objects) {
+		var preview = objects.OfType<BookmarkBlock>()
+			.Select(block => block.Bookmark)
+			.FirstOrDefault(bookmark => bookmark?.Url == url && !string.IsNullOrWhiteSpace(bookmark.Title));
+		return preview is null
+			? new LocalNotionBookmark { Url = url, Title = url }
+			: new LocalNotionBookmark { Url = url, Title = preview.Title, Summary = preview.Description, ImageUrl = preview.CoverUrl, IconUrl = preview.IconUrl };
 	}
 
 	// The preview image and the site icon of each bookmark become files of the repository, so a page that shows the bookmark needs no network.

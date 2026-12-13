@@ -6,7 +6,6 @@
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
-using Notion.Client;
 using Sphere10.Framework;
 
 
@@ -562,6 +561,8 @@ public class CMSLocalNotionRepository : LocalNotionRepository, ICmsLocalNotionRe
 					auth = LocalNotionHelper.CombineMultiPageAuthentication(pageParts.Select(x => x.CMSProperties?.Authentication));
 				}
 				break;
+			case CMSContentType.Database:
+				// The name of a database has no page of its own. The page that shows the database is its place.
 			case CMSContentType.None:
 				// this will be a unpublished item
 				type = 0;

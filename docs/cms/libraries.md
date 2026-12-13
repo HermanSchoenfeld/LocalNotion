@@ -6,14 +6,14 @@ An [article collection](articles.md) lists the same kind of pages by summary and
 
 ## In Notion: choose the Library Type
 
-Choose **Library** as the **Type** of every row that belongs to the library. Give the rows a common **Root** and organize them with consecutive **Category1** through **Category5** values, exactly as for articles. Leave **Custom Slug** blank for normal calculated addresses.
+Choose **Library** as the **Type** of every row that belongs to the library. Give the rows a common **Root** and organize them with consecutive **Category1** through **Category5** values, exactly as for articles. Leave **Custom Slug** blank for normal calculated addresses. Put the rows in reading order in the first view of the CMS database, which is its leftmost tab in Notion.
 
-| Item | Type | Status | Root | Category1 | Sequence |
-| --- | --- | --- | --- | --- | ---: |
-| Getting started | Library | Published | Docs | | 10 |
-| Install on Windows | Library | Published | Docs | Setup | 10 |
-| Install on Linux | Library | Published | Docs | Setup | 20 |
-| Command reference | Library | Published | Docs | Reference | 10 |
+| Item | Type | Status | Root | Category1 |
+| --- | --- | --- | --- | --- |
+| Getting started | Library | Published | Docs | |
+| Install on Windows | Library | Published | Docs | Setup |
+| Install on Linux | Library | Published | Docs | Setup |
+| Command reference | Library | Published | Docs | Reference |
 
 This example produces the library at `/docs`, its topics at `/docs/setup` and `/docs/reference`, and each page at its normal address, such as `/docs/setup/install-on-windows`. The addresses are the ones that **Page** rows with the same values have, so changing the Type of an existing article collection keeps every address.
 
@@ -21,7 +21,7 @@ A branch is a library when **every** page row in it has the Type Library. One or
 
 ### Pages inside a row
 
-A Notion page inside a Library row belongs to the library with its row. It has the library's frame, and the topic list names it under its row, which opens and closes like a topic. Use this for an article of several chapters: the row is the article and each chapter is a page inside it. The chapters keep the order in which the row's page shows them, and a page inside a chapter works the same way.
+A Notion page inside a Library row belongs to the library with its row. It has the library's frame, and the topic list names it under its row, which opens and closes like a topic. Use this for an article of several chapters: the row is the article and each chapter is a page inside it. The chapters keep the order in which the row's page shows them, and a page inside a chapter works the same way. The rows of a database that the row's page shows are pages inside it too, each at the row's address followed by the names of the database and of the row, see [Databases on a page](routing.md#databases-on-a-page).
 
 Such a page is part of its article. A topic's page does not list it, and the count beside a topic counts the rows. It takes its address, its publication and its password from its row, as on every other page type. A page inside an ordinary Page row stays an ordinary page.
 
@@ -39,7 +39,7 @@ An existing CMS database needs the **Library** choice in its Type property. `loc
 
 **A topic's page** shows the summaries of every page beneath it, in pages of twenty, under its way from the library and its name. It is the listing of an [article collection](articles.md#navigate-a-large-collection), with the same order, the same `?page=2` addresses and the same summaries. The library's own page shows the same for the whole library and keeps the header that the website gives it.
 
-A page's order within its topic comes from **Sequence**, then the newest creation time, then its address. Topics keep the order of the website's hierarchy.
+A page's order within its topic comes from the place of its row in the first view, then the newest creation time, then its address. In the example, Install on Windows comes before Install on Linux because its row stands above the other. Topics keep the order of the website's hierarchy.
 
 ## One file holds the hierarchy
 

@@ -7,7 +7,7 @@ Type determines what a Notion row contributes. Its page body remains normal Noti
 | Type | Use | Composition |
 | --- | --- | --- |
 | Page | Articles, service pages and a simple homepage | Standalone content at its calculated/custom route |
-| Section | Landing-page introduction, services, contact | Same-route sections combine in Sequence order |
+| Section | Landing-page introduction, services, contact | Same-route sections combine in the row order of the first view |
 | Gallery | Cards for products, photographs, articles or profiles | Each row supplies a card and its page, gathered into a gallery |
 | Library | Manuals, knowledge bases and article sets read page after page | Each row is a page that shows its library's topics and pages beside it |
 
@@ -46,8 +46,8 @@ Scheduling takes effect when a pull and regeneration happen after the due time. 
 
 ## Ordering and nested pages
 
-Sequence sorts content at a route; missing values sort after explicit values. Use distinct whole numbers, such as 10, 20, 30. Child nodes have their own sequence-based ordering. Do not depend on a stable tie-breaker for equal values.
+The order of the rows in the first view of the CMS database, its leftmost tab in Notion, sorts content at a route. Drag the rows into reading order in that view or give it a sort. A row that the first view filters out sorts after the rows it shows. Child nodes follow the same order. Other views do not affect it. The [Notion CMS Guide](index.md#set-the-order-in-the-first-view) gives the complete rule.
 
-A Notion child page inside a CMS row becomes Page content. It inherits publication scheduling, status, tags, authentication and category information; Summary is not inherited. Its parsed Themes are not simply copied, although the render model can layer Page-ancestor themes. Check actual child output when styling nested content. Inside a Library row it belongs to the row's library and has the library's frame, see [Pages inside a row](libraries.md#pages-inside-a-row).
+A Notion child page inside a CMS row becomes Page content. It inherits publication scheduling, status, tags, authentication and category information; Summary is not inherited. Its parsed Themes are not simply copied, although the render model can layer Page-ancestor themes. Check actual child output when styling nested content. A row of a database that a page shows is nested in the same way, at the page's address followed by the names of the database and the row, see [Databases on a page](routing.md#databases-on-a-page). Inside a Library row it belongs to the row's library and has the library's frame, see [Pages inside a row](libraries.md#pages-inside-a-row).
 
 Use separate CMS rows when a page needs its own independent Type, publication settings or category placement.

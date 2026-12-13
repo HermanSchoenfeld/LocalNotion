@@ -12,7 +12,7 @@ This reference explains the available layout components and the steps required t
 
 Use a **Page** for an article, a service description or a straightforward homepage. Write its content in one Notion row, and give it its own address.
 
-Use **Sections** for a landing page with distinct bands: an introduction, services, examples and contact details. Each Section is a row in the CMS. Sections at the same page location join together in Sequence order.
+Use **Sections** for a landing page with distinct bands: an introduction, services, examples and contact details. Each Section is a row in the CMS. Sections at the same page location join together in the order that their rows have in the CMS database's first view.
 
 Use **Gallery** rows to gather cards into a collection. A card can introduce a product, photograph, article, team member or other content. Each Gallery row supplies a card and the page behind it; categories help visitors filter the collection.
 

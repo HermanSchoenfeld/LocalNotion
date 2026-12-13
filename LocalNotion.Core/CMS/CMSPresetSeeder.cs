@@ -11,8 +11,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Notion.Client;
 using Sphere10.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core;
 
@@ -20,7 +20,7 @@ namespace LocalNotion.Core;
 /// Adds choices to the multi-select properties of a CMS database by selecting them on one temporary Hidden row, which it moves to the trash.
 /// A schema request takes at most 100 choices and drops those it leaves out, so it can neither complete nor extend a longer list.
 /// </summary>
-internal sealed class CMSPresetSeeder(INotionClient client, TimeSpan requestInterval) {
+internal sealed class CMSPresetSeeder(V1.INotionClient client, TimeSpan requestInterval) {
 
 	/// <summary>Adds the choices. The result tells what became of the row, also after a failure or a cancellation.</summary>
 	/// <param name="dataSourceID">The data source of the database.</param>
@@ -30,7 +30,7 @@ internal sealed class CMSPresetSeeder(INotionClient client, TimeSpan requestInte
 	public async Task<CMSPresetSeeding> SeedAsync(
 		string dataSourceID,
 		string titlePropertyName,
-		Dictionary<string, PropertyValue>[] batches,
+		Dictionary<string, V1.PropertyValue>[] batches,
 		CancellationToken cancellationToken = default
 	) {
 		// Keep the row ID before sending further requests.
@@ -59,20 +59,20 @@ internal sealed class CMSPresetSeeder(INotionClient client, TimeSpan requestInte
 	private async Task<Guid> CreateSetupPageAsync(
 		string dataSourceID,
 		string titlePropertyName,
-		Dictionary<string, PropertyValue> selections,
+		Dictionary<string, V1.PropertyValue> selections,
 		CancellationToken cancellationToken
 	) {
 		// An unpublished Page is never part of a website, also while a sync sees the row.
-		var properties = new Dictionary<string, PropertyValue>(selections) {
-			[titlePropertyName] = new TitlePropertyValue {
-				Title = new List<RichTextBase> { new RichTextText { Text = new Text { Content = "Local Notion CMS setup (temporary)" } } }
+		var properties = new Dictionary<string, V1.PropertyValue>(selections) {
+			[titlePropertyName] = new V1.TitlePropertyValue {
+				Title = new List<V1.RichTextBase> { new V1.RichTextText { Text = new V1.Text { Content = "Local Notion CMS setup (temporary)" } } }
 			},
-			[Constants.PageTypePropertyName] = new SelectPropertyValue { Select = new SelectOption { Name = CMSDatabaseTemplate.SetupPageType } },
-			[Constants.StatusPropertyName] = new SelectPropertyValue { Select = new SelectOption { Name = CMSDatabaseTemplate.SetupPageStatus } }
+			[Constants.PageTypePropertyName] = new V1.SelectPropertyValue { Select = new V1.SelectOption { Name = CMSDatabaseTemplate.SetupPageType } },
+			[Constants.StatusPropertyName] = new V1.SelectPropertyValue { Select = new V1.SelectOption { Name = CMSDatabaseTemplate.SetupPageStatus } }
 		};
 		await Task.Delay(requestInterval, cancellationToken);
-		var setupPage = await client.Pages.CreateAsync(new PagesCreateParameters {
-			Parent = new DataSourceParentRequest { DataSourceId = dataSourceID },
+		var setupPage = await client.Pages.CreateAsync(new V1.PagesCreateParameters {
+			Parent = new V1.DataSourceParentRequest { DataSourceId = dataSourceID },
 			Properties = properties
 		}, cancellationToken);
 		var validPageID = Guid.TryParse(setupPage?.Id, out var setupPageID) && setupPageID != Guid.Empty;
@@ -80,11 +80,11 @@ internal sealed class CMSPresetSeeder(INotionClient client, TimeSpan requestInte
 		return setupPageID;
 	}
 
-	private async Task SelectAsync(Guid setupPageID, IEnumerable<Dictionary<string, PropertyValue>> batches, CancellationToken cancellationToken) {
+	private async Task SelectAsync(Guid setupPageID, IEnumerable<Dictionary<string, V1.PropertyValue>> batches, CancellationToken cancellationToken) {
 		// Selecting a choice that the property lacks adds it to the property.
 		foreach (var batch in batches) {
 			await Task.Delay(requestInterval, cancellationToken);
-			await client.Pages.UpdateAsync(setupPageID.ToString("D"), new PagesUpdateParameters { Properties = batch }, cancellationToken);
+			await client.Pages.UpdateAsync(setupPageID.ToString("D"), new V1.PagesUpdateParameters { Properties = batch }, cancellationToken);
 		}
 	}
 
@@ -92,7 +92,7 @@ internal sealed class CMSPresetSeeder(INotionClient client, TimeSpan requestInte
 		// Cleanup must outlive caller cancellation, but it must not wait indefinitely.
 		using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 		await Task.Delay(requestInterval, timeout.Token);
-		var archived = await client.Pages.UpdateAsync(setupPageID.ToString("D"), new PagesUpdateParameters { InTrash = true }, timeout.Token);
+		var archived = await client.Pages.UpdateAsync(setupPageID.ToString("D"), new V1.PagesUpdateParameters { InTrash = true }, timeout.Token);
 		Guard.Ensure(archived?.InTrash == true, "The temporary CMS setup row was not confirmed in the trash.");
 	}
 }

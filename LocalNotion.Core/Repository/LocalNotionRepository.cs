@@ -7,7 +7,6 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using Newtonsoft.Json;
-using Notion.Client;
 using Sphere10.Framework;
 using Sphere10.Framework.Data;
 using Sphere10.Framework.Web.VisualRenderer;
@@ -86,6 +85,14 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		get {
 			CheckLoaded();
 			return Registry.NotionApiKey;
+		}
+	}
+
+	/// <inheritdoc />
+	public string DefaultNotionTokenV2 {
+		get {
+			CheckLoaded();
+			return Registry.NotionTokenV2;
 		}
 	}
 
@@ -179,7 +186,8 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		NGinxSettings nginxSettings = null,
 		ApacheSettings apacheSettings = null,
 		ILogger logger = null,
-		ThemeHosting themeHosting = ThemeHosting.Cdn
+		ThemeHosting themeHosting = ThemeHosting.Cdn,
+		string notionTokenV2 = null
 	) {
 		Guard.ArgumentNotNull(repoPath, nameof(repoPath));
 		Guard.DirectoryExists(repoPath);
@@ -205,6 +213,7 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		// create registry objects
 		var registry = new LocalNotionRegistry {
 			NotionApiKey = notionApiKey,
+			NotionTokenV2 = string.IsNullOrWhiteSpace(notionTokenV2) ? null : notionTokenV2,
 			CMSDatabase = cmsDatabaseID ,
 			DefaultThemes = themes,
 			ThemeHosting = themeHosting,
@@ -407,6 +416,21 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 			Push = updatedPush,
 			AdditionalData = settings.AdditionalData
 		};
+		RequiresSave = true;
+		NotifyChanged();
+	}
+
+	/// <inheritdoc />
+	public void UpdateNotionTokenV2(string tokenV2) {
+		// An unchanged token leaves the repository as it is.
+		CheckLoaded();
+		tokenV2 = string.IsNullOrWhiteSpace(tokenV2) ? null : tokenV2.Trim();
+		if (string.Equals(Registry.NotionTokenV2.ToNullWhenWhitespace(), tokenV2, StringComparison.Ordinal))
+			return;
+
+		// Use the repository's normal change notifications and save lifecycle.
+		NotifyChanging();
+		Registry.NotionTokenV2 = tokenV2;
 		RequiresSave = true;
 		NotifyChanged();
 	}
@@ -637,6 +661,28 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 		SyncRecord.Databases[LocalNotionHelper.SanitizeObjectID(databaseID)] = startedOn.ToUniversalTime();
 		_syncRecordChanged = true;
 		RequiresSave = true;
+	}
+
+	/// <inheritdoc />
+	public long? GetObjectVersion(string objectID) {
+		CheckLoaded();
+		return SyncRecord.Versions.TryGetValue(LocalNotionHelper.SanitizeObjectID(objectID), out var version) ? version : null;
+	}
+
+	/// <inheritdoc />
+	public void RecordObjectVersions(IEnumerable<KeyValuePair<string, long>> versions) {
+		// A pull that tells nothing new leaves the file as it is.
+		CheckLoaded();
+		Guard.ArgumentNotNull(versions, nameof(versions));
+		var recorded = SyncRecord.Versions;
+		foreach (var (objectID, version) in versions) {
+			var id = LocalNotionHelper.SanitizeObjectID(objectID);
+			if (recorded.TryGetValue(id, out var existing) && existing == version)
+				continue;
+			recorded[id] = version;
+			_syncRecordChanged = true;
+			RequiresSave = true;
+		}
 	}
 
 	/// <summary>

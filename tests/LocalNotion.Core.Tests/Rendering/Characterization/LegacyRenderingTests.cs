@@ -15,8 +15,8 @@ using System.Threading.Tasks;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 using LocalNotion.Core;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 
@@ -66,86 +66,86 @@ public class LegacyRenderingTests {
 					new HeadingOneBlock {
 						Id = ObjectId(4),
 						HasChildren = true,
-						Heading_1 = new() { RichText = [RichText("Heading one")], Color = Notion.Client.Color.Blue, IsToggleable = true }
+						Heading_1 = new() { RichText = [RichText("Heading one")], Color = Sphere10.Framework.Web.Notion.V1.Color.Blue, IsToggleable = true }
 					},
 					Graph(Paragraph(5, "Toggle heading child"))
 				),
 				Graph(new HeadingTwoBlock {
 					Id = ObjectId(6),
-					Heading_2 = new() { RichText = [RichText("Heading two")], Color = Notion.Client.Color.Default }
+					Heading_2 = new() { RichText = [RichText("Heading two")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 				}),
 				Graph(new HeadingThreeBlock {
 					Id = ObjectId(7),
-					Heading_3 = new() { RichText = [RichText("Heading three")], Color = Notion.Client.Color.Default }
+					Heading_3 = new() { RichText = [RichText("Heading three")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 				}),
 				Graph(
 					new BulletedListItemBlock {
 						Id = ObjectId(8),
 						HasChildren = true,
-						BulletedListItem = new() { RichText = [RichText("Bullet one")], Color = Notion.Client.Color.Default }
+						BulletedListItem = new() { RichText = [RichText("Bullet one")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 					},
 					Graph(new NumberedListItemBlock {
 						Id = ObjectId(9),
-						NumberedListItem = new() { RichText = [RichText("Nested number")], Color = Notion.Client.Color.Default }
+						NumberedListItem = new() { RichText = [RichText("Nested number")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 					})
 				),
 				Graph(new BulletedListItemBlock {
 					Id = ObjectId(10),
-					BulletedListItem = new() { RichText = [RichText("Bullet two")], Color = Notion.Client.Color.Default }
+					BulletedListItem = new() { RichText = [RichText("Bullet two")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 				}),
 				Graph(Paragraph(11, "List separator")),
 				Graph(new NumberedListItemBlock {
 					Id = ObjectId(12),
-					NumberedListItem = new() { RichText = [RichText("Number one")], Color = Notion.Client.Color.Default }
+					NumberedListItem = new() { RichText = [RichText("Number one")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 				}),
 				Graph(new NumberedListItemBlock {
 					Id = ObjectId(13),
-					NumberedListItem = new() { RichText = [RichText("Number two")], Color = Notion.Client.Color.Default }
+					NumberedListItem = new() { RichText = [RichText("Number two")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 				}),
 				Graph(
-					new Notion.Client.QuoteBlock {
+					new LocalNotion.Core.QuoteBlock {
 						Id = ObjectId(14),
 						HasChildren = true,
-						Quote = new() { RichText = [RichText("A quote")], Color = Notion.Client.Color.Gray }
+						Quote = new() { RichText = [RichText("A quote")], Color = Sphere10.Framework.Web.Notion.V1.Color.Gray }
 					},
 					Graph(Paragraph(15, "Quote child"))
 				),
 				Graph(
-					new Notion.Client.CalloutBlock {
+					new LocalNotion.Core.CalloutBlock {
 						Id = ObjectId(16),
 						HasChildren = true,
-						Callout = new() { RichText = [RichText("Callout text")], Color = Notion.Client.Color.YellowBackground, Icon = new EmojiPageIcon { Emoji = "⭐" } }
+						Callout = new() { RichText = [RichText("Callout text")], Color = Sphere10.Framework.Web.Notion.V1.Color.YellowBackground, Icon = new EmojiPageIcon { Emoji = "⭐" } }
 					},
 					Graph(Paragraph(17, "Callout child"))
 				),
-				Graph(new Notion.Client.CodeBlock {
+				Graph(new LocalNotion.Core.CodeBlock {
 					Id = ObjectId(18),
 					Code = new() { RichText = [RichText("var x = \"literal\";\nConsole.WriteLine(x);")], Language = "c#", Caption = [] }
 				}),
-				Graph(new Notion.Client.ToDoBlock {
+				Graph(new LocalNotion.Core.ToDoBlock {
 					Id = ObjectId(19),
-					ToDo = new() { RichText = [RichText("Todo item")], Color = Notion.Client.Color.Default, IsChecked = true }
+					ToDo = new() { RichText = [RichText("Todo item")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default, IsChecked = true }
 				}),
 				Graph(
-					new Notion.Client.ToggleBlock {
+					new LocalNotion.Core.ToggleBlock {
 						Id = ObjectId(20),
 						HasChildren = true,
-						Toggle = new() { RichText = [RichText("Toggle item")], Color = Notion.Client.Color.Default }
+						Toggle = new() { RichText = [RichText("Toggle item")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default }
 					},
 					Graph(Paragraph(21, "Toggle child"))
 				),
 				Graph(
-					new Notion.Client.TableBlock { Id = ObjectId(22), HasChildren = true, Table = new() { TableWidth = 2, HasColumnHeader = true, HasRowHeader = true } },
-					Graph(new Notion.Client.TableRowBlock { Id = ObjectId(23), TableRow = new() { Cells = [[RichText("Header A")], [RichText("Header B")]] } }),
-					Graph(new Notion.Client.TableRowBlock { Id = ObjectId(24), TableRow = new() { Cells = [[RichText("Row header")], [RichText("Cell data")]] } })
+					new LocalNotion.Core.TableBlock { Id = ObjectId(22), HasChildren = true, Table = new() { TableWidth = 2, HasColumnHeader = true, HasRowHeader = true } },
+					Graph(new LocalNotion.Core.TableRowBlock { Id = ObjectId(23), TableRow = new() { Cells = [[RichText("Header A")], [RichText("Header B")]] } }),
+					Graph(new LocalNotion.Core.TableRowBlock { Id = ObjectId(24), TableRow = new() { Cells = [[RichText("Row header")], [RichText("Cell data")]] } })
 				),
 				Graph(
-					new Notion.Client.ColumnListBlock { Id = ObjectId(25), HasChildren = true, ColumnList = new() },
-					Graph(new Notion.Client.ColumnBlock { Id = ObjectId(26), HasChildren = true, Column = new() }, Graph(Paragraph(27, "Column A"))),
-					Graph(new Notion.Client.ColumnBlock { Id = ObjectId(28), HasChildren = true, Column = new() }, Graph(Paragraph(29, "Column B")))
+					new LocalNotion.Core.ColumnListBlock { Id = ObjectId(25), HasChildren = true, ColumnList = new() },
+					Graph(new LocalNotion.Core.ColumnBlock { Id = ObjectId(26), HasChildren = true, Column = new() }, Graph(Paragraph(27, "Column A"))),
+					Graph(new LocalNotion.Core.ColumnBlock { Id = ObjectId(28), HasChildren = true, Column = new() }, Graph(Paragraph(29, "Column B")))
 				),
-				Graph(new Notion.Client.DividerBlock { Id = ObjectId(30) }),
-				Graph(new Notion.Client.EquationBlock { Id = ObjectId(31), Equation = new() { Expression = "x^{2}" } })
+				Graph(new LocalNotion.Core.DividerBlock { Id = ObjectId(30) }),
+				Graph(new LocalNotion.Core.EquationBlock { Id = ObjectId(31), Equation = new() { Expression = "x^{2}" } })
 			]
 		};
 		foreach (var sourceObject in objects.Values)
@@ -206,13 +206,13 @@ public class LegacyRenderingTests {
 	private static string ObjectId(int number) => number.ToString("x32");
 
 	/// <summary>A paragraph block with one run of text, identified by a number.</summary>
-	private static Notion.Client.ParagraphBlock Paragraph(int number, string textValue)
-		=> new() { Id = ObjectId(number), Paragraph = new() { RichText = [RichText(textValue)], Color = Notion.Client.Color.Default } };
+	private static LocalNotion.Core.ParagraphBlock Paragraph(int number, string textValue)
+		=> new() { Id = ObjectId(number), Paragraph = new() { RichText = [RichText(textValue)], Color = Sphere10.Framework.Web.Notion.V1.Color.Default } };
 
 	/// <summary>A run of text, which is bold or linked to an address when asked.</summary>
 	private static RichTextText RichText(string textValue, bool bold = false, string url = null) => new() {
 		PlainText = textValue,
-		Annotations = new Annotations { Color = Notion.Client.Color.Default, IsBold = bold },
+		Annotations = new Annotations { Color = Sphere10.Framework.Web.Notion.V1.Color.Default, IsBold = bold },
 		Text = new Text { Content = textValue, Link = url is null ? null : new Link { Url = url } }
 	};
 

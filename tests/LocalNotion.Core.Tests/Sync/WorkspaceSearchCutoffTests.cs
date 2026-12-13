@@ -12,9 +12,11 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using LocalNotion.Core;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -37,14 +39,14 @@ public class WorkspaceSearchCutoffTests {
 		);
 
 		// The poll reads the workspace with its cutoff.
-		var found = await transport.CreateClient().EnumerateAllWorkspaceObjectsAsync(new SearchRequest(), Now).Select(item => item.Id).ToArrayAsync();
+		var found = await transport.CreateGateway().Workspace.FetchObjectsAsync(editedOnOrAfter: Now).Select(item => item.Id).ToArrayAsync();
 
 		// Only the two newer pages are read, and the one request asks for the last edited objects first.
 		Assert.That(found, Is.EqualTo(new[] { "newest", "recent" }), "Enumeration stops at the first object edited before the cutoff.");
 		Assert.That(transport.Requests.Single().Sort, Is.Not.Null);
 		Assert.That(
 			(transport.Requests.Single().Sort.Direction, transport.Requests.Single().Sort.Timestamp),
-			Is.EqualTo((SearchDirection.Descending, "last_edited_time"))
+			Is.EqualTo((V1.SearchDirection.Descending, "last_edited_time"))
 		);
 	}
 
@@ -55,7 +57,7 @@ public class WorkspaceSearchCutoffTests {
 		var transport = new SearchTransport(Page("a", Now.AddDays(-3)), Page("b", Now), Page("c", Now.AddDays(-1)));
 
 		// The workspace is read without a cutoff.
-		var found = await transport.CreateClient().EnumerateAllWorkspaceObjectsAsync(new SearchRequest()).Select(item => item.Id).ToArrayAsync();
+		var found = await transport.CreateGateway().Workspace.FetchObjectsAsync().Select(item => item.Id).ToArrayAsync();
 
 		// Every page comes back in the order Search gave, and the request carries no sort.
 		Assert.That(found, Is.EqualTo(new[] { "a", "b", "c" }));
@@ -67,59 +69,22 @@ public class WorkspaceSearchCutoffTests {
 
 	#region Inner Types
 	/// <summary>A transport that answers every search with the pages it was given, in their order, and records the requests.</summary>
-	private sealed class SearchTransport : Notion.Client.IRestClient {
+	private sealed class SearchTransport : NotionFixtureTransport {
 		private readonly Page[] _pages;
 
 		/// <summary>Creates a transport whose Search holds the given pages.</summary>
 		public SearchTransport(params Page[] pages) => _pages = pages;
 
 		/// <summary>The search requests received, in the order they came.</summary>
-		public List<SearchRequest> Requests { get; } = new();
-
-		/// <summary>Creates a client that searches through this transport.</summary>
-		public INotionClient CreateClient() => new NotionClient(this, null, null, null, new SearchClient(this), null, null, null, null, null, null, null);
+		public List<V1.SearchRequest> Requests { get; } = new();
 
 		/// <summary>Answers a search with all the pages in one response.</summary>
-		public Task<T> PostAsync<T>(
-			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
-			CancellationToken cancellationToken = default
-		) {
+		protected override Task<object> AnswerPostAsync(string uri, JObject body, CancellationToken cancellationToken) {
 			// Nothing but a search may be posted, and its request is kept for the test.
 			Assert.That(uri, Is.EqualTo("/v1/search"));
-			Requests.Add((SearchRequest)body);
-			return Task.FromResult((T)(object)new SearchResponse { Results = _pages.Cast<ISearchResponseObject>().ToList(), HasMore = false });
+			Requests.Add(body.ToObject<V1.SearchRequest>());
+			return Answer(new PaginatedList<ISearchResponseObject> { Results = _pages.Cast<ISearchResponseObject>().ToList(), HasMore = false });
 		}
-
-		/// <summary>Fails, since reading these pages needs no GET.</summary>
-		public Task<T> GetAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No GET expected: " + uri);
-
-		/// <summary>Fails, since a search uploads nothing.</summary>
-		public Task<T> PostAsync<T>(
-			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No upload expected.");
-
-		/// <summary>Fails, since a search changes nothing.</summary>
-		public Task<T> PatchAsync<T>(
-			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No PATCH expected.");
-
-		/// <summary>Fails, since a search deletes nothing.</summary>
-		public Task<T> DeleteAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
-
-		/// <summary>Fails, since a search deletes nothing.</summary>
-		public Task DeleteAsync(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
 	}
 	#endregion
 }

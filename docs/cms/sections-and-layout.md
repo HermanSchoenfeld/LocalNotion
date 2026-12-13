@@ -4,7 +4,7 @@ Use sections when a page needs a clear sequence of ideas. A studio homepage migh
 
 ![An example page showing separately authored sections joined into one layout](assets/sections-comparison-v2.jpg)
 
-*Follow the page from introduction to services to contact. The CMS joins Section rows at the same location; Sequence controls their order.*
+*Follow the page from introduction to services to contact. The CMS joins Section rows at the same location in the order that the rows have in the database's first view.*
 
 ## Choose a Page or a set of Sections
 
@@ -16,13 +16,13 @@ The page's Header and navigation are separate framing. A first Section can intro
 
 ## In Notion: make a three-part page
 
-Create three CMS rows with these settings:
+Create three CMS rows with these settings, in this order:
 
-| Item | Type | Status | Root | Sequence |
-| --- | --- | --- | --- | ---: |
-| Welcome | Section | Published | Studio | 10 |
-| What We Do | Section | Published | Studio | 20 |
-| Contact | Section | Published | Studio | 30 |
+| Item | Type | Status | Root |
+| --- | --- | --- | --- |
+| Welcome | Section | Published | Studio |
+| What We Do | Section | Published | Studio |
+| Contact | Section | Published | Studio |
 
 Leave Category1–Category5 and Custom Slug blank for this example. All three contribute to `/studio`. Their titles provide anchors within that page, such as `/studio#contact`; they do not become three unrelated pages.
 
@@ -32,7 +32,7 @@ Leave Category1–Category5 and Custom Slug blank for this example. All three co
 4. Leave Themes empty for the first preview.
 5. Pull and preview `/studio`, then check the order and the contact anchor.
 
-Use numbers such as 10, 20 and 30 so another Section can be inserted later. Give each row a different Sequence rather than relying on its position in a Notion database view.
+The Sections join in the order that their rows have in the first view of the CMS database, which is its leftmost tab in Notion. Drag the rows into reading order there. To add another Section later, create its row and drag it between the others. The other views of the database do not change the order.
 
 ## Put the arrangement inside the section
 

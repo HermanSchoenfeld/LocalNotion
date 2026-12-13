@@ -8,18 +8,32 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
-using Notion.Client;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core;
 
 public sealed partial class NotionRenderModelBuilder {
+
+	// The sign Notion writes before an amount of each currency format, and whether the amount shows its hundredths.
+	private static readonly Dictionary<string, (string Sign, bool Hundredths)> Currencies = new(StringComparer.Ordinal) {
+		["dollar"] = ("$", true), ["australian_dollar"] = ("A$", true), ["canadian_dollar"] = ("CA$", true), ["singapore_dollar"] = ("SGD ", true),
+		["euro"] = ("\u20AC", true), ["pound"] = ("\u00A3", true), ["yen"] = ("\u00A5", false), ["ruble"] = ("RUB ", true), ["rupee"] = ("\u20B9", true),
+		["won"] = ("\u20A9", false), ["yuan"] = ("CN\u00A5", true), ["real"] = ("R$", true), ["lira"] = ("TRY ", true), ["rupiah"] = ("IDR ", true),
+		["franc"] = ("CHF ", true), ["hong_kong_dollar"] = ("HK$", true), ["new_zealand_dollar"] = ("NZ$", true), ["krona"] = ("SEK ", true),
+		["norwegian_krone"] = ("NOK ", true), ["mexican_peso"] = ("MX$", true), ["rand"] = ("ZAR ", true), ["new_taiwan_dollar"] = ("NT$", true),
+		["danish_krone"] = ("DKK ", true), ["zloty"] = ("PLN ", true), ["baht"] = ("THB ", true), ["forint"] = ("HUF ", true), ["koruna"] = ("CZK ", true),
+		["shekel"] = ("\u20AA", true), ["chilean_peso"] = ("CLP ", false), ["philippine_peso"] = ("\u20B1", true), ["dirham"] = ("AED ", true),
+		["colombian_peso"] = ("COP ", true), ["riyal"] = ("SAR ", true), ["ringgit"] = ("MYR ", true), ["leu"] = ("RON ", true),
+		["argentine_peso"] = ("ARS ", true), ["uruguayan_peso"] = ("UYU ", true), ["peruvian_sol"] = ("PEN ", true)
+	};
 
 	private VisualInline[] MapRichText(ProjectionContext context, IEnumerable<RichTextBase> text) {
 		// Every run of the text becomes one inline.
@@ -67,33 +81,124 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
-	// The table of a database, with one column for every property that its pages have and one row for every page.
-	private DatabaseBlock MapDatabase(ProjectionContext context, Database databaseValue, NotionObjectGraph graph) {
+	// A database, with one column for every property that its pages have, one row for every page, and the views Notion shows it through.
+	private DatabaseBlock MapDatabase(ProjectionContext context, Database databaseValue, NotionObjectGraph graph, bool isInline) {
 		// The graph that the repository stores for the database replaces the given one when there is one. The pages among its children are the rows.
-		if (context.Purpose == ProjectionPurpose.Html && TryGetResource(databaseValue.Id, out var databaseResource)
+		LocalNotionResource databaseResource = null;
+		if (context.Purpose == ProjectionPurpose.Html && TryGetResource(databaseValue.Id, out databaseResource)
 			&& _repository.Graphs.TryGet(databaseResource.ID, out var storedGraph))
 			graph = storedGraph;
+
+		// A linked database shows the rows of the database that holds them, as that database has them now and with its properties.
+		var shownDatabase = databaseResource as LocalNotionDatabase;
+		var holder = shownDatabase;
+		if (shownDatabase is { IsLinked: true } && TryGetResource(shownDatabase.LinkedDataSourceID, out var holding) && holding is LocalNotionDatabase other) {
+			holder = other;
+			if (_repository.Graphs.TryGet(other.ID, out var holderGraph))
+				graph = holderGraph;
+		}
 		var pages = (graph.Children ?? []).Where(node => node is not null).Select(node => FindObject(context, node.ObjectID)).OfType<Page>().ToArray();
 		// CMS authentication is hosting policy, never a public database column. An unregistered CMS keeps its policy.
 		var cmsDatabaseID = context.Purpose == ProjectionPurpose.Html ? _repository.CMSDatabaseID ?? _repository.UnregisteredCMS?.Database : null;
-		var omitAuthentication = !string.IsNullOrWhiteSpace(cmsDatabaseID) && NormalizeID(databaseValue.Id) == NormalizeID(cmsDatabaseID);
+		var ofCmsDatabase = !string.IsNullOrWhiteSpace(cmsDatabaseID) && NormalizeID(holder?.ID ?? databaseValue.Id) == NormalizeID(cmsDatabaseID);
+		var omitAuthentication = ofCmsDatabase;
+
+		// A linked database of the website's own database stands on a page of the website, so it shows what a visitor of that page may
+		// know of: the pages that are published, are not tagged private and ask for no other sign-in than the page itself.
+		if (ofCmsDatabase && !ReferenceEquals(holder, shownDatabase)) {
+			var signIn = LocalNotionHelper.CalculateAuthentication(_repository, context.Resource);
+			pages = pages.Where(pageValue => TryGetResource(pageValue.Id, out var held) && held is LocalNotionPage { CMSProperties: not null } row &&
+				CMSHelper.IsPublicContent(row) && !CMSHelper.IsFramingContent(row) && !(row.CMSProperties.Tags ?? []).Contains(Constants.TagPrivate) &&
+				(string.IsNullOrWhiteSpace(row.CMSProperties.Authentication) ||
+					LocalNotionHelper.NormalizeAuthentication(row.CMSProperties.Authentication) == signIn)).ToArray();
+		}
 		var columns = pages.SelectMany(pageValue => pageValue.Properties ?? new Dictionary<string, PropertyValue>())
 			.Where(pair => !omitAuthentication || pair.Key != Constants.AuthenticationPropertyName)
 			.DistinctBy(pair => pair.Key).Select(pair => new DatabaseColumn {
 				Key = pair.Key,
 				Label = pair.Key,
-				Type = pair.Value?.Type.ToString() ?? "empty"
+				Type = pair.Value?.Type.ToString() ?? "empty",
+				IsTitle = pair.Value is TitlePropertyValue
 			}).ToArray();
+
+		// Views are drawn, so plain text has none. What a view decides, such as its rows and groups, is decided here from what the pull
+		// recorded, and the schema of the data source gives the choices their order and colour.
+		var views = context.Purpose == ProjectionPurpose.Html
+			? MapViews(new ViewProjection(columns, pages, holder?.Properties), databaseValue)
+			: [];
+		var needsContentImage = views.Any(view => view.Card?.Cover == DatabaseCardCover.PageContent);
+
+		// A number is written as its property says: as money, as a percentage or with its thousands apart.
+		var numberFormats = (holder?.Properties ?? new Dictionary<string, DataSourcePropertyConfig>())
+			.Where(pair => pair.Value is NumberDataSourcePropertyConfig { Number.Format: not null })
+			.ToDictionary(pair => pair.Key, pair => ((NumberDataSourcePropertyConfig)pair.Value).Number.Format, StringComparer.Ordinal);
+		var databasePage = databaseResource as LocalNotionEditableResource;
+
+		// A linked database without an icon of its own shows the icon of the database that it shows, as it takes its name.
+		var hasOwnIcon = (shownDatabase?.Thumbnail?.Type ?? ThumbnailType.None) != ThumbnailType.None;
+		if (shownDatabase is { IsLinked: true } && !ReferenceEquals(holder, shownDatabase) && !hasOwnIcon)
+			databasePage = holder;
+
+		// A database inside a page carries its own title and icon, and one that is the page has them on the page.
 		return new DatabaseBlock {
 			Metadata = new Metadata { SourceId = databaseValue.Id, ObjectType = "database", Type = "database" },
+			// A linked database that was given no name of its own goes by the name of what it shows, which the pull gave its resource.
+			Title = !isInline ? string.Empty : shownDatabase is { IsLinked: true } ? shownDatabase.Title : Plain(databaseValue.Title),
+			Icon = isInline && databasePage is not null ? MapThumbnail(databasePage, databasePage.Thumbnail, context.OutputDirectory) : null,
 			Columns = columns,
-			Rows = pages.Select(pageValue => new DatabaseRow {
-				Metadata = Metadata(context, pageValue, pageValue.Id),
-				Cells = columns.Select(column => pageValue.Properties is not null && pageValue.Properties.TryGetValue(column.Key, out var property)
-					? MapValue(context, pageValue, property, 0) : new EmptyValue()).ToArray()
-			}).ToArray(),
+			Rows = pages.Select(pageValue => MapRow(context, pageValue, columns, numberFormats, needsContentImage)).ToArray(),
+			Views = views,
 			PlainTextOverride = string.Empty
 		};
+	}
+
+	// One row of a database: the page itself, for the layouts that show a page as a card, an entry or a bar, and its cell for every column.
+	private DatabaseRow MapRow(
+		ProjectionContext context, Page pageValue, DatabaseColumn[] columns, IReadOnlyDictionary<string, string> numberFormats, bool withContentImage
+	) {
+		// Plain text shows the cells alone.
+		var row = new DatabaseRow {
+			Metadata = Metadata(context, pageValue, pageValue.Id),
+			Key = RowKey(pageValue),
+			Title = Plain(pageValue.Properties?.Values.OfType<TitlePropertyValue>().FirstOrDefault()?.Title),
+			Cells = columns.Select(column => pageValue.Properties is not null && pageValue.Properties.TryGetValue(column.Key, out var property)
+				? MapValue(context, pageValue, property, 0) switch {
+					NumberValue number when numberFormats.TryGetValue(column.Key, out var format) => number with { Text = NumberText(number.Number, format) },
+					var value => value
+				}
+				: new EmptyValue()).ToArray()
+		};
+		if (context.Purpose != ProjectionPurpose.Html
+			|| !TryResolveResourceUrl(context.Resource, pageValue.Id, RenderType.HTML, context.OutputDirectory, out var url, out var target))
+			return row;
+
+		// A page that the repository holds has an address, and can have an icon, a cover and images in its content.
+		var page = target as LocalNotionEditableResource;
+		return row with {
+			Url = url,
+			Icon = page is null ? null : MapThumbnail(page, page.Thumbnail, context.OutputDirectory),
+			CoverUrl = string.IsNullOrWhiteSpace(page?.Cover) ? null : ResolveUrl(page, page.Cover, context.OutputDirectory).ToNullWhenWhitespace(),
+			// Notion counts the position of a cover from the bottom of the image and the renderer from its top.
+			CoverPosition = pageValue.Format?.CardCoverPosition is { } coverPosition ? (1 - coverPosition).ClipTo(0, 1) : null,
+			ContentImageUrl = withContentImage && page is not null ? FirstContentImage(page, context.OutputDirectory) : null
+		};
+	}
+
+	// The address of the first image in the content of a page, in reading order, or null for a page without one.
+	private string FirstContentImage(LocalNotionEditableResource page, string outputDirectory) {
+		// The stored graph of the page is walked depth first, which is the order a reader meets its blocks in.
+		if (!_repository.Graphs.TryGet(page.ID, out var graph))
+			return null;
+		var pending = new Stack<NotionObjectGraph>((graph.Children ?? []).Reverse());
+		for (var visited = 0; visited < MaximumContentImageSearch && pending.TryPop(out var node); visited++) {
+			if (node is null)
+				continue;
+			if (_repository.Objects.TryGet(node.ObjectID, out var source) && source is ImageBlock image)
+				return ResolveMediaUrl(page, image.Image, outputDirectory).ToNullWhenWhitespace();
+			foreach (var child in (node.Children ?? []).Reverse())
+				pending.Push(child);
+		}
+		return null;
 	}
 
 	// The value of one property of a page, as the cell of a database row shows it.
@@ -106,8 +211,8 @@ public sealed partial class NotionRenderModelBuilder {
 			CheckboxPropertyValue item => new BooleanValue { Boolean = item.Checkbox },
 			CreatedByPropertyValue item => new PeopleValue { People = item.CreatedBy is null ? [] : [MapPerson(item.CreatedBy)] },
 			LastEditedByPropertyValue item => new PeopleValue { People = item.LastEditedBy is null ? [] : [MapPerson(item.LastEditedBy)] },
-			CreatedTimePropertyValue item => Literal(ChompSeconds(item.CreatedTime)),
-			LastEditedTimePropertyValue item => Literal(ChompSeconds(item.LastEditedTime)),
+			CreatedTimePropertyValue item => MapInstant(item.CreatedTime),
+			LastEditedTimePropertyValue item => MapInstant(item.LastEditedTime),
 			DatePropertyValue item => new DateValue { Date = MapDate(item.Date) },
 			EmailPropertyValue item => new LinkValue { Url = string.IsNullOrWhiteSpace(item.Email) ? null : "mailto:" + item.Email, Label = item.Email ?? string.Empty },
 			FilesPropertyValue item => new FilesValue { Files = (item.Files ?? []).Select(file => MapFileValue(context, file)).ToArray() },
@@ -145,6 +250,19 @@ public sealed partial class NotionRenderModelBuilder {
 				Url = context.Purpose == ProjectionPurpose.Text ? item.Url : ResolveUrl(context.Resource, item.Url, context.OutputDirectory),
 				Label = item.Url ?? string.Empty
 			},
+			PlacePropertyValue item => item.Place is null
+				? new EmptyValue()
+				: new PlaceValue {
+					Name = item.Place.Name ?? string.Empty,
+					Address = item.Place.Address ?? string.Empty,
+					Latitude = item.Place.Lat,
+					Longitude = item.Place.Lon
+				},
+			UniqueIdPropertyValue item => ValueTexts(item).FirstOrDefault() is { } uniqueID ? Literal(uniqueID) : new EmptyValue(),
+			VerificationPropertyValue item => item.Verification is null ? new EmptyValue() : Literal(item.Verification.State.ToString()),
+
+			// A button does something in Notion and shows nothing on a page that is read.
+			ButtonPropertyValue => new EmptyValue(),
 			_ => new UnsupportedValue { Diagnostic = Diagnostic(property) }
 		};
 	}
@@ -157,23 +275,53 @@ public sealed partial class NotionRenderModelBuilder {
 		_ => new UnsupportedValue { Diagnostic = Diagnostic(formula) }
 	};
 
-	// The media node of a file that a property holds, under the name that the property gives it.
+	// The media node of a file that a property holds, under the name that the property gives it. A picture is told from that name, so
+	// that a view can show it as a thumbnail or as the cover of a card.
 	private MediaBlock MapFileValue(ProjectionContext context, FileObjectWithName file) => new() {
-		Type = MediaType.File,
+		Type = IsImageName(file?.Name) ? MediaType.Image : MediaType.File,
 		FileName = file?.Name ?? string.Empty,
 		Url = context.Purpose == ProjectionPurpose.Text ? string.Empty : ResolveMediaUrl(context.Resource, file, context.OutputDirectory)
 	};
 
+	// Whether the name of a file, which can be an address, ends as the files of an image type do.
+	private static bool IsImageName(string name) {
+		if (string.IsNullOrWhiteSpace(name))
+			return false;
+		var path = Uri.TryCreate(name, UriKind.Absolute, out var address) && address.Scheme is "http" or "https" ? address.AbsolutePath : name.Split('?', '#')[0];
+		return Tools.FileSystem.TryGetMimeType(path, out var mimeType) && mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
+	}
+
+	// A number as Notion writes it under the format of its property, or null for one that is written plainly. Money has the sign of its
+	// currency and its hundredths, a percentage counts hundredths, and both keep their thousands apart.
+	private static string NumberText(double? number, string format) {
+		if (number is not { } value || !double.IsFinite(value) || Math.Abs(value) >= 1e15)
+			return null;
+		var amount = (decimal)value;
+		var culture = CultureInfo.InvariantCulture;
+		var sign = amount < 0 ? "-" : string.Empty;
+		return format switch {
+			"number_with_commas" => amount.ToString("#,0.############", culture),
+			"percent" => (amount * 100).ToString("0.############", culture) + "%",
+			_ when Currencies.TryGetValue(format ?? string.Empty, out var currency)
+				=> sign + currency.Sign + Math.Abs(amount).ToString(currency.Hundredths ? "#,0.00" : "#,0", culture),
+			_ => null
+		};
+	}
+
 	private static TextValue Literal(string text) => new() { Text = [new TextInline { Text = text ?? string.Empty }] };
 
-	private static string ChompSeconds(string value) => value?.EndsWith(":00", StringComparison.Ordinal) == true ? value[..^3] : value ?? string.Empty;
+	// The time that Notion stamps on a page, as a date with its time. Notion sends it in universal time. Text that is no time stays text.
+	private static VisualValue MapInstant(string value)
+		=> DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var instant)
+			? new DateValue { Date = new() { Start = instant, IncludeTime = true } }
+			: Literal(value);
 
 	// The person of the renderer that has the name and the email address of a Notion user.
 	private static Sphere10.Framework.Web.VisualRenderer.Person MapPerson(User userValue)
 		=> new() { Name = userValue?.Name ?? string.Empty, Email = userValue?.Person?.Email };
 
 	// The date of the renderer that has the start, the end, the time zone and the time flag of a Notion date.
-	private static Sphere10.Framework.Web.VisualRenderer.Date MapDate(global::Notion.Client.Date dateValueValue)
+	private static Sphere10.Framework.Web.VisualRenderer.Date MapDate(Sphere10.Framework.Web.Notion.V1.Date dateValueValue)
 		=> dateValueValue is null
 			? null
 			: new() { Start = dateValueValue.Start, End = dateValueValue.End, TimeZone = dateValueValue.TimeZone, IncludeTime = dateValueValue.IncludeTime };
@@ -195,7 +343,7 @@ public sealed partial class NotionRenderModelBuilder {
 		_ => item?.PlainText ?? string.Empty
 	}));
 
-	private static string DateText(global::Notion.Client.Date dateValueValue) {
+	private static string DateText(Sphere10.Framework.Web.Notion.V1.Date dateValueValue) {
 		if (dateValueValue is null)
 			return string.Empty;
 		var start = dateValueValue.Start is null ? "Empty" : $"{dateValueValue.Start:yyyy-MM-dd HH:mm zzz}";

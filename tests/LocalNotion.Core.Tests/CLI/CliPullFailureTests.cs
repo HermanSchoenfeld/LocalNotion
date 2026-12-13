@@ -17,8 +17,10 @@ using System.Threading.Tasks;
 using LocalNotion.CLI;
 using LocalNotion.Core;
 using Newtonsoft.Json;
-using Notion.Client;
+using Newtonsoft.Json.Linq;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -102,7 +104,7 @@ public class CliPullFailureTests {
 	[TestCase(HttpStatusCode.BadRequest, false)]
 	public async Task AnObjectThatNotionCannotAnswerForIsAFailure(HttpStatusCode status, bool failed) {
 		// Notion answers "not found" for an object that is of another kind, which the pull then tries.
-		var transport = new WorkspaceTransport { Failing = { [_bad] = new NotionApiException(status, null, "Not now") } };
+		var transport = new WorkspaceTransport { Failing = { [_bad] = new V1.NotionApiException(status, null, "Not now") } };
 		var (exitCode, output) = await Pull(Arguments(_bad), transport);
 		Assert.That(exitCode, Is.EqualTo(failed ? Constants.ERRORCODE_INCOMPLETE : Constants.ERRORCODE_OK));
 		Assert.That(output.Contains("Unrecognized object"), Is.EqualTo(!failed));
@@ -170,8 +172,8 @@ public class CliPullFailureTests {
 			PollFrequency = 0
 		};
 		await Assert.ThatAsync(
-			async () => await Capture(() => Program.ExecuteSyncCommandAsync(arguments, cancellation.Token, (_, _) => {
-				// A client is created for every poll.
+			async () => await Capture(() => Program.ExecuteSyncCommandAsync(arguments, cancellation.Token, (_, _, _) => {
+				// A gateway is created for every poll.
 				if (polls.Count > 0)
 					polls[^1] = transport.TakeAsked();
 				polls.Add([]);
@@ -181,7 +183,7 @@ public class CliPullFailureTests {
 					transport.Failing.Clear();
 				if (polls.Count == 4)
 					cancellation.Cancel();
-				return transport.CreateClient();
+				return transport.CreateGateway();
 			})),
 			Throws.InstanceOf<OperationCanceledException>()
 		);
@@ -210,7 +212,7 @@ public class CliPullFailureTests {
 		listener.Stop();
 
 		// The caller gets no file, and the pull knows of it.
-		var orchestrator = new StandardSyncOrchestrator(new WorkspaceTransport().CreateClient(), repository);
+		var orchestrator = new StandardSyncOrchestrator(new WorkspaceTransport().CreateGateway(), repository);
 		var file = await orchestrator.DownloadFileAsync(url, _bad.ToString());
 		Assert.That(file, Is.Null);
 		Assert.That(orchestrator.Failures.Single().Description, Does.Contain(url));
@@ -229,7 +231,7 @@ public class CliPullFailureTests {
 		Program.PullRepositoryCommandArguments arguments,
 		WorkspaceTransport transport,
 		CancellationToken cancellationToken = default
-	) => Capture(() => Program.ExecutePullCommandAsync(arguments, cancellationToken, (_, _) => transport.CreateClient()));
+	) => Capture(() => Program.ExecutePullCommandAsync(arguments, cancellationToken, (_, _, _) => transport.CreateGateway()));
 
 	/// <summary>Runs a command, and returns its exit code and its output.</summary>
 	/// <param name="command">The command.</param>
@@ -248,7 +250,7 @@ public class CliPullFailureTests {
 	#region Inner Types
 
 	/// <summary>A workspace whose objects are all in the trash, so that pulling one is a single request.</summary>
-	private sealed class WorkspaceTransport : IRestClient {
+	private sealed class WorkspaceTransport : NotionFixtureTransport {
 
 		private readonly List<Guid> _asked = new();
 
@@ -277,28 +279,8 @@ public class CliPullFailureTests {
 			return asked;
 		}
 
-		/// <summary>Creates a client of the workspace.</summary>
-		public INotionClient CreateClient()
-			=> new NotionClient(
-				this,
-				null,
-				new DatabasesClient(this),
-				new PagesClient(this),
-				new SearchClient(this),
-				null,
-				new BlocksClient(this),
-				null,
-				null,
-				new DataSourcesClient(this),
-				null,
-				null
-			);
-
 		/// <inheritdoc />
-		public Task<T> GetAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) {
+		protected override Task<object> AnswerGetAsync(string uri, CancellationToken cancellationToken) {
 			// An object is asked for as a block first, and then as a data source.
 			var id = Guid.Parse(uri.Split('/')[^1]);
 			if (uri.StartsWith("/v1/blocks/", StringComparison.Ordinal)) {
@@ -308,47 +290,19 @@ public class CliPullFailureTests {
 			cancellationToken.ThrowIfCancellationRequested();
 			if (Failing.TryGetValue(id, out var error))
 				throw error;
-			return Task.FromResult((T)(object)new ChildPageBlock { Id = id.ToString(), InTrash = true });
+			return Answer(new ChildPageBlock { Id = id.ToString(), InTrash = true });
 		}
 
 		/// <inheritdoc />
-		public Task<T> PostAsync<T>(
-			string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, IBasicAuthenticationParameters basicAuthenticationParameters = null,
-			CancellationToken cancellationToken = default
-		) {
+		protected override Task<object> AnswerPostAsync(string uri, JObject body, CancellationToken cancellationToken) {
 			// Only a search posts.
 			cancellationToken.ThrowIfCancellationRequested();
 			Assert.That(uri, Is.EqualTo("/v1/search"));
-			_sorted.Add(((SearchRequest)body).Sort != null);
+			_sorted.Add(body["sort"] != null);
 			var edited = DateTime.UtcNow.AddHours(1);
 			var pages = Found.Select(id => (ISearchResponseObject)new Page { Id = id.ToString(), LastEditedTime = edited, Parent = new WorkspaceParent() });
-			return Task.FromResult((T)(object)new SearchResponse { Results = pages.ToList(), HasMore = false });
+			return Answer(new PaginatedList<ISearchResponseObject> { Results = pages.ToList(), HasMore = false });
 		}
-
-		/// <inheritdoc />
-		public Task<T> PostAsync<T>(
-			string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-			IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-			IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No upload expected.");
-
-		/// <inheritdoc />
-		public Task<T> PatchAsync<T>(
-			string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No PATCH expected.");
-
-		/// <inheritdoc />
-		public Task<T> DeleteAsync<T>(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-			JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
-
-		/// <inheritdoc />
-		public Task DeleteAsync(
-			string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null, CancellationToken cancellationToken = default
-		) => throw new InvalidOperationException("No DELETE expected.");
 	}
 
 	#endregion

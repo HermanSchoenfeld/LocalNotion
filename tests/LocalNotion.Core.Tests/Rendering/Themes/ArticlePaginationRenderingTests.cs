@@ -17,6 +17,10 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
+// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
+using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
+using TemplateBlock = Sphere10.Framework.Web.VisualRenderer.TemplateBlock;
+
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
 public class ArticlePaginationRenderingTests {

@@ -7,18 +7,19 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using System.Xml.Schema;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
-using Notion.Client;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core;
 
 public static class DatabaseExtensions {
 
-	public static string GetTextTitle(this DataSource datasource) 
+	public static string GetTextTitle(this V1.DataSource datasource) 
 		=> datasource.Title.ToPlainText();
 
 	
-	public static string GetTextTitle(this Database database) 
+	public static string GetTextTitle(this V1.Database database) 
 		=> database.Title.ToPlainText();
 
 	public static string GetTextTitle(this Block block)

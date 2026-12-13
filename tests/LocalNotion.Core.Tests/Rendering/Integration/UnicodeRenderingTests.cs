@@ -12,8 +12,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core.Tests;
@@ -105,12 +105,13 @@ public class UnicodeRenderingTests {
 		};
 		var page = LocalNotionHelper.ParsePage(native);
 		page.ParentResourceID = databaseID;
+		page.Sequence = index;
 		repository.Objects.Create(native);
 		repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID, Children = [] });
 		repository.Resources.Create(page);
 		page.CMSProperties = new CMSProperties {
 			PageType = CMSPageType.Page, Root = "مقالات", Category1 = "تشفير", Status = CMSPageStatus.Published,
-			Summary = "Article summary " + index, Sequence = index, Themes = [], Tags = []
+			Summary = "Article summary " + index, Themes = [], Tags = []
 		};
 		page.CMSProperties.CustomSlug = CMSHelper.CalculatePageSlug(title, page.CMSProperties);
 		return page;

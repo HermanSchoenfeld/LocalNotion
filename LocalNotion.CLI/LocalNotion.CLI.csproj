@@ -13,7 +13,7 @@
 
 	<!-- Opt-in Native AOT publish with -p:LocalNotionNativeAot=true (build/README.md, "Native AOT (opt-in)"). The values are set here,
 	     before Directory.Build.targets supplies the ReadyToRun defaults, and not as PublishAot on the command line, because a
-	     command-line property also reaches Notion.Client, whose netstandard2.0 target the SDK rejects for Native AOT (NETSDK1207). -->
+	     command-line property also reaches every referenced project. -->
 	<PropertyGroup Condition="'$(LocalNotionNativeAot)' == 'true'">
 		<PublishAot>true</PublishAot>
 		<PublishTrimmed>true</PublishTrimmed>
@@ -27,7 +27,7 @@
 	     of their two assemblies. AOTFixes.cs declares the converters and closed generic types that it needs besides. -->
 	<ItemGroup Condition="'$(LocalNotionNativeAot)' == 'true'">
 		<TrimmerRootAssembly Include="LocalNotion.Core" />
-		<TrimmerRootAssembly Include="Notion.Client" />
+		<TrimmerRootAssembly Include="Sphere10.Framework.Web.Notion" />
 	</ItemGroup>
 
 	<ItemGroup>

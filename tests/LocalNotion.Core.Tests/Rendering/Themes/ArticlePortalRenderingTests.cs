@@ -21,6 +21,10 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
+// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
+using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
+using TemplateBlock = Sphere10.Framework.Web.VisualRenderer.TemplateBlock;
+
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
 public class ArticlePortalRenderingTests {

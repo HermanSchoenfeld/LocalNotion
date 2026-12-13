@@ -7,16 +7,16 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using Sphere10.Framework;
-using JsonSubTypes;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
+using Sphere10.Framework.Communications;
 
 namespace LocalNotion.Core;
 
-[JsonConverter(typeof(JsonSubtypes), "type")]
-[JsonSubtypes.KnownSubType(typeof(LocalNotionFile), LocalNotionResourceType.File)]
-[JsonSubtypes.KnownSubType(typeof(LocalNotionPage), LocalNotionResourceType.Page)]
-[JsonSubtypes.KnownSubType(typeof(LocalNotionDatabase), LocalNotionResourceType.Database)]
+[JsonConverter(typeof(JsonSubTypeConverter), "type")]
+[JsonSubType(typeof(LocalNotionFile), LocalNotionResourceType.File)]
+[JsonSubType(typeof(LocalNotionPage), LocalNotionResourceType.Page)]
+[JsonSubType(typeof(LocalNotionDatabase), LocalNotionResourceType.Database)]
 public abstract class LocalNotionResource {
 
 	[JsonProperty("type")]

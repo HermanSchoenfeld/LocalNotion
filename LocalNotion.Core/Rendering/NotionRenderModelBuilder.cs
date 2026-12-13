@@ -14,8 +14,8 @@ using System.Net.Http;
 using System.Runtime.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
-using Notion.Client;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core;
@@ -31,6 +31,9 @@ public sealed partial class NotionRenderModelBuilder {
 
 	// Leave room for list/container wrappers within the renderer traversal limit.
 	private const int MaximumDepth = 96;
+
+	// How many blocks of a page are looked at for the image that a card shows as its cover.
+	private const int MaximumContentImageSearch = 500;
 
 	public NotionRenderModelBuilder(ILocalNotionRepository repository = null, ILogger logger = null) {
 		_repository = repository;
@@ -69,7 +72,7 @@ public sealed partial class NotionRenderModelBuilder {
 		Metadata metadata = this.Metadata(context, root, graph.ObjectID);
 		context.Active.Add(NormalizeID(graph.ObjectID));
 		var children = root is Database databaseValue
-			? new VisualNode[] { MapDatabase(context, databaseValue, graph) }
+			? new VisualNode[] { MapDatabase(context, databaseValue, graph, false) }
 			: MapChildren(context, graph, 0);
 		var ancestors = purpose == ProjectionPurpose.Html ? GetAncestry(resource) : Array.Empty<LocalNotionResource>();
 		var tags = resource.CMSProperties?.Tags ?? [];
@@ -86,6 +89,13 @@ public sealed partial class NotionRenderModelBuilder {
 			UpdatedTime = Timestamp(root is Page updatedPage && updatedPage.LastEditedTime != default ? updatedPage.LastEditedTime : resource.LastEditedOn),
 			Icon = purpose == ProjectionPurpose.Html ? MapThumbnail(resource, resource.Thumbnail, outputDirectory) : null,
 			CoverUrl = purpose == ProjectionPurpose.Html ? ResolveUrl(resource, resource.Cover, outputDirectory) : null,
+			// Notion counts the position of a cover from the bottom of the image and the renderer from its top.
+			CoverPosition = root is Page { Format.CoverPosition: { } coverPosition } ? (1 - coverPosition).ClipTo(0, 1) : null,
+			// How the author formatted the whole page, which only the private API tells. A theme decides what it shows of it. A page that
+			// the private API was read for and that is not full width has Notion's normal width, and any other page the width of its theme.
+			FullWidth = root is Page formatted ? formatted.Format?.FullWidth ?? (formatted.SpaceId != null ? false : (bool?)null) : null,
+			SmallText = root is Page { Format.SmallText: true },
+			Font = root is Page { Format.Font: { } font } ? MapPageFont(font) : PageFont.Default,
 			TitleOnCover = tags.Contains(Constants.TagShowTitleOnBanner) || isSubPage && tags.Contains(Constants.TagShowChildPageTitleOnBanner),
 			HideEmbeddedPages = tags.Contains(Constants.TagHideEmbeddedPages),
 			Themes = purpose == ProjectionPurpose.Html ? _repository.DefaultThemes?.ToArray() ?? ["default"] : [],
@@ -93,6 +103,14 @@ public sealed partial class NotionRenderModelBuilder {
 			PlainTextOverride = root is Database ? string.Empty : null
 		};
 	}
+
+	// The font of a page as the renderer names it. Notion writes "serif" or "mono", and nothing for its default font.
+	private static PageFont MapPageFont(string font)
+		=> font.Trim().ToLowerInvariant() switch {
+			"serif" => PageFont.Serif,
+			"mono" => PageFont.Mono,
+			_ => PageFont.Default
+		};
 
 	/// <summary>The reference that a page shows for another page or database, with the address from the given folder and the icon of the target.</summary>
 	public Sphere10.Framework.Web.VisualRenderer.Reference ResolveReference(
@@ -194,7 +212,7 @@ public sealed partial class NotionRenderModelBuilder {
 			VisualNode[] Children() => MapChildren(context, graph, depth);
 			VisualNode[] OwnedChildren() => source is Block { HasChildren: true } ? Children() : [];
 			VisualNode node = source switch {
-				global::Notion.Client.ParagraphBlock item => new Sphere10.Framework.Web.VisualRenderer.ParagraphBlock {
+				LocalNotion.Core.ParagraphBlock item => new Sphere10.Framework.Web.VisualRenderer.ParagraphBlock {
 					Text = MapRichText(context, item.Paragraph?.RichText),
 					Color = MapColor(item.Paragraph?.Color),
 					Children = OwnedChildren()
@@ -220,25 +238,32 @@ public sealed partial class NotionRenderModelBuilder {
 					IsToggleable = item.Heading_3?.IsToggleable ?? false,
 					Children = OwnedChildren()
 				},
-				global::Notion.Client.QuoteBlock item => new Sphere10.Framework.Web.VisualRenderer.QuoteBlock {
+				HeadingFourBlock item => new HeadingBlock {
+					Level = 4,
+					Text = MapRichText(context, item.Heading_4?.RichText),
+					Color = MapColor(item.Heading_4?.Color),
+					IsToggleable = item.Heading_4?.IsToggleable ?? false,
+					Children = OwnedChildren()
+				},
+				LocalNotion.Core.QuoteBlock item => new Sphere10.Framework.Web.VisualRenderer.QuoteBlock {
 					Text = MapRichText(context, item.Quote?.RichText),
 					Color = MapColor(item.Quote?.Color),
 					Children = OwnedChildren(),
 					PlainTextOverride = "\"" + PlainText(item.Quote?.RichText) + "\"" + Environment.NewLine
 				},
-				global::Notion.Client.CalloutBlock item => new Sphere10.Framework.Web.VisualRenderer.CalloutBlock {
+				LocalNotion.Core.CalloutBlock item => new Sphere10.Framework.Web.VisualRenderer.CalloutBlock {
 					Text = MapRichText(context, item.Callout?.RichText),
 					Color = MapColor(item.Callout?.Color),
 					Icon = MapIcon(context, item.Callout?.Icon),
 					Children = OwnedChildren()
 				},
-				global::Notion.Client.ToDoBlock item => new Sphere10.Framework.Web.VisualRenderer.ToDoBlock {
+				LocalNotion.Core.ToDoBlock item => new Sphere10.Framework.Web.VisualRenderer.ToDoBlock {
 					Text = MapRichText(context, item.ToDo?.RichText),
 					Color = MapColor(item.ToDo?.Color),
 					IsChecked = item.ToDo?.IsChecked ?? false,
 					Children = OwnedChildren()
 				},
-				global::Notion.Client.ToggleBlock item => new Sphere10.Framework.Web.VisualRenderer.ToggleBlock {
+				LocalNotion.Core.ToggleBlock item => new Sphere10.Framework.Web.VisualRenderer.ToggleBlock {
 					Text = MapRichText(context, item.Toggle?.RichText),
 					Color = MapColor(item.Toggle?.Color),
 					Children = OwnedChildren()
@@ -253,18 +278,21 @@ public sealed partial class NotionRenderModelBuilder {
 					Color = MapColor(item.NumberedListItem?.Color),
 					Children = OwnedChildren()
 				},
-				global::Notion.Client.TabBlock => MapTabs(context, graph, depth),
-				global::Notion.Client.ColumnBlock => new Sphere10.Framework.Web.VisualRenderer.ColumnBlock { Children = OwnedChildren() },
-				global::Notion.Client.ColumnListBlock => MapColumns(context, graph, depth),
-				global::Notion.Client.TableBlock item => MapTable(context, graph, item, depth),
-				global::Notion.Client.TableRowBlock item => new Sphere10.Framework.Web.VisualRenderer.TableRowBlock {
+				LocalNotion.Core.TabBlock => MapTabs(context, graph, depth),
+				LocalNotion.Core.ColumnBlock item => new Sphere10.Framework.Web.VisualRenderer.ColumnBlock {
+					Width = item.Column?.WidthRatio,
+					Children = OwnedChildren()
+				},
+				LocalNotion.Core.ColumnListBlock => MapColumns(context, graph, depth),
+				LocalNotion.Core.TableBlock item => MapTable(context, graph, item, depth),
+				LocalNotion.Core.TableRowBlock item => new Sphere10.Framework.Web.VisualRenderer.TableRowBlock {
 					Cells = (item.TableRow?.Cells ?? []).Select(cell => new TableCellBlock { Text = MapRichText(context, cell) }).ToArray()
 				},
-				global::Notion.Client.CodeBlock item => MapCode(context, item),
-				global::Notion.Client.EquationBlock item => new Sphere10.Framework.Web.VisualRenderer.EquationBlock {
+				LocalNotion.Core.CodeBlock item => MapCode(context, item),
+				LocalNotion.Core.EquationBlock item => new Sphere10.Framework.Web.VisualRenderer.EquationBlock {
 					Expression = item.Equation?.Expression ?? string.Empty
 				},
-				global::Notion.Client.DividerBlock => new Sphere10.Framework.Web.VisualRenderer.DividerBlock(),
+				LocalNotion.Core.DividerBlock => new Sphere10.Framework.Web.VisualRenderer.DividerBlock(),
 				Page item => new ReferenceBlock {
 					Reference = Reference(context, item.Id, true),
 					IsEmbeddedPage = true,
@@ -276,21 +304,48 @@ public sealed partial class NotionRenderModelBuilder {
 					PlainTextOverride = Environment.NewLine
 				},
 				LinkToPageBlock item => new ReferenceBlock { Reference = Reference(context, item.LinkToPage?.GetId(), false), PlainTextOverride = Environment.NewLine },
-				Database item => MapDatabase(context, item, graph),
-				global::Notion.Client.BreadcrumbBlock => MapBreadcrumb(context),
-				global::Notion.Client.TableOfContentsBlock item => new Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock {
+				// A database that went to the trash is not drawn, although the stored blocks of its page may still name it.
+				Database { InTrash: true } => new GroupBlock { Children = [] },
+				Database item => MapDatabase(context, item, graph, true),
+				ChildDatabaseBlock item => MapChildDatabase(context, item),
+
+				// Synced content is the content itself, wherever it was first written.
+				SyncedBlockBlock => new GroupBlock { Children = OwnedChildren() },
+
+				// A template button, which Notion no longer creates, is drawn as a toggle that holds what the button would add.
+				LocalNotion.Core.TemplateBlock item => new Sphere10.Framework.Web.VisualRenderer.ToggleBlock {
+					Text = MapRichText(context, item.Template?.RichText),
+					Children = OwnedChildren()
+				},
+				LinkPreviewBlock item => new Sphere10.Framework.Web.VisualRenderer.BookmarkBlock {
+					Url = item.LinkPreview?.Url ?? string.Empty,
+					Title = item.LinkPreview?.Url ?? string.Empty,
+					PlainTextOverride = (item.LinkPreview?.Url ?? string.Empty) + Environment.NewLine
+				},
+				MeetingNotesBlock item => MapMeetingNotes(context, item.MeetingNotes?.Title, OwnedChildren()),
+#pragma warning disable CS0618 // The type Notion used for meeting notes before it renamed the block is still read from older repositories.
+				TranscriptionBlock item => MapMeetingNotes(context, item.Transcription?.Title, OwnedChildren()),
+#pragma warning restore CS0618
+				LocalNotion.Core.BreadcrumbBlock => MapBreadcrumb(context),
+				LocalNotion.Core.TableOfContentsBlock item => new Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock {
 					Color = MapColor(item.TableOfContents?.Color),
 					PlainTextOverride = "Table of Contents" + Environment.NewLine
 				},
-				AudioBlock item => MapMedia(context, item.Audio, MediaType.Audio) with { PlainTextOverride = $"Audio ({item.Audio})" + Environment.NewLine },
-				ImageBlock item => MapMedia(context, item.Image, MediaType.Image) with {
+				AudioBlock item => MapMedia(context, item.Audio, MediaType.Audio, item.Format) with {
+					PlainTextOverride = $"Audio ({item.Audio})" + Environment.NewLine
+				},
+				ImageBlock item => MapMedia(context, item.Image, MediaType.Image, item.Format) with {
 					PlainTextOverride = $"Image ({item.Image}) {item.Image?.Caption}" + Environment.NewLine
 				},
-				FileBlock item => MapMedia(context, item.File, MediaType.File) with { PlainTextOverride = PlainText(item.File?.Caption) + Environment.NewLine },
-				PDFBlock item => MapMedia(context, item.PDF, MediaType.Pdf) with { PlainTextOverride = PlainText(item.PDF?.Caption) + $"PDF: {item.PDF}" },
+				FileBlock item => MapMedia(context, item.File, MediaType.File, item.Format) with {
+					PlainTextOverride = PlainText(item.File?.Caption) + Environment.NewLine
+				},
+				PDFBlock item => MapMedia(context, item.PDF, MediaType.Pdf, item.Format) with {
+					PlainTextOverride = PlainText(item.PDF?.Caption) + $"PDF: {item.PDF}"
+				},
 				VideoBlock item => MapVideo(context, item),
 				EmbedBlock item => MapEmbed(context, item),
-				global::Notion.Client.BookmarkBlock item => MapBookmark(context, item),
+				LocalNotion.Core.BookmarkBlock item => MapBookmark(context, item),
 				User item => new Sphere10.Framework.Web.VisualRenderer.ParagraphBlock {
 					Text = [new PersonInline { Person = MapPerson(item) }],
 					PlainTextOverride = PersonText(item)
@@ -310,7 +365,7 @@ public sealed partial class NotionRenderModelBuilder {
 			: address;
 
 	// The bookmark of a link, with the title, summary and images that a pull stored for its address.
-	private Sphere10.Framework.Web.VisualRenderer.BookmarkBlock MapBookmark(ProjectionContext context, global::Notion.Client.BookmarkBlock block) {
+	private Sphere10.Framework.Web.VisualRenderer.BookmarkBlock MapBookmark(ProjectionContext context, LocalNotion.Core.BookmarkBlock block) {
 		// A bookmark that was not stored shows the address as its title.
 		var url = block.Bookmark?.Url ?? string.Empty;
 		var bookmark = context.Resource.Bookmarks?.FirstOrDefault(item => item.Url == url);
@@ -324,6 +379,29 @@ public sealed partial class NotionRenderModelBuilder {
 		};
 	}
 
+	// A database that a page shows but that was not pulled with it, such as a linked view of a database elsewhere. It is a link to the
+	// database when the repository holds it, and otherwise its title.
+	private VisualNode MapChildDatabase(ProjectionContext context, ChildDatabaseBlock block) {
+		// Plain text has no links, so it names the database as well.
+		var title = block.ChildDatabase?.Title ?? string.Empty;
+		if (context.Purpose == ProjectionPurpose.Html && TryGetResource(block.Id, out _))
+			return new ReferenceBlock { Reference = Reference(context, block.Id, true), IsEmbeddedPage = true, PlainTextOverride = Environment.NewLine };
+		return new Sphere10.Framework.Web.VisualRenderer.ParagraphBlock {
+			Text = [new TextInline { Text = title }],
+			PlainTextOverride = title + Environment.NewLine
+		};
+	}
+
+	// The notes of a meeting, which are a toggle under the title of the meeting that holds its summary, notes and transcript.
+	private Sphere10.Framework.Web.VisualRenderer.ToggleBlock MapMeetingNotes(ProjectionContext context, IEnumerable<RichTextBase> title, VisualNode[] children) {
+		// A meeting that was never given a title is named for what it is.
+		var text = MapRichText(context, title);
+		return new Sphere10.Framework.Web.VisualRenderer.ToggleBlock {
+			Text = text.Length > 0 ? text : [new TextInline { Text = "Meeting notes" }],
+			Children = children
+		};
+	}
+
 	// The tabs of a tab block, in which each paragraph beneath the block is one tab that holds the children of the paragraph.
 	private TabsBlock MapTabs(ProjectionContext context, NotionObjectGraph graph, int depth) {
 		// A paragraph becomes a tab with its text, its colour and the icon of its source.
@@ -331,7 +409,7 @@ public sealed partial class NotionRenderModelBuilder {
 			var node = MapNode(context, child, depth + 1);
 			if (node is not Sphere10.Framework.Web.VisualRenderer.ParagraphBlock paragraph)
 				return node; // Preserve unexpected source content rather than dropping it.
-			var source = FindObject(context, child.ObjectID) as global::Notion.Client.ParagraphBlock;
+			var source = FindObject(context, child.ObjectID) as LocalNotion.Core.ParagraphBlock;
 			return (VisualNode)new Sphere10.Framework.Web.VisualRenderer.TabBlock {
 				Metadata = paragraph.Metadata,
 				Text = paragraph.Text,
@@ -356,7 +434,7 @@ public sealed partial class NotionRenderModelBuilder {
 
 	// The table of a table block, whose rows are the row blocks beneath it.
 	private Sphere10.Framework.Web.VisualRenderer.TableBlock MapTable(
-		ProjectionContext context, NotionObjectGraph graph, global::Notion.Client.TableBlock table, int depth
+		ProjectionContext context, NotionObjectGraph graph, LocalNotion.Core.TableBlock table, int depth
 	) {
 		// Only row blocks are rows, and a table without children is a line break in plain text.
 		var rows = table.HasChildren
@@ -367,13 +445,28 @@ public sealed partial class NotionRenderModelBuilder {
 			// Preserve the existing renderer's interpretation, independent of the API names.
 			FirstRowIsHeader = table.Table?.HasRowHeader ?? false,
 			FirstColumnIsHeader = table.Table?.HasColumnHeader ?? false,
+			ColumnWidths = MapColumnWidths(table.Table),
 			Rows = rows,
 			PlainTextOverride = table.HasChildren ? null : Environment.NewLine
 		};
 	}
 
+	// Notion's own application tells the width of each column, which the official API does not return. Notion stores a width only for
+	// a column its author resized and draws every other column at its default width, so once a table has one width each column gets
+	// one; otherwise a column without a width would shrink to its narrowest word beside the authored ones. A table without any width
+	// keeps none and is drawn as the theme draws tables.
+	private static int?[] MapColumnWidths(LocalNotion.Core.TableBlock.Info info) {
+		var authored = info?.Columns.ToEmptyIfNull().Select(column => column?.Width is { } width and > 0 ? (int?)Math.Round(width) : null).ToArray() ?? [];
+		if (!authored.Any(width => width.HasValue))
+			return [];
+		return Enumerable.Range(0, Math.Max(info.TableWidth, authored.Length)).Select(index => index < authored.Length && authored[index].HasValue ? authored[index] : NotionDefaultColumnWidth).ToArray();
+	}
+
+	// The width, in CSS pixels, at which Notion draws a table column that its author has not resized.
+	private const int NotionDefaultColumnWidth = 120;
+
 	// The node of a code block, which shows its code or, for an HTML block captioned {INJECT}, is the markup itself.
-	private VisualNode MapCode(ProjectionContext context, global::Notion.Client.CodeBlock blockValue) {
+	private VisualNode MapCode(ProjectionContext context, LocalNotion.Core.CodeBlock blockValue) {
 		// An HTML block whose caption is {INJECT} is written into the page as markup.
 		var code = Plain(blockValue.Code?.RichText);
 		if (blockValue.Code?.Language == "html" && Plain(blockValue.Code.Caption).Trim() == "{INJECT}")
@@ -454,7 +547,7 @@ public sealed partial class NotionRenderModelBuilder {
 		=> value == default ? null : new DateTimeOffset(value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value);
 
 	// The colour of the renderer that a Notion colour stands for.
-	private static Sphere10.Framework.Web.VisualRenderer.Color MapColor(global::Notion.Client.Color? colorValue) => MapColor(colorValue?.ToString());
+	private static Sphere10.Framework.Web.VisualRenderer.Color MapColor(Sphere10.Framework.Web.Notion.V1.Color? colorValue) => MapColor(colorValue?.ToString());
 
 	// The colour of the renderer by the name that Notion gives it, read without its underscores. A name that the renderer does not have is the default.
 	private static Sphere10.Framework.Web.VisualRenderer.Color MapColor(string colorValue)

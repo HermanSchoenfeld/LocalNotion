@@ -56,7 +56,19 @@ The generated website includes all panel contents as static HTML. Browser JavaSc
 
 The built-in `default` theme supplies the tab templates; CMS inherits them automatically. Tab styling and initialization are comment-separated sections of the existing `ln.css` and `ln.js`, so there are no additional tab CSS/JS requests or a separate tab theme. Online rendering uses those standard default-theme CDN assets; offline rendering emits local assets beneath `render-assets/`, which must be published with the HTML. Existing theme overlays can override `tabs.html` and `tab.html`, but must preserve their runtime and DOM hooks. See the renderer's [tabbed content reference](../../Framework/docs/visual-renderer/tabs.md) in a workspace checkout.
 
-This is a source-build capability as of 12 November 2026. An installed executable or public release must contain this updated client and renderer before it can import native tabs. The vendored SDK integrates upstream main while preserving the existing HTTP-client lifetime and JSON fixes; see [SDK provenance](../Notion.Client/UPSTREAM.md). The standard tab assets have been published to the Sphere10 CDN.
+Native tabs need Local Notion 1.7.0 or later. The Notion client of Sphere10 Framework, `Sphere10.Framework.Web.Notion`, reads the tab blocks, and the standard tab assets are on the Sphere10 CDN.
+
+## Database views and authored sizes
+
+A pull stores the views of a database with it, and each view's rows in Notion's order. `NotionRenderModelBuilder` translates them into the renderer's `DatabaseView` values: the layout, the columns with their widths, the rows or groups, the card of a gallery or board, the date columns of a calendar or timeline, the calculated categories and series of a chart, the place column of a map and the widgets of a dashboard. The renderer receives prepared values only. It never sees a Notion filter, a property ID or a view's query, and Local Notion never stores a renderer record. A database without stored views is one table, as before.
+
+The same translation carries what the private API recorded about a page: whether it is full width, in small text or in a serif or monospaced font, the width, height and alignment of images, videos, files and embeds, the visible part of the cover, the share of each column and the widths of table columns. Notion records a width only for a column its author resized, so once a table has one width, Local Notion gives each other column the 120 pixels at which Notion draws it; the table is then as wide as its columns and scrolls on a narrow screen. A page pulled without the `token_v2` cookie has none of these and takes the sizes of its theme.
+
+The `default` theme, which a backup renders with, shows the width of a page as Notion does: a full-width page fills the window, and a page of normal width is a column of 708 pixels. A page pulled without the cookie keeps the width of the theme. The `cms` theme sets its `page_full_width` token to `off`, so a website draws every page in the width of its theme whether or not its author made it full width. Small text and the font of a page show in both. See [Page width, text size and font](cms/customization.md#page-width-text-size-and-font). See [Database views](../README.md#database-views) for what each layout shows and when views are read again.
+
+The `default` theme supplies the view templates and CMS inherits them. Calendars, timelines, charts and maps are drawn by FullCalendar, Frappe Gantt, Chart.js and Leaflet, which ship in the `default` theme's `resources` folder with their licences. A page loads one only when it shows such a view, and every view has static HTML underneath, so a page reads in full without scripts. Online pages take the libraries from the theme's CDN directory and offline pages from `render-assets/`, like every other theme file. A map needs a tile service: the `default` theme names OpenStreetMap's for online pages in its `MapTileUrl` and `MapTileAttribution` tokens, which a site with more than light traffic should override in its own theme's `.config.json`. An offline page shows the places as a list. See the renderer's [database views reference](../../Framework/docs/visual-renderer/database-views.md) in a workspace checkout.
+
+The views look as they do in Notion, and CMS adds nothing of its own to them. A number is written in the format of its property, such as `$1,250.00` or `15%`, and a file whose name ends as an image does can be the thumbnail of a cell or the cover of a card. See [theme overrides](renderer-themes.md#database-view-cards).
 
 ## Mermaid code blocks
 
@@ -127,6 +139,9 @@ commercial Isotope, are listed in its
 [THIRD-PARTY-NOTICES.md](../LocalNotion.Core/CMS/Themes/THIRD-PARTY-NOTICES.md),
 which the build copies to `licenses/LocalNotion.Core/` with the Swup license under
 its `third-party` subfolder. Preserve that directory beside the renderer's.
+
+The same directory receives [ACKNOWLEDGEMENTS.md](../LocalNotion.Core/ACKNOWLEDGEMENTS.md),
+which thanks the projects that inspired LocalNotion's model of Notion.
 
 ## Building
 

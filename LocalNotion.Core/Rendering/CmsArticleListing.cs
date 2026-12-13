@@ -40,10 +40,10 @@ internal sealed class CmsArticleListing {
 		return Articles.Skip((pageNumber - 1) * PageSize).Take(PageSize).ToArray();
 	}
 
-	/// <summary>Puts articles in the order of every listing: explicit sequence, then newest creation time, then slug.</summary>
+	/// <summary>Puts articles in the order of every listing: their place in the first view of the CMS database, then newest creation time, then slug.</summary>
 	public static IEnumerable<CMSContentNode> Order(IEnumerable<CMSContentNode> articles)
 		=> articles
-			.OrderBy(node => node.Content.Select(page => page.CMSProperties.Sequence ?? int.MaxValue).DefaultIfEmpty(int.MaxValue).Min())
+			.OrderBy(node => node.Content.Select(page => page.Sequence ?? int.MaxValue).DefaultIfEmpty(int.MaxValue).Min())
 			// Editing artwork or metadata must not reshuffle articles whose sequence and creation time match.
 			.ThenByDescending(node => node.CreatedOn).ThenBy(node => node.Slug, StringComparer.Ordinal);
 }

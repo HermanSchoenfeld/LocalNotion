@@ -13,8 +13,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using AngleSharp.Html.Parser;
 using LocalNotion.Core;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 
@@ -106,7 +106,7 @@ public class CmsRenderModelBuilderTests {
 		if (nativeChild)
 			page.ParentResourceID = parent.ID;
 		var source = new Page { Id = page.ID };
-		var paragraph = new global::Notion.Client.ParagraphBlock {
+		var paragraph = new LocalNotion.Core.ParagraphBlock {
 			Id = Guid.NewGuid().ToString(),
 			Paragraph = new() { RichText = [Run("Independent destination body")] }
 		};
@@ -114,7 +114,7 @@ public class CmsRenderModelBuilderTests {
 		_repository.Objects.Create(paragraph);
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = source.Id, Children = [new() { ObjectID = paragraph.Id }] });
 		var internalId = Guid.NewGuid().ToString();
-		var setting = new global::Notion.Client.CodeBlock { Id = Guid.NewGuid().ToString(), Code = new() {
+		var setting = new LocalNotion.Core.CodeBlock { Id = Guid.NewGuid().ToString(), Code = new() {
 			Language = "plain text", Caption = [Run("embedded_page_themes")], RichText = [Run("h3_typed, h3_color_aux, h3_typed,,")]
 		} };
 		_repository.Objects.Create(setting);
@@ -329,7 +329,7 @@ public class CmsRenderModelBuilderTests {
 	private void SetInternal(CMSItem item, params (string Caption, string Themes)[] settings) {
 		// The caption of a block names the setting and its text lists the themes.
 		var internalId = Guid.NewGuid().ToString("D");
-		var blocks = settings.Select(setting => new global::Notion.Client.CodeBlock {
+		var blocks = settings.Select(setting => new LocalNotion.Core.CodeBlock {
 			Id = Guid.NewGuid().ToString("D"),
 			Code = new() { Language = "plain text", Caption = [Run(setting.Caption)], RichText = [Run(setting.Themes)] }
 		}).ToArray();
@@ -348,12 +348,12 @@ public class CmsRenderModelBuilderTests {
 		var pageId = Guid.NewGuid().ToString(idFormat);
 		var page = new LocalNotionPage {
 			ID = pageId, Name = title, Title = title, ParentResourceID = databaseId, Keywords = [],
-			CreatedOn = new DateTime(2026, 1, 1), LastEditedOn = new DateTime(2026, 1, 2)
+			CreatedOn = new DateTime(2026, 1, 1), LastEditedOn = new DateTime(2026, 1, 2), Sequence = sequence
 		};
 		_repository.Resources.Create(page);
 		page.CMSProperties = new CMSProperties {
 			PageType = CMSPageType.Page, CustomSlug = slug, Root = "Docs", Category1 = "Articles",
-			Status = CMSPageStatus.Published, Themes = [], Tags = [], Summary = "Article summary", Sequence = sequence
+			Status = CMSPageStatus.Published, Themes = [], Tags = [], Summary = "Article summary"
 		};
 		return page;
 	}

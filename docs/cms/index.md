@@ -10,7 +10,7 @@ This guide starts with everyday editing and a small complete website. It then ex
 
 One CMS database can supply the whole website. Each row is a Notion page: its properties describe its role and website location, while its body contains the words, pictures, columns and links visitors will see.
 
-Open a row to edit its content. Use the table to manage properties such as Type, Status, Themes and Sequence. A filtered database view makes this easier without creating another CMS or moving the underlying rows.
+Open a row to edit its content. Use the table to manage properties such as Type, Status and Themes. The order of the rows in the database's first view is the order the website gives them. A filtered database view in a later tab makes editing easier without creating another CMS or moving the underlying rows.
 
 ![A CMS database view showing the page's Sections and their editing properties.](assets/guide-editor-cms-table.jpg)
 <!-- /figure-row -->
@@ -20,7 +20,7 @@ Open a row to edit its content. Use the table to manage properties such as Type,
 | Responsibility | Where It Belongs |
 | --- | --- |
 | Content | Native Notion paragraphs, headings, lists, images, columns and child Pages. |
-| Website Structure | CMS Type, address fields, Sequence and native Page containment. |
+| Website Structure | CMS Type, address fields, the row order of the first view and native Page containment. |
 | Presentation | The selected base theme, compatible modifiers and reusable companion themes. |
 | Publication | Local Notion's download/render workflow and the configured web host. |
 
@@ -85,13 +85,13 @@ Keep framing rows **Published**: a Draft, QA or Hidden framing row frames no pag
 
 ### Add a Card Collection
 
-| Item | Type | Status | Root | Category1 | Sequence |
-| --- | --- | --- | --- | --- | ---: |
-| Design Service | Gallery | Published | Cards | Design | 10 |
-| Website Service | Gallery | Published | Cards | Build | 20 |
-| Design Article | Gallery | Published | Cards | Design | 30 |
+| Item | Type | Status | Root | Category1 |
+| --- | --- | --- | --- | --- |
+| Design Service | Gallery | Published | Cards | Design |
+| Website Service | Gallery | Published | Cards | Build |
+| Design Article | Gallery | Published | Cards | Design |
 
-Add a Summary, first Image and detail content to each row. Select `@UseFirstImageAsFeature` when that image should be preferred for the card. The collection is `/cards`; Website Service opens `/cards/website-service`. Gallery categories provide badges and filter values rather than extra URL levels.
+The cards appear in the order that these rows have in the database's first view. Add a Summary, first Image and detail content to each row. Select `@UseFirstImageAsFeature` when that image should be preferred for the card. The collection is `/cards`; Website Service opens `/cards/website-service`. Gallery categories provide badges and filter values rather than extra URL levels.
 
 Products, photographs, articles and team members can all be Gallery subjects. The subject does not change the component's behavior.
 
@@ -132,15 +132,15 @@ Leave **Custom Slug** blank for normal calculated routes. Use an override only f
 
 ### Compose a Longer Page from Sections
 
-Create Published Sections with the same base location and distinct Sequence values. For a `/studio` page:
+Create Published Sections with the same base location, and drag their rows into reading order in the database's first view. For a `/studio` page:
 
-| Item | Type | Root | Sequence |
-| --- | --- | --- | ---: |
-| Welcome | Section | Studio | 10 |
-| What We Do | Section | Studio | 20 |
-| Contact | Section | Studio | 30 |
+| Item | Type | Root |
+| --- | --- | --- |
+| Welcome | Section | Studio |
+| What We Do | Section | Studio |
+| Contact | Section | Studio |
 
-The Sections become one continuous route. Their titles supply Section anchors; they do not become three independent detail Pages. Leave space between Sequence values so another Section can be inserted at 15. Equal values do not establish a dependable editorial order.
+The Sections become one continuous route in the order of their rows. Their titles supply Section anchors; they do not become three independent detail Pages. To insert another Section later, create its row and drag it between the others in the first view. Chapter 4 gives the complete ordering rule.
 
 Keep one composition strategy at each route. Before replacing an ordinary Page with a Section group, move or retire the competing Page and regenerate the affected route.
 
@@ -166,6 +166,8 @@ A child of a Section uses the Section's base route, without its fragment, then a
 
 Native child Pages inherit their owner's publication, scheduling, Tags, authentication and category context. Their Summary is not simply copied. A child Page is not another CMS database row with its own independently editable Type and publication properties. Choose a separate CMS row when those controls must be independent.
 
+The rows of a database that a Page or Section shows are child Pages in the same sense. A row *Atlas* of a database *Projects* on `/portfolio` becomes `/portfolio/projects/atlas`. [Databases on a page](routing.md#databases-on-a-page) has the rules, including linked databases.
+
 ### Keep Links and Containment Consistent
 
 <!-- figure-row: ai-detail-current -->
@@ -181,20 +183,32 @@ Keep the child link in the intended position in the parent body, use one native 
 
 Article collections use the same CMS hierarchy to provide category listings and standalone article pages. Large listings are split into generated static documents, selected through query URLs such as `/articles?page=2`; article slugs remain independent of listing position. See [Article collections and static pagination](articles.md) for authoring, ordering and hosting requirements.
 
-Create focused views of the same CMS database. Views are editing tools; they do not publish, hide, reparent or reorder website content by themselves.
+Create focused views of the same CMS database. Views are editing tools that do not publish, hide or reparent website content. The first view is the exception, because the order of its rows is the order the website uses. Keep the focused views in the tabs after it.
 
-| View | Filter and Order |
+| View | Filter |
 | --- | --- |
-| A Page's Sections | Type is Section **AND** the exact address fields defining that base route; sort by Sequence ascending. |
+| A Page's Sections | Type is Section **AND** the exact address fields defining that base route. |
 | Independent Pages | Type is Page, optionally restricted to the intended branch. |
-| Gallery Cards | Type is Gallery and Root is the intended collection; sort by Sequence. |
+| Gallery Cards | Type is Gallery and Root is the intended collection. |
 | Shared Framing | Type is Header **OR** NavBar **OR** Footer; optionally restrict its route. |
 | Customization | Type is Internal. |
 | Ready to Review | Status is QA, with useful address and edit columns visible. |
 
 For a Services editing view, show its overview Section rows rather than every row whose name contains “Services.” Use exact Type and address conditions. Give independently authored detail-page Sections their own view when they belong to another route. Native child Pages remain within their owning content rather than becoming duplicate CMS rows.
 
-Keep an unfiltered administrative view. Hide irrelevant columns in routine views instead of renaming or removing required properties. Show Item, Type, Status, Themes and Sequence when arranging a Section group.
+Keep an unfiltered administrative view as the first view. Hide irrelevant columns in routine views instead of renaming or removing required properties. Show Item, Type, Status, Themes and the address fields in the first view when arranging a Section group.
+
+### Set the Order in the First View
+
+The order of rows on the website is the order of the rows in the first view of the CMS database, which is its leftmost tab in Notion. Arrange that view by dragging rows into place or by giving the view a sort. The other views of the database do not affect the website's order, however they are sorted.
+
+Every pull reads that order from Notion and records each row's place. Sections at the same page location join in that order. Gallery cards, child nodes and the pages within a Library topic follow it too. An article listing sorts by place in the first view, then by newest creation time, and settles a remaining tie by address. A page made of Sections takes the place of its first Section, so the cards of such pages, product pages for example, stand in the order of their first Sections. A Header, NavBar, Footer or Internal row gives its address no place: a topic that holds only such a row stays in the order of its address.
+
+A row that the first view filters out has no place. It comes after the rows that have one, newest created first. A first view that sets the order must therefore not filter rows away, so keep routine filtered views in later tabs.
+
+Every pull notices a dragged row, a fast pull (`--fast`) included.
+
+A CMS database made by an earlier version can still have a **Sequence** number column. It keeps working, because Local Notion ignores the column, and the column can be deleted in Notion.
 
 Ordinary Page, Section and Gallery content requires **Published** and no future **Publish On** date. The date is evaluated against UTC during generation. Draft, QA and Hidden do not publish ordinary content. A scheduled or Hidden change takes effect only after the next completed download, render and publication cycle.
 
@@ -506,7 +520,6 @@ A Gallery contains **cards**. Their subject might be products, photographs, arti
 | **Publish On** | Date | Optional earliest publication time, evaluated against UTC when the website is generated. |
 | **Themes** | Multi-select | Choose supported appearance treatments for this row's content or component. Empty is a useful starting point. |
 | **Custom Slug** | Text | An exceptional address override. Leave it blank for normal routes; use `/` for a simple Page homepage. |
-| **Sequence** | Number | Set a clear reading order with distinct whole numbers such as 10, 20 and 30. |
 | **Root** | Text | The first part of the normal website hierarchy. For Gallery rows it groups the collection. |
 | **Category1** | Text | The next ordinary hierarchy level. For a Gallery row it supplies a card category/filter label. |
 | **Category2** | Text | The next level or an additional Gallery label. Fill ordinary hierarchy fields consecutively. |

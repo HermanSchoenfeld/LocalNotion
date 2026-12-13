@@ -12,8 +12,9 @@ using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core;
 
@@ -24,7 +25,7 @@ namespace LocalNotion.Core;
 public sealed class CMSDatabaseTemplate {
 
 	/// <summary>How many properties a CMS database has.</summary>
-	public const int PropertyCount = 21;
+	public const int PropertyCount = 20;
 
 	/// <summary>How many choices a request to Notion may name for one property.</summary>
 	public const int MaximumOptionsPerRequest = 100;
@@ -35,20 +36,20 @@ public sealed class CMSDatabaseTemplate {
 	/// <summary>The status of the temporary row that adds choices, which keeps it unpublished.</summary>
 	internal const string SetupPageStatus = "Hidden";
 
-	public DatabasesCreateRequest CreateRequest(Guid parentPageID, string title) {
+	public V1.DatabasesCreateRequest CreateRequest(Guid parentPageID, string title) {
 		Guard.Argument(parentPageID != Guid.Empty, nameof(parentPageID), "A non-empty parent page ID is required.");
 		Guard.ArgumentNotNullOrWhitespace(title, nameof(title));
 		Guard.ArgumentLTE(title.Length, 2000, nameof(title), "The database title must contain no more than 2000 characters.");
-		return new DatabasesCreateRequest {
-			Parent = new PageParentOfDatabaseRequest { PageId = parentPageID.ToString("D") },
-			Title = new List<RichTextBaseInput> { new RichTextTextInput { Text = new Text { Content = title } } },
+		return new V1.DatabasesCreateRequest {
+			Parent = new V1.PageParentOfDatabaseRequest { PageId = parentPageID.ToString("D") },
+			Title = new List<V1.RichTextBaseInput> { new V1.RichTextTextInput { Text = new V1.Text { Content = title } } },
 			IsInline = false,
-			InitialDataSource = new InitialDataSourceRequest { Properties = CreateInitialProperties() }
+			InitialDataSource = new V1.InitialDataSourceRequest { Properties = CreateInitialProperties() }
 		};
 	}
 
 	/// <summary>The properties as a schema request may add them, with the first choices of the longer lists.</summary>
-	public Dictionary<string, DataSourcePropertyConfigRequest> CreateInitialProperties() {
+	public Dictionary<string, V1.DataSourcePropertyConfigRequest> CreateInitialProperties() {
 		// Notion caps schema option arrays at 100; the remaining presets are added through a temporary page.
 		var properties = CreateProperties();
 		foreach (var property in properties.Values.Where(x => x.Type == "multi_select")) {
@@ -58,18 +59,18 @@ public sealed class CMSDatabaseTemplate {
 		return properties;
 	}
 
-	public Dictionary<string, DataSourcePropertyConfigRequest> CreateProperties() {
+	public Dictionary<string, V1.DataSourcePropertyConfigRequest> CreateProperties() {
 		// Read on demand so non-CMS commands do not initialize or retain the template.
 		using var stream = typeof(CMSDatabaseTemplate).Assembly.GetManifestResourceStream("LocalNotion.Core.CMS.BlankCMSDatabase.json");
 		Guard.Ensure(stream != null, "The embedded CMS database template is missing.");
 		using var reader = new StreamReader(stream);
-		var properties = JsonConvert.DeserializeObject<Dictionary<string, DataSourcePropertyConfigRequest>>(reader.ReadToEnd());
+		var properties = JsonConvert.DeserializeObject<Dictionary<string, V1.DataSourcePropertyConfigRequest>>(reader.ReadToEnd());
 		Guard.Ensure(properties != null && properties.Count == PropertyCount, "The embedded CMS database template is invalid.");
 		return properties;
 	}
 
-	public Dictionary<string, PropertyValue>[] CreateOverflowBatches() {
-		var batches = new List<Dictionary<string, PropertyValue>>();
+	public Dictionary<string, V1.PropertyValue>[] CreateOverflowBatches() {
+		var batches = new List<Dictionary<string, V1.PropertyValue>>();
 		foreach (var property in CreateProperties().Where(x => x.Value.Type == "multi_select")) {
 			var options = GetOptions(property.Value);
 			for (var offset = MaximumOptionsPerRequest; offset < options.Length; offset += MaximumOptionsPerRequest)
@@ -79,7 +80,7 @@ public sealed class CMSDatabaseTemplate {
 	}
 
 	/// <summary>The selections that add the missing choices of a database's multi-select properties, one request each.</summary>
-	public Dictionary<string, PropertyValue>[] CreateOptionBatches(CMSDatabaseDifferences differences, DataSource dataSource) {
+	public Dictionary<string, V1.PropertyValue>[] CreateOptionBatches(CMSDatabaseDifferences differences, DataSource dataSource) {
 		// The presets keep their order and color.
 		var presets = CreateProperties();
 		return differences.MissingOptions
@@ -168,10 +169,10 @@ public sealed class CMSDatabaseTemplate {
 	}
 
 	/// <summary>The preset choices of a property, or none when it has no choices.</summary>
-	internal static SelectOption[] GetOptions(DataSourcePropertyConfigRequest property)
+	internal static V1.SelectOption[] GetOptions(V1.DataSourcePropertyConfigRequest property)
 		=> property.Type is "select" or "multi_select"
-			? ((JObject)property.AdditionalData[property.Type])["options"].ToObject<SelectOption[]>()
-			: Array.Empty<SelectOption>();
+			? ((JObject)property.AdditionalData[property.Type])["options"].ToObject<V1.SelectOption[]>()
+			: Array.Empty<V1.SelectOption>();
 
 	/// <summary>Whether a row of a database can be kept unpublished by its role and status.</summary>
 	internal static bool AcceptsSetupPage(DataSource dataSource)
@@ -190,6 +191,6 @@ public sealed class CMSDatabaseTemplate {
 			_ => null
 		} ?? []).Select(option => option.Name).ToArray();
 
-	private static Dictionary<string, PropertyValue> CreateSelection(string property, IEnumerable<SelectOption> options)
-		=> new() { [property] = new MultiSelectPropertyValue { MultiSelect = options.ToList() } };
+	private static Dictionary<string, V1.PropertyValue> CreateSelection(string property, IEnumerable<V1.SelectOption> options)
+		=> new() { [property] = new V1.MultiSelectPropertyValue { MultiSelect = options.ToList() } };
 }

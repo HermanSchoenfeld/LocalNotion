@@ -29,6 +29,14 @@ That is a token value, not a body paragraph. Preserve existing head content and 
 
 Internal bypasses ordinary publication gating, and its own Tags/Summary are cleared. Put `@HideInternal` on ordinary content that should omit it.
 
+## Page width, text size and font
+
+Notion lets an author make a page full width, set it in small text and give it a serif or monospaced font. A pull stores these when it reads the [private API](publishing.md#notions-private-api); without the `token_v2` cookie Local Notion cannot know them.
+
+A website keeps one width. The `cms` theme sets its configuration token `page_full_width` to `off`, so a page looks the same whether or not it is full width in Notion. Small text and the font of a page are shown, on a page and on a section alike.
+
+A backup, which renders with the `default` theme, shows a full-width page as wide as the window and a page of normal width as a column of 708 pixels, as Notion does. A page pulled without the cookie keeps the width of the theme.
+
 ## Site navigation
 
 Online CMS pages move between the pages of the site without a full page load. A link to another page fetches that page in the background with [Swup](https://swup.js.org) and swaps its menu and content into the open document: the content fades out and in, a thin bar at the top shows a page that takes a while, and a page under the pointer is fetched before it is clicked. The browser keeps the scripts, styles and fonts it has loaded. Back and forward restore the scroll position, the title and head follow the page, and screen readers announce the new page. The fade preloader of the `cms` theme shows only on the first page that a visitor opens.

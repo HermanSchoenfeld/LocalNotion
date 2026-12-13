@@ -11,8 +11,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
@@ -42,7 +42,7 @@ public class MentionCompatibilityTests {
 			  }] }
 			}
 			""");
-		var mention = (RichTextMention)((Notion.Client.ParagraphBlock)block).Paragraph.RichText.Single();
+		var mention = (RichTextMention)((LocalNotion.Core.ParagraphBlock)block).Paragraph.RichText.Single();
 		Assert.That(mention.Mention.GetObjectID(), Is.Null, "An external mention is not a Notion object to fetch.");
 
 		var resource = new LocalNotionPage { ID = Guid.NewGuid().ToString(), Name = "mentions", Title = "Mentions" };

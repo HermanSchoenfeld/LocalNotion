@@ -2,9 +2,11 @@
 
 Keep canonical names and types exactly as listed. Notion views can hide or reorder columns without changing the schema.
 
-All twenty-one columns are created by `cms --add`. `cms --fix` adds the ones an existing database lacks. Structural detection retains the existing nineteen required names, with Authentication and Keywords optional, and explicitly checks Themes as multi-select and Sequence as number. Parsing expects compatible canonical types for the other fields too. Existing CMS databases do not have to add Keywords to keep working.
+All twenty columns are created by `cms --add`. `cms --fix` adds the ones an existing database lacks. Structural detection requires eighteen names, with Authentication and Keywords optional, and explicitly checks Themes as multi-select. Parsing expects compatible canonical types for the other fields too. Existing CMS databases do not have to add Keywords to keep working.
 
-## All twenty-one properties
+The schema has no ordering column, because row order comes from the [first view](index.md#set-the-order-in-the-first-view) of the database. An existing CMS database that still has a Sequence number column keeps working. The column is ignored and can be deleted in Notion.
+
+## All twenty properties
 
 | Property | Exact Notion type | Purpose and normal use |
 | --- | --- | --- |
@@ -14,7 +16,6 @@ All twenty-one columns are created by `cms --add`. `cms --fix` adds the ones an 
 | Publish On | `date` | Optional earliest publication time, compared with UTC. |
 | Themes | `multi_select` | Render overrides; empty selection uses applicable defaults. |
 | Custom Slug | `rich_text` | Optional normalized route override; `/` explicitly selects home for a Page. |
-| Sequence | `number` | Ordering value converted to an integer; use distinct whole numbers. |
 | Root | `rich_text` | First hierarchy component; blank means root level. |
 | Category1 | `rich_text` | Next component after Root. |
 | Category2 | `rich_text` | Next component after Category1. |

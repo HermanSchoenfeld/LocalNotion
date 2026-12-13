@@ -12,8 +12,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core;
 
@@ -21,16 +22,17 @@ namespace LocalNotion.Core;
 /// Completes the schema of an existing CMS database. It adds the properties and choices that are missing and changes nothing the database has.
 /// A property of another type, a title with another name and everything else that would change content is left to the owner and reported.
 /// </summary>
+/// <remarks>Requests are those of the official API's client. What Notion returns is read as Local Notion's model.</remarks>
 public sealed class CMSDatabaseRepairer {
 
-	private readonly INotionClient _client;
+	private readonly V1.INotionClient _client;
 
 	private readonly CMSDatabaseTemplate _template;
 
 	private readonly TimeSpan _requestInterval;
 
 	/// <summary>Creates a repairer with the spacing that Notion's rate limit asks for.</summary>
-	public CMSDatabaseRepairer(INotionClient client)
+	public CMSDatabaseRepairer(V1.INotionClient client)
 		: this(client, new CMSDatabaseTemplate()) {
 	}
 
@@ -38,7 +40,7 @@ public sealed class CMSDatabaseRepairer {
 	/// <param name="client">The client of the integration that may update the database.</param>
 	/// <param name="template">What a CMS database consists of.</param>
 	/// <param name="requestInterval">The pause before each request.</param>
-	public CMSDatabaseRepairer(INotionClient client, CMSDatabaseTemplate template, TimeSpan? requestInterval = null) {
+	public CMSDatabaseRepairer(V1.INotionClient client, CMSDatabaseTemplate template, TimeSpan? requestInterval = null) {
 		Guard.ArgumentNotNull(client, nameof(client));
 		Guard.ArgumentNotNull(template, nameof(template));
 		Guard.Argument(!requestInterval.HasValue || requestInterval.Value >= TimeSpan.Zero, nameof(requestInterval), "Request spacing must not be negative.");
@@ -62,7 +64,7 @@ public sealed class CMSDatabaseRepairer {
 		var changes = CreateSchemaChanges(dataSource, before);
 		if (changes.Count > 0) {
 			await Task.Delay(_requestInterval, cancellationToken);
-			await _client.RestClient.PatchAsync<DataSource>(
+			await _client.PatchAsync<V1.DataSource>(
 				"/v1/data_sources/" + dataSourceID,
 				new Dictionary<string, object> { ["properties"] = changes },
 				cancellationToken: cancellationToken
@@ -88,7 +90,8 @@ public sealed class CMSDatabaseRepairer {
 	private async Task<DataSource> RetrieveAsync(string dataSourceID, CancellationToken cancellationToken) {
 		// Space the request like the others.
 		await Task.Delay(_requestInterval, cancellationToken);
-		return await _client.DataSources.RetrieveAsync(new RetrieveDataSourceRequest { DataSourceId = dataSourceID }, cancellationToken);
+		var retrieved = await _client.DataSources.RetrieveAsync(new V1.RetrieveDataSourceRequest { DataSourceId = dataSourceID }, cancellationToken);
+		return V1ObjectReader.Read<DataSource>(retrieved);
 	}
 
 	private Dictionary<string, object> CreateSchemaChanges(DataSource dataSource, CMSDatabaseDifferences differences) {

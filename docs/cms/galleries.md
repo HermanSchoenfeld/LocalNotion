@@ -18,13 +18,13 @@ Changing a Notion database view to its gallery layout does not choose the Local 
 
 Create these rows in your CMS:
 
-| Item | Type | Status | Root | Category1 | Sequence |
-| --- | --- | --- | --- | --- | ---: |
-| Design service | Gallery | Published | Cards | Design | 10 |
-| Website service | Gallery | Published | Cards | Build | 20 |
-| Design article | Gallery | Published | Cards | Design | 30 |
+| Item | Type | Status | Root | Category1 |
+| --- | --- | --- | --- | --- |
+| Design service | Gallery | Published | Cards | Design |
+| Website service | Gallery | Published | Cards | Build |
+| Design article | Gallery | Published | Cards | Design |
 
-For this example, leave Custom Slug and Category2–Category5 blank. Keep **Root** identical for entries in the same collection.
+For this example, leave Custom Slug and Category2–Category5 blank. Keep **Root** identical for entries in the same collection. The cards appear in the order that their rows have in the CMS database's first view, its leftmost tab in Notion, so drag the rows into the order you want there.
 
 1. Add a short **Summary** to each record describing its detail-page content rather than repeating the title.
 2. Open each row and add an Image block, an introductory paragraph and the content for the page behind the card.

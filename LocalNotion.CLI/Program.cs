@@ -8,9 +8,11 @@
 
 using System.Text;
 using LocalNotion.Core;
-using Notion.Client;
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
+using Sphere10.Framework.Web.Notion;
+using V1 = Sphere10.Framework.Web.Notion.V1;
+using V3 = Sphere10.Framework.Web.Notion.V3;
 
 namespace LocalNotion.CLI;
 
@@ -19,6 +21,24 @@ public static partial class Program {
 
 	private const string LinuxNGinxReloadCommand = "systemctl reload nginx";
 	private const string WinNGinxReloadCommand = "nginx -s reload";
+
+	/// <summary>What Local Notion cannot learn of a workspace without a <c>token_v2</c>, as its warning tells it.</summary>
+	public const string TokenV2MissingFeatures =
+		"Without it Local Notion reads Notion's official API alone and cannot glean a lot of what Notion shows: whether a page is full width, " +
+		"in small text or in another font, where a page cover and a card cover were moved to, the sizes that images, videos, embeds and table " +
+		"columns were dragged to, wrapped code, the title, description and picture of a bookmark, and the order and hiding of board groups with " +
+		"the order rows were dragged into. A fast pull also finds an edit only once Notion's search lists it.";
+
+	/// <summary>How a person gets the <c>token_v2</c> of their Notion account, and what it grants.</summary>
+	public const string TokenV2HowToGet =
+		"To get it, sign in to https://www.notion.so in a browser, open the developer tools (F12) and copy the value of the cookie named token_v2 " +
+		"(Chrome and Edge: Application > Cookies > https://www.notion.so; Firefox: Storage > Cookies). It grants that user's whole account and " +
+		"stops working when the user signs out.";
+
+	// The console that a missing token is asked for through, and whether the person at it already went on without a token, which a
+	// sync must not ask again at every poll.
+	private static ITokenV2Console _tokenV2Console;
+	private static bool _tokenV2Declined;
 
 	private static CancellationTokenSource CancelProgram { get; } = new CancellationTokenSource();
 
@@ -110,21 +130,76 @@ public static partial class Program {
 	private static string GetDefaultRepoFolder()
 		=> System.IO.Path.Combine(Environment.CurrentDirectory);
 
-	private static string ResolveNotionApiKey(string explicitKey, string repositoryKey = null) {
-		// A key that the command line gives wins.
-		if (!string.IsNullOrWhiteSpace(explicitKey))
-			return explicitKey;
+	private static string ResolveNotionApiKey(string explicitKey, string repositoryKey = null)
+		=> ResolveSecret(explicitKey, "NOTION_API_KEY_FILE", repositoryKey);
 
-		// Then comes the key in the file that NOTION_API_KEY_FILE names.
-		var secretPath = Environment.GetEnvironmentVariable("NOTION_API_KEY_FILE");
+	// The token_v2 cookie that opens Notion's private API to a pull. Null leaves a pull to the official API alone.
+	private static string ResolveNotionTokenV2(string explicitToken, string repositoryToken = null)
+		=> ResolveSecret(explicitToken, "NOTION_TOKEN_V2_FILE", repositoryToken);
+
+	/// <summary>
+	/// The console that a pull asks for a missing <c>token_v2</c> through. Null, the default, is the console of the process, which
+	/// asks only when a person can answer: its input and its output are not redirected.
+	/// </summary>
+	public static ITokenV2Console TokenV2Console {
+		get => _tokenV2Console;
+		set {
+			// Another console has not been asked yet.
+			_tokenV2Console = value;
+			_tokenV2Declined = false;
+		}
+	}
+
+	/// <summary>
+	/// Complains that a pull, or the set-up of a repository, has no <c>token_v2</c> and asks for it at the console. A token that is given is
+	/// kept in the repository, which the caller saves. Without an answer the command goes on with the official API alone.
+	/// </summary>
+	/// <param name="repository">The repository that keeps the token.</param>
+	/// <param name="logger">Receives the complaint.</param>
+	/// <param name="console">The console to ask through, or null for the console of the process.</param>
+	/// <returns>The token, or null when none was given.</returns>
+	public static string RequestNotionTokenV2(ILocalNotionRepository repository, ILogger logger, ITokenV2Console console = null) {
+		// Say every way of giving the token, what cannot be read without it and how to get it.
+		logger.Warning(
+			"No token_v2 was supplied by --token-v2, NOTION_TOKEN_V2_FILE, or the repository (notion_token_v2 in registry.json). " +
+			TokenV2MissingFeatures + " " + TokenV2HowToGet
+		);
+
+		// Ask once, and only a person.
+		console ??= new ProcessTokenV2Console();
+		if (_tokenV2Declined || !console.CanAsk)
+			return null;
+		var token = console.Ask(
+			"Paste the token_v2 cookie of a signed-in Notion user, then press Enter. It is kept in this repository's registry.json. " +
+			"Press Enter alone to go on without it: "
+		).ToNullWhenWhitespace()?.Trim().Trim('"');
+		if (token is null) {
+			_tokenV2Declined = true;
+			logger.Warning("Going on without token_v2.");
+			return null;
+		}
+
+		// The pull saves the repository at its end, and the token with it.
+		repository.UpdateNotionTokenV2(token);
+		logger.Info("The token_v2 is kept in the repository.");
+		return token;
+	}
+
+	private static string ResolveSecret(string explicitSecret, string fileVariable, string repositorySecret) {
+		// A secret that the command line gives wins.
+		if (!string.IsNullOrWhiteSpace(explicitSecret))
+			return explicitSecret;
+
+		// Then comes the secret in the file that the environment variable names.
+		var secretPath = Environment.GetEnvironmentVariable(fileVariable);
 		if (!string.IsNullOrWhiteSpace(secretPath) && File.Exists(secretPath)) {
 			var secret = File.ReadAllText(secretPath).Trim();
 			if (!string.IsNullOrWhiteSpace(secret))
 				return secret;
 		}
 
-		// Otherwise the repository's key, which may be absent.
-		return repositoryKey;
+		// Otherwise the repository's secret, which may be absent.
+		return repositorySecret;
 	}
 
 	private static string ToFullPath(string userEnteredPath) {
@@ -133,17 +208,40 @@ public static partial class Program {
 		return Path.GetFullPath(userEnteredPath, Environment.CurrentDirectory);
 	}
 
-	// Sends each request once, so that cms --add never creates twice.
-	private static INotionClient CreateNotionClient(string apiKey)
-		=> NotionClientFactory.Create(new ClientOptions { AuthToken = apiKey });
+	// Sends each request once, so that cms --add never creates twice. A request that Notion never answers fails as a timeout, which a
+	// time limit of the HTTP client alone would report as a cancellation.
+	private static V1.INotionClient CreateNotionClient(string apiKey)
+		=> new V1.NotionClient(new V1.NotionClientOptions { AuthToken = apiKey, RequestTimeout = TimeSpan.FromSeconds(90) });
 
-	// Sends requests under the retry policy of a pull, each with a timeout of thirty seconds.
-	private static INotionClient CreateRetryingNotionClient(string apiKey, ILogger logger)
-		=> NotionClientFactory.Create(new ClientOptions {
-			AuthToken = apiKey,
-			RetryPolicy = new NotionRetryPolicy(logger),
-			RequestTimeout = TimeSpan.FromSeconds(30)
-		});
+	// The options of a client of the official API that sends requests under the retry policy of a pull, each with a timeout of thirty seconds.
+	private static V1.NotionClientOptions RetryingClientOptions(string apiKey, ILogger logger)
+		=> new() { AuthToken = apiKey, RetryPolicy = new NotionRetryPolicy(logger), RequestTimeout = TimeSpan.FromSeconds(30) };
+
+	// Sends requests under the retry policy of a pull, for a command that changes Notion in steps it can repeat.
+	private static V1.INotionClient CreateRetryingNotionClient(string apiKey, ILogger logger) => new V1.NotionClient(RetryingClientOptions(apiKey, logger));
+
+	/// <summary>
+	/// Creates what a pull or a listing reads Notion through: the official API, and the private API as well when there is a token for it.
+	/// Both send their requests under the retry policy of a pull, each with a timeout of thirty seconds, and end with the gateway.
+	/// </summary>
+	/// <param name="apiKey">The API key of the integration.</param>
+	/// <param name="tokenV2">The <c>token_v2</c> cookie of a Notion user, or null or blank to read the official API alone.</param>
+	/// <param name="logger">Receives what the clients and the gateway report.</param>
+	public static INotionGateway CreateNotionGateway(string apiKey, string tokenV2, ILogger logger)
+		=> new NotionGateway(
+			new NotionApi(
+				new NotionApiOptions {
+					V1 = RetryingClientOptions(apiKey, logger),
+					V3 = new V3.NotionClientOptions {
+						TokenV2 = tokenV2.ToNullWhenWhitespace(),
+						RetryPolicy = new NotionRetryPolicy(logger),
+						RequestTimeout = TimeSpan.FromSeconds(30)
+					}
+				}
+			),
+			logger,
+			true
+		);
 
 	private static async Task<ILocalNotionRepository> OpenRepository(string path, ILogger logger = null)
 		=> await LocalNotionRepository.Open(path, logger);

@@ -17,8 +17,6 @@
 !LocalNotion.CLI/**
 !LocalNotion.Core/
 !LocalNotion.Core/**
-!Notion.Client/
-!Notion.Client/**
 !docker/
 !docker/entrypoint.sh
 **/bin/

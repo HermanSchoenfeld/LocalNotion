@@ -8,8 +8,8 @@
 
 using LocalNotion.Core;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
 using Sphere10.Framework;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.CLI;
 
@@ -26,7 +26,7 @@ public static partial class Program {
 	public static async Task<int> ExecuteCreateCMSCommandAsync(
 		CreateCMSCommandArguments arguments,
 		CancellationToken cancellationToken,
-		Func<string, INotionClient> clientFactory
+		Func<string, V1.INotionClient> clientFactory
 	) {
 		// Refuse a parent that is no page identifier and a title of an unusable length before anything is sent.
 		Guard.ArgumentNotNull(arguments, nameof(arguments));
@@ -62,7 +62,7 @@ public static partial class Program {
 			}
 
 			// Create the database. An answer without a usable identifier cannot be reported as a database.
-			var client = clientFactory(apiKey);
+			using var client = clientFactory(apiKey);
 			creationRequested = true;
 			var database = await new CMSDatabaseCreator(client).CreateAsync(parentPageID, arguments.Title, cancellationToken);
 			if (database == null || !Guid.TryParse(database.Id, out var databaseID) || databaseID == Guid.Empty) {
@@ -102,7 +102,7 @@ public static partial class Program {
 		} catch (OperationCanceledException) {
 			consoleLogger.Warning("CMS creation cancelled. Check the parent page before retrying if a request was sent; it may have completed in Notion.");
 			return Constants.ERRORCODE_CANCELLED;
-		} catch (NotionApiException error) {
+		} catch (V1.NotionApiException error) {
 			// API messages may echo input. Keep authentication data and raw responses out of output/logs.
 			var guidance = (int)error.StatusCode switch {
 				401 => "Check the selected integration API key; Notion did not accept it.",
@@ -138,7 +138,7 @@ public static partial class Program {
 	public static async Task<int> ExecuteCMSCommandAsync(
 		CMSCommandArguments arguments,
 		CancellationToken cancellationToken,
-		Func<string, INotionClient> clientFactory = null
+		Func<string, V1.INotionClient> clientFactory = null
 	) {
 		// One command does one thing, and each option belongs to its action.
 		Guard.ArgumentNotNull(arguments, nameof(arguments));
@@ -176,7 +176,7 @@ public static partial class Program {
 		}
 	}
 
-	private static Task<int> ExecuteAddCMSAsync(CMSCommandArguments arguments, CancellationToken cancellationToken, Func<string, INotionClient> clientFactory) {
+	private static Task<int> ExecuteAddCMSAsync(CMSCommandArguments arguments, CancellationToken cancellationToken, Func<string, V1.INotionClient> clientFactory) {
 		// The repository is only a source of the API key, and need not exist unless it was asked for.
 		var path = arguments.Path ?? GetDefaultRepoFolder();
 		var creation = new CreateCMSCommandArguments {
@@ -254,7 +254,7 @@ public static partial class Program {
 		CMSCommandArguments arguments,
 		string database,
 		CancellationToken cancellationToken,
-		Func<string, INotionClient> clientFactory
+		Func<string, V1.INotionClient> clientFactory
 	) {
 		// Read the registration and the credentials only. Opening a repository can deploy themes and is unnecessary here.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
@@ -274,7 +274,7 @@ public static partial class Program {
 			}
 
 			// Add what is missing, and name what is left.
-			var client = clientFactory?.Invoke(apiKey) ?? CreateRetryingNotionClient(apiKey, consoleLogger);
+			using var client = clientFactory?.Invoke(apiKey) ?? CreateRetryingNotionClient(apiKey, consoleLogger);
 			var repair = await new CMSDatabaseRepairer(client).RepairAsync(Guid.Parse(database), cancellationToken);
 			foreach (var property in repair.Added.MissingProperties)
 				consoleLogger.Info($"Added property '{property}'");
@@ -300,7 +300,7 @@ public static partial class Program {
 					? "The temporary setup row was moved to the trash."
 					: $"Move the temporary Hidden setup row to the trash: https://www.notion.so/{error.SetupPageID:N}");
 			return error.InnerException is OperationCanceledException ? Constants.ERRORCODE_CANCELLED : Constants.ERRORCODE_FAIL;
-		} catch (NotionApiException error) {
+		} catch (V1.NotionApiException error) {
 			// API messages may echo input. Keep authentication data and raw responses out of output and logs.
 			var guidance = (int)error.StatusCode switch {
 				401 => "Check the selected integration API key; Notion did not accept it.",

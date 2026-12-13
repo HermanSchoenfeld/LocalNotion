@@ -6,7 +6,6 @@
 //
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
-using Notion.Client;
 
 namespace LocalNotion.Core;
 
@@ -16,8 +15,8 @@ namespace LocalNotion.Core;
 /// </summary>
 public class StandardSyncOrchestrator : SyncOrchestratorBase {
 
-	public StandardSyncOrchestrator(INotionClient notionClient, ILocalNotionRepository repository, IBookmarkBuilder bookmarkBuilder = null)
-		: base(notionClient, repository, bookmarkBuilder) {
+	public StandardSyncOrchestrator(INotionGateway notion, ILocalNotionRepository repository, IBookmarkBuilder bookmarkBuilder = null)
+		: base(notion, repository, bookmarkBuilder) {
 	}
 
 	/// <inheritdoc />

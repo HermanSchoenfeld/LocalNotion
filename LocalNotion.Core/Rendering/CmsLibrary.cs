@@ -43,7 +43,7 @@ internal sealed class CmsLibrary {
 		// A page inside a page is where the outermost of those pages is.
 		var owner = node;
 		while (owner.IsInsidePage)
-			owner = owner.Parent;
+			owner = owner.Holder;
 
 		// The library is the topmost of the library branches above the node. The website's own root is none of them, because it has no listing.
 		var top = owner.Type == CMSContentType.Library ? owner : owner.IsLibraryPage ? owner.Parent : null;
@@ -63,7 +63,7 @@ internal sealed class CmsLibrary {
 
 	/// <summary>The pages directly inside a page of the library, in the order of the website's hierarchy.</summary>
 	public CMSContentNode[] GetInsidePages(CMSContentNode page)
-		=> page.Children.Where(child => child.IsInsidePage).ToArray();
+		=> page.DirectInsidePages.ToArray();
 
 	/// <summary>The number of articles inside the library or one of its topics, at every depth. A page inside an article is part of that article.</summary>
 	public int CountPages(CMSContentNode topic)

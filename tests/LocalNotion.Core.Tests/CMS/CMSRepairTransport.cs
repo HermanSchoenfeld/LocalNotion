@@ -15,7 +15,8 @@ using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
-using Notion.Client;
+using Sphere10.Framework.Web.Notion.V1;
+using V1 = Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -23,7 +24,7 @@ namespace LocalNotion.Core.Tests;
 /// An existing database in Notion. Like Notion it keeps only the choices that a schema request names, takes at most 100 of them, refuses a second
 /// title, adds a choice that a row selects and matches names without regard to case and surrounding spaces.
 /// </summary>
-public sealed class CMSRepairTransport : IRestClient {
+public sealed class CMSRepairTransport : NotionFixtureTransport {
 
 	private const string DataSourceID = "2c488c62-d537-4b8f-898d-d6484f9476b9";
 
@@ -92,51 +93,21 @@ public sealed class CMSRepairTransport : IRestClient {
 	public void SetProperty(string name, string type, JObject configuration = null)
 		=> Schema[name] = new JObject { ["id"] = NewID(), ["name"] = name, ["type"] = type, [type] = configuration ?? new JObject() };
 
-	/// <summary>A client that reaches this database.</summary>
-	public INotionClient CreateClient()
-		=> new NotionClient(this, null, new DatabasesClient(this), new PagesClient(this), null, null, null, null, null, new DataSourcesClient(this), null, null);
+	/// <inheritdoc />
+	protected override Task<object> AnswerGetAsync(string uri, CancellationToken cancellationToken)
+		=> HandleAsync("GET", uri, null, cancellationToken);
 
 	/// <inheritdoc />
-	public Task<T> GetAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-		JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default)
-		=> HandleAsync<T>("GET", uri, null, cancellationToken);
+	protected override Task<object> AnswerPostAsync(string uri, JObject body, CancellationToken cancellationToken)
+		=> HandleAsync("POST", uri, body, cancellationToken);
 
 	/// <inheritdoc />
-	public Task<T> PostAsync<T>(string uri, object body, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-		IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-		IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default)
-		=> HandleAsync<T>("POST", uri, Serialize(body), cancellationToken);
-
-	/// <inheritdoc />
-	public Task<T> PostAsync<T>(string uri, ISendFileUploadFormDataParameters formData, IEnumerable<KeyValuePair<string, string>> queryParams = null,
-		IDictionary<string, string> headers = null, JsonSerializerSettings serializerSettings = null,
-		IBasicAuthenticationParameters basicAuthenticationParameters = null, CancellationToken cancellationToken = default)
-		=> throw new InvalidOperationException("A repair uploads nothing.");
-
-	/// <inheritdoc />
-	public Task<T> PatchAsync<T>(string uri, object body, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-		JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default)
-		=> HandleAsync<T>("PATCH", uri, Serialize(body), cancellationToken);
-
-	/// <inheritdoc />
-	public Task<T> DeleteAsync<T>(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-		JsonSerializerSettings serializerSettings = null, CancellationToken cancellationToken = default)
-		=> throw new InvalidOperationException("A repair deletes nothing.");
-
-	/// <inheritdoc />
-	public Task DeleteAsync(string uri, IDictionary<string, string> queryParams = null, IDictionary<string, string> headers = null,
-		CancellationToken cancellationToken = default)
-		=> throw new InvalidOperationException("A repair deletes nothing.");
+	protected override Task<object> AnswerPatchAsync(string uri, JObject body, CancellationToken cancellationToken)
+		=> HandleAsync("PATCH", uri, body, cancellationToken);
 
 	private static bool IsSameName(string left, string right) => string.Equals(left.Trim(), right.Trim(), StringComparison.OrdinalIgnoreCase);
 
-	private static JObject Serialize(object value)
-		=> JObject.Parse(JsonConvert.SerializeObject(value, new JsonSerializerSettings {
-			NullValueHandling = NullValueHandling.Ignore,
-			ContractResolver = new DefaultContractResolver { NamingStrategy = new CamelCaseNamingStrategy() }
-		}));
-
-	private async Task<T> HandleAsync<T>(string method, string uri, JObject body, CancellationToken cancellationToken) {
+	private async Task<object> HandleAsync(string method, string uri, JObject body, CancellationToken cancellationToken) {
 		// Answer like the real client, which does nothing after a cancellation.
 		await Task.Yield();
 		cancellationToken.ThrowIfCancellationRequested();
@@ -149,9 +120,9 @@ public sealed class CMSRepairTransport : IRestClient {
 			("PATCH", "/v1/data_sources/" + DataSourceID) => Change(body),
 			("POST", "/v1/pages") => CreateRow(body),
 			("PATCH", "/v1/pages/" + SetupPageID) => ChangeRow(body),
-			_ => throw new NotionApiException(HttpStatusCode.NotFound, null, "Unexpected request: " + method + " " + uri)
+			_ => throw new V1.NotionApiException(HttpStatusCode.NotFound, null, "Unexpected request: " + method + " " + uri)
 		};
-		return (T)response;
+		return response;
 	}
 
 	private DataSource Read() => JsonConvert.DeserializeObject<DataSource>(new JObject { ["id"] = DataSourceID, ["properties"] = Schema }.ToString());
@@ -160,17 +131,17 @@ public sealed class CMSRepairTransport : IRestClient {
 		// A schema request carries properties and nothing that could move the database.
 		SchemaBodies.Add(body);
 		if (body.Properties().Any(property => property.Name != "properties"))
-			throw new NotionApiException(HttpStatusCode.BadRequest, null, "Only properties were expected.");
+			throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "Only properties were expected.");
 		foreach (var property in ((JObject)body["properties"]).Properties().Where(property => property.Name != IgnoredProperty)) {
 			var type = (string)property.Value["type"];
 			var requested = (JObject)property.Value[type].DeepClone();
 			if (requested["options"] is JArray { Count: > 100 })
-				throw new NotionApiException(HttpStatusCode.BadRequest, null, "At most 100 options.");
+				throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "At most 100 options.");
 			if (Schema[property.Name] is not JObject existing) {
 				if (type == "title")
-					throw new NotionApiException(HttpStatusCode.BadRequest, null, "A database has one title.");
+					throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "A database has one title.");
 				if (Schema.Properties().Any(other => IsSameName(other.Name, property.Name)))
-					throw new NotionApiException(HttpStatusCode.BadRequest, null, "The property exists.");
+					throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "The property exists.");
 				foreach (var option in requested["options"] as JArray ?? [])
 					option["id"] = NewID();
 				Schema[property.Name] = new JObject { ["id"] = NewID(), ["name"] = property.Name, ["type"] = type, [type] = requested };
@@ -179,11 +150,11 @@ public sealed class CMSRepairTransport : IRestClient {
 
 			// A list replaces the previous one. A choice named by its ID stays what it is.
 			if ((string)existing["type"] != type)
-				throw new NotionApiException(HttpStatusCode.BadRequest, null, "The type of a property cannot change.");
+				throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "The type of a property cannot change.");
 			var previous = OptionsOf(property.Name);
 			var added = requested["options"].Where(option => option["id"] == null).Select(option => (string)option["name"]);
 			if (added.Any(name => previous.Any(other => IsSameName((string)other["name"], name))))
-				throw new NotionApiException(HttpStatusCode.BadRequest, null, "The choice exists.");
+				throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "The choice exists.");
 			existing[type]["options"] = new JArray(((JArray)requested["options"]).Select(option => option["id"] == null
 				? new JObject { ["id"] = NewID(), ["name"] = option["name"], ["color"] = option["color"] ?? "default" }
 				: previous.Single(candidate => (string)candidate["id"] == (string)option["id"]).DeepClone()
@@ -197,9 +168,9 @@ public sealed class CMSRepairTransport : IRestClient {
 		_rowBodies.Add(body);
 		var properties = (JObject)body["properties"];
 		if (properties.Properties().Any(property => Schema[property.Name] == null))
-			throw new NotionApiException(HttpStatusCode.BadRequest, null, "Unknown property.");
+			throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "Unknown property.");
 		if ((string)properties["Type"]["select"]["name"] != "Page" || (string)properties["Status"]["select"]["name"] != "Hidden")
-			throw new NotionApiException(HttpStatusCode.BadRequest, null, "The row would be published.");
+			throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "The row would be published.");
 		Select(properties);
 		HasActiveRow = true;
 		return new Page { Id = SetupPageID };
@@ -221,7 +192,7 @@ public sealed class CMSRepairTransport : IRestClient {
 		foreach (var property in properties.Properties().Where(property => property.Value["multi_select"] is JArray)) {
 			var selected = (JArray)property.Value["multi_select"];
 			if (selected.Count > 100)
-				throw new NotionApiException(HttpStatusCode.BadRequest, null, "At most 100 selections.");
+				throw new V1.NotionApiException(HttpStatusCode.BadRequest, null, "At most 100 selections.");
 			foreach (var option in selected.Where(option => !Options(property.Name).Any(other => IsSameName(other, (string)option["name"]))))
 				OptionsOf(property.Name).Add(new JObject { ["id"] = NewID(), ["name"] = option["name"], ["color"] = option["color"] });
 		}

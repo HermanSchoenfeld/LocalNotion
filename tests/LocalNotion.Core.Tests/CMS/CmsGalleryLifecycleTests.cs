@@ -12,8 +12,8 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using LocalNotion.Core;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core.Tests;

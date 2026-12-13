@@ -15,7 +15,6 @@ using System.Threading.Tasks;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 using LocalNotion.Core;
-using Notion.Client;
 
 namespace LocalNotion.Core;
 
@@ -76,6 +75,8 @@ public class MonitoredRepository : DisposableResource,  ICmsLocalNotionRepositor
 
 	public virtual string DefaultNotionApiKey => InternalRepository.Value.DefaultNotionApiKey;
 
+	public virtual string DefaultNotionTokenV2 => InternalRepository.Value.DefaultNotionTokenV2;
+
 	public string CMSDatabaseID => InternalRepository.Value.CMSDatabaseID;
 
 	/// <inheritdoc />
@@ -117,6 +118,9 @@ public class MonitoredRepository : DisposableResource,  ICmsLocalNotionRepositor
 	public virtual void UpdateGitSettings(bool? enabled = null, bool? push = null) => throw new NotSupportedException();
 
 	/// <inheritdoc />
+	public virtual void UpdateNotionTokenV2(string tokenV2) => throw new NotSupportedException();
+
+	/// <inheritdoc />
 	public virtual void UpdateCMSDatabase(string databaseID) => throw new NotSupportedException();
 
 	/// <inheritdoc />
@@ -136,6 +140,10 @@ public class MonitoredRepository : DisposableResource,  ICmsLocalNotionRepositor
 	public virtual DateTime? GetDatabaseSyncTime(string databaseID) => InternalRepository.Value.GetDatabaseSyncTime(databaseID);
 
 	public virtual void RecordDatabaseSync(string databaseID, DateTime startedOn) => throw new NotSupportedException();
+
+	public virtual long? GetObjectVersion(string objectID) => InternalRepository.Value.GetObjectVersion(objectID);
+
+	public virtual void RecordObjectVersions(IEnumerable<KeyValuePair<string, long>> versions) => throw new NotSupportedException();
 
 	public virtual bool ContainsCmsItem(string slug) => InternalRepository.Value.ContainsCmsItem(slug);
 

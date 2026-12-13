@@ -13,8 +13,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
-using Notion.Client;
 using NUnit.Framework;
+using Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core.Tests;
 
@@ -37,7 +37,7 @@ public class CMSDatabaseCreationTests {
 		// One request creates the database, with its parent, title and schema in Notion's snake case and with no rows or identifiers.
 		Assert.That(transport.CreateCount, Is.EqualTo(1));
 		Assert.That(transport.Endpoint, Is.EqualTo("/v1/databases"));
-		Assert.That(database, Is.SameAs(transport.Response));
+		Assert.That(database.Id, Is.EqualTo(transport.Response.Id), "The database is the one Notion answered with, read into the model.");
 		Assert.That((string)transport.Body["parent"]["page_id"], Is.EqualTo(ParentPageID.ToString("D")));
 		Assert.That((string)transport.Body["title"][0]["text"]["content"], Is.EqualTo("New website"));
 		Assert.That((string)transport.Body["title"][0]["type"], Is.EqualTo("text"));
@@ -46,7 +46,7 @@ public class CMSDatabaseCreationTests {
 		Assert.That(transport.Body["initialDataSource"], Is.Null);
 		Assert.That(transport.Body["children"], Is.Null, "The new database must have no copied rows or blocks.");
 		Assert.That(transport.Body.SelectTokens("$..id"), Is.Empty, "Source property and option identifiers must never be copied.");
-		Assert.That(transport.Body["initial_data_source"]["properties"].Count(), Is.EqualTo(21));
+		Assert.That(transport.Body["initial_data_source"]["properties"].Count(), Is.EqualTo(20));
 		Assert.That(transport.Body.SelectTokens("$..options").OfType<JArray>().All(x => x.Count <= 100), Is.True);
 
 		// The presets are seeded through one row that is created, updated and archived, and the schema is read once and the rows are queried once.
@@ -83,7 +83,10 @@ public class CMSDatabaseCreationTests {
 			expected[(string)property["name"]] = new JObject { ["type"] = type, [type] = config };
 		}
 
-		// Keep the dated fixture unchanged. Behavior controls belong to Tags and banner presentation belongs to Themes.
+		// Keep the dated fixture unchanged. The order of rows comes from the first view of the database since, so the template has no Sequence.
+		expected.Remove("Sequence");
+
+		// Behavior controls belong to Tags and banner presentation belongs to Themes.
 		expected["Keywords"] = new JObject { ["type"] = "rich_text", ["rich_text"] = new JObject() };
 		((JArray)expected["Tags"]["multi_select"]["options"]).Add(new JObject { ["name"] = "@HideEmbeddedPages", ["color"] = "default" });
 		((JArray)expected["Themes"]["multi_select"]["options"]).Add(new JObject { ["name"] = "header_cover", ["color"] = "default" });
@@ -160,7 +163,6 @@ public class CMSDatabaseCreationTests {
 	}
 
 	[TestCase("Item", "title")]
-	[TestCase("Sequence", "number")]
 	[TestCase("Publish On", "date")]
 	[TestCase("Created By", "created_by")]
 	[TestCase("Created On", "created_time")]
@@ -194,10 +196,15 @@ public class CMSDatabaseCreationTests {
 		using var cancellation = new CancellationTokenSource();
 		var creation = new CMSDatabaseCreator(transport.CreateClient(), new CMSDatabaseTemplate(), TimeSpan.Zero)
 			.CreateAsync(ParentPageID, "New website", cancellation.Token);
+		// The request reaches Notion and waits there. The HTTP client hands it a token of its own, which follows the caller's.
+		Assert.That(() => transport.CreateCount, Is.EqualTo(1).After(10000, 10));
 		Assert.That(creation.IsCompleted, Is.False);
-		Assert.That(transport.CancellationToken, Is.EqualTo(cancellation.Token));
+		Assert.That(transport.CancellationToken.IsCancellationRequested, Is.False);
+
+		// Cancelling ends the waiting request and the creation, and nothing is sent again.
 		cancellation.Cancel();
 		await Assert.ThatAsync(async () => await creation, Throws.InstanceOf<OperationCanceledException>());
+		Assert.That(transport.CancellationToken.IsCancellationRequested, Is.True);
 		Assert.That(transport.CreateCount, Is.EqualTo(1));
 	}
 
@@ -227,7 +234,7 @@ public class CMSDatabaseCreationTests {
 		var template = new CMSDatabaseTemplate();
 		var first = template.CreateRequest(ParentPageID, "First");
 		first.InitialDataSource.Properties.Clear();
-		Assert.That(template.CreateRequest(ParentPageID, "Second").InitialDataSource.Properties.Count, Is.EqualTo(21));
+		Assert.That(template.CreateRequest(ParentPageID, "Second").InitialDataSource.Properties.Count, Is.EqualTo(20));
 	}
 
 	[Test]

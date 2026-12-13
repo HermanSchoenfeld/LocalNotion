@@ -11,9 +11,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using LocalNotion.Core;
+using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
 using Newtonsoft.Json;
-using Notion.Client;
 using NUnit.Framework;
 using Sphere10.Framework;
 
@@ -52,18 +52,18 @@ public class NotionRenderModelBuilderTests {
 			"{\"object\":\"block\",\"id\":\"panel\",\"type\":\"paragraph\",\"has_children\":true,"
 			+ "\"paragraph\":{\"rich_text\":[{\"type\":\"text\",\"text\":{\"content\":\"Overview\"}}],\"icon\":{\"type\":\"emoji\",\"emoji\":\"📋\"}}}"
 		);
-		var body = new global::Notion.Client.ParagraphBlock { Id = "body", Paragraph = new() { RichText = [Run("Panel content")] } };
+		var body = new LocalNotion.Core.ParagraphBlock { Id = "body", Paragraph = new() { RichText = [Run("Panel content")] } };
 		var repository = Repository();
 		repository.ResourceMap[resource.ID] = resource;
 		var document = new NotionRenderModelBuilder(purpose == ProjectionPurpose.Text ? new UnavailableRepository() : repository).Build(resource,
 			Graph(page.Id, Graph(tabs.Id, Graph(label.Id, Graph(body.Id)))), Objects(page, tabs, label, body), Path.Combine(_fixtureRoot, "output"), purpose: purpose);
-		Assert.That(tabs, Is.TypeOf<global::Notion.Client.TabBlock>());
+		Assert.That(tabs, Is.TypeOf<LocalNotion.Core.TabBlock>());
 		var group = (TabsBlock)document.Children.Single();
 		var panel = (Sphere10.Framework.Web.VisualRenderer.TabBlock)group.Children.Single();
 		Assert.That(panel.Metadata.SourceId, Is.EqualTo("panel"));
 		Assert.That(panel.Children, Has.Length.EqualTo(1));
 		Assert.That(new TextRenderer().Render(document), Does.Contain("Overview").And.Contain("Panel content"));
-		Assert.That(((global::Notion.Client.ParagraphBlock)label).Paragraph.Icon, Is.TypeOf<EmojiPageIcon>());
+		Assert.That(((LocalNotion.Core.ParagraphBlock)label).Paragraph.Icon, Is.TypeOf<EmojiPageIcon>());
 		if (purpose == ProjectionPurpose.Html) {
 			Assert.That(panel.Icon.Emoji, Is.EqualTo("📋"));
 			Assert.That(new HtmlRenderer().Render(document).Html, Does.Contain("data-ln-tabs").And.Contain("Panel content").And.Contain("Overview"));
@@ -78,7 +78,7 @@ public class NotionRenderModelBuilderTests {
 		// A paragraph with a plain run, three mentions and a linked run, beside an image that was never downloaded.
 		var resourceValue = Resource("Early text");
 		var pageValue = new Page { Id = resourceValue.ID };
-		global::Notion.Client.ParagraphBlock paragraphValue = new global::Notion.Client.ParagraphBlock {
+		LocalNotion.Core.ParagraphBlock paragraphValue = new LocalNotion.Core.ParagraphBlock {
 			Id = ID(),
 			Paragraph = new() {
 				RichText = [
@@ -120,15 +120,15 @@ public class NotionRenderModelBuilderTests {
 		var first = new BulletedListItemBlock { Id = ID(), HasChildren = true, BulletedListItem = new() { RichText = [Run("outer")] } };
 		var nested = new NumberedListItemBlock { Id = ID(), NumberedListItem = new() { RichText = [Run("nested")] } };
 		var second = new BulletedListItemBlock { Id = ID(), BulletedListItem = new() { RichText = [Run("second")] } };
-		global::Notion.Client.DividerBlock divider = new global::Notion.Client.DividerBlock { Id = ID() };
+		LocalNotion.Core.DividerBlock divider = new LocalNotion.Core.DividerBlock { Id = ID() };
 		var third = new BulletedListItemBlock { Id = ID(), BulletedListItem = new() { RichText = [Run("separate list")] } };
-		global::Notion.Client.TableRowBlock row = new global::Notion.Client.TableRowBlock { Id = ID(), TableRow = new() { Cells = [[Run("header")], [Run("value")]] } };
-		global::Notion.Client.TableBlock tableValue = new global::Notion.Client.TableBlock {
+		LocalNotion.Core.TableRowBlock row = new LocalNotion.Core.TableRowBlock { Id = ID(), TableRow = new() { Cells = [[Run("header")], [Run("value")]] } };
+		LocalNotion.Core.TableBlock tableValue = new LocalNotion.Core.TableBlock {
 			Id = ID(),
 			HasChildren = true,
 			Table = new() { TableWidth = 2, HasRowHeader = true, HasColumnHeader = false }
 		};
-		global::Notion.Client.CodeBlock codeValue = new global::Notion.Client.CodeBlock {
+		LocalNotion.Core.CodeBlock codeValue = new LocalNotion.Core.CodeBlock {
 			Id = ID(),
 			Code = new() { Language = "html", RichText = [Run("<em>trusted</em>")], Caption = [Run("{INJECT}")] }
 		};
@@ -180,7 +180,7 @@ public class NotionRenderModelBuilderTests {
 		// The node of the paragraph is its own child.
 		var resourceValue = Resource("Cyclic source");
 		var pageValue = new Page { Id = resourceValue.ID };
-		global::Notion.Client.ParagraphBlock cyclic = new global::Notion.Client.ParagraphBlock {
+		LocalNotion.Core.ParagraphBlock cyclic = new LocalNotion.Core.ParagraphBlock {
 			Id = ID(),
 			HasChildren = true,
 			Paragraph = new() { RichText = [Run("cycle")] }
@@ -229,8 +229,8 @@ public class NotionRenderModelBuilderTests {
 		var repositoryValue = Repository();
 		var resourceValue = Resource("Stored malformed graph");
 		var pageValue = new Page { Id = resourceValue.ID };
-		global::Notion.Client.ParagraphBlock repeated = new global::Notion.Client.ParagraphBlock { Id = ID(), Paragraph = new() { RichText = [Run("repeated")] } };
-		global::Notion.Client.ParagraphBlock cyclic = new global::Notion.Client.ParagraphBlock {
+		LocalNotion.Core.ParagraphBlock repeated = new LocalNotion.Core.ParagraphBlock { Id = ID(), Paragraph = new() { RichText = [Run("repeated")] } };
+		LocalNotion.Core.ParagraphBlock cyclic = new LocalNotion.Core.ParagraphBlock {
 			Id = ID(),
 			HasChildren = true,
 			Paragraph = new() { RichText = [Run("cyclic")] }
@@ -278,7 +278,7 @@ public class NotionRenderModelBuilderTests {
 		var deepGraph = Graph(pageValue.Id);
 		var parent = deepGraph;
 		for (var index = 0; index < 10000; index++) {
-			global::Notion.Client.ParagraphBlock block = new global::Notion.Client.ParagraphBlock {
+			LocalNotion.Core.ParagraphBlock block = new LocalNotion.Core.ParagraphBlock {
 				Id = ID(),
 				HasChildren = true,
 				Paragraph = new() { RichText = [Run("stored depth " + index)] }
@@ -360,7 +360,7 @@ public class NotionRenderModelBuilderTests {
 		// A code block that names the language under test, with a caption.
 		var resource = Resource("Code languages");
 		var page = new Page { Id = resource.ID };
-		global::Notion.Client.CodeBlock block = new global::Notion.Client.CodeBlock {
+		LocalNotion.Core.CodeBlock block = new LocalNotion.Core.CodeBlock {
 			Id = ID(),
 			Code = new() { Language = sourceLanguage, RichText = [Run("source code")], Caption = [Run("caption")] }
 		};
@@ -397,7 +397,7 @@ public class NotionRenderModelBuilderTests {
 		repositoryValue.ResourceMap[target.ID] = target;
 		repositoryValue.ResourceMap[asset.ID] = asset;
 		var anchorValue = ID();
-		repositoryValue.ObjectMap[anchorValue] = new global::Notion.Client.ParagraphBlock { Id = anchorValue };
+		repositoryValue.ObjectMap[anchorValue] = new LocalNotion.Core.ParagraphBlock { Id = anchorValue };
 		repositoryValue.Parents[anchorValue] = target;
 		var output = Path.Combine(_fixtureRoot, "cms", "nested");
 		var builder = new NotionRenderModelBuilder(repositoryValue);
@@ -463,7 +463,7 @@ public class NotionRenderModelBuilderTests {
 		target.Renders[RenderType.HTML] = new() { LocalPath = $"pages/{target.ID}/target.html", Slug = "target" };
 		repositoryValue.ResourceMap[source.ID] = source;
 		repositoryValue.ResourceMap[target.ID] = target;
-		global::Notion.Client.ParagraphBlock block = new global::Notion.Client.ParagraphBlock {
+		LocalNotion.Core.ParagraphBlock block = new LocalNotion.Core.ParagraphBlock {
 			Id = Guid.NewGuid().ToString("D"),
 			Paragraph = new() { RichText = [Run("canonical")] }
 		};
@@ -580,7 +580,7 @@ public class NotionRenderModelBuilderTests {
 		var page = new Page { Id = first.ID };
 		var child = new ChildPageBlock { Id = second.ID, ChildPage = new() { Title = second.Title } };
 		var link = new LinkToPageBlock { Id = ID(), LinkToPage = new LinkPageToPage { PageId = first.ID } };
-		var paragraph = new global::Notion.Client.ParagraphBlock { Id = ID(), Paragraph = new() { RichText = [
+		var paragraph = new LocalNotion.Core.ParagraphBlock { Id = ID(), Paragraph = new() { RichText = [
 			new RichTextText { Text = new() { Content = "Authored heading menu", Link = new() { Url = "/p/" + first.ID + "#heading" } } }
 		] } };
 		var document = new NotionRenderModelBuilder(repository).Build(source,
@@ -604,7 +604,7 @@ public class NotionRenderModelBuilderTests {
 		var resourceValue = Resource("Detached render");
 		var pageValue = new Page { Id = resourceValue.ID };
 		var child = new ChildPageBlock { Id = ID(), ChildPage = new() { Title = "child" } };
-		global::Notion.Client.ParagraphBlock paragraphValue = new global::Notion.Client.ParagraphBlock {
+		LocalNotion.Core.ParagraphBlock paragraphValue = new LocalNotion.Core.ParagraphBlock {
 			Id = ID(),
 			Paragraph = new() { RichText = [Run("Rendered from detached data")] }
 		};

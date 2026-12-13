@@ -8,8 +8,8 @@
 
 using System;
 using System.Net.Http;
-using Notion.Client;
 using Sphere10.Framework;
+using Sphere10.Framework.Application;
 
 namespace LocalNotion.Core;
 
@@ -19,11 +19,9 @@ namespace LocalNotion.Core;
 /// may have been processed.
 /// </summary>
 /// <remarks>Adapted from the retry that Urs Hanselmann wrote for the komastudios fork of Local Notion.</remarks>
-public class NotionRetryPolicy : DefaultRetryPolicy {
+public class NotionRetryPolicy : RestRetryPolicy {
 
 	private const int Retries = 4;
-
-	private static readonly TimeSpan _maxServerDelay = TimeSpan.FromSeconds(60);
 
 	private readonly ILogger _logger;
 
@@ -35,50 +33,25 @@ public class NotionRetryPolicy : DefaultRetryPolicy {
 	}
 
 	/// <inheritdoc />
-	public override bool ShouldRetry(HttpResponseMessage response, HttpMethod method, int attempt)
-		=> attempt < MaxRetries && (int)response.StatusCode switch {
-			429 => CanRepeat(response.RequestMessage),
-			500 or 502 or 503 or 504 => CanRepeat(response.RequestMessage) && IsRead(response.RequestMessage),
-			_ => false
-		};
+	public override TimeSpan GetDelay(HttpRequestMessage request, HttpResponseMessage response, int attempt)
+		=> Report($"HTTP {(int)response.StatusCode}", request, attempt, base.GetDelay(request, response, attempt));
 
 	/// <inheritdoc />
-	public override bool ShouldRetry(Exception error, HttpRequestMessage request, int attempt)
-		=> attempt < MaxRetries && CanRepeat(request) && IsRead(request);
+	public override TimeSpan GetDelay(HttpRequestMessage request, Exception error, int attempt)
+		=> Report(error is TimeoutException ? "no answer in time" : error.Message, request, attempt, base.GetDelay(request, error, attempt));
 
-	/// <inheritdoc />
-	public override TimeSpan GetDelay(HttpResponseMessage response, int attempt)
-		=> Report($"HTTP {(int)response.StatusCode}", response.RequestMessage, attempt, GetServerDelay(response) ?? GetBackoff(attempt));
-
-	/// <inheritdoc />
-	public override TimeSpan GetDelay(Exception error, HttpRequestMessage request, int attempt)
-		=> Report(error is TimeoutException ? "no answer in time" : error.Message, request, attempt, GetBackoff(attempt));
-
-	/// <summary>Whether the request can be sent again. An upload's content is read once and cannot.</summary>
+	/// <summary>
+	/// Whether the request reads, which is what makes it safe to send twice. Notion's search and data source queries are posts that read,
+	/// and so is every call that Local Notion makes to the private API.
+	/// </summary>
 	/// <param name="request">The request.</param>
-	private static bool CanRepeat(HttpRequestMessage request)
-		=> request?.Content is null or StringContent;
-
-	/// <summary>Whether the request reads. Notion's search and data source queries are posts that read.</summary>
-	/// <param name="request">The request.</param>
-	private static bool IsRead(HttpRequestMessage request) {
-		// A request whose path is unknown is judged by its method alone.
-		if (request == null)
-			return false;
+	protected override bool IsIdempotent(HttpRequestMessage request) {
+		// A request without an address is judged by its method alone.
 		var path = request.RequestUri?.AbsolutePath ?? string.Empty;
-		return request.Method == HttpMethod.Get ||
-			request.Method == HttpMethod.Post && (path.EndsWith("/search", StringComparison.Ordinal) || path.EndsWith("/query", StringComparison.Ordinal));
-	}
-
-	/// <summary>The delay that Notion asks for, a minute at most, or null when it asks for none.</summary>
-	/// <param name="response">The response.</param>
-	private static TimeSpan? GetServerDelay(HttpResponseMessage response) {
-		// The header holds a number of seconds or a point in time.
-		var header = response.Headers.RetryAfter;
-		var delay = header?.Delta ?? header?.Date - DateTimeOffset.UtcNow;
-		return delay is not { } wait || wait < TimeSpan.Zero
-			? null
-			: wait > _maxServerDelay ? _maxServerDelay : wait;
+		if (request.Method == HttpMethod.Get)
+			return true;
+		return request.Method == HttpMethod.Post &&
+			(path.EndsWith("/search", StringComparison.Ordinal) || path.EndsWith("/query", StringComparison.Ordinal) || path.Contains("/api/v3/", StringComparison.Ordinal));
 	}
 
 	/// <summary>Reports a repetition and returns its delay.</summary>

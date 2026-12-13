@@ -32,6 +32,13 @@ public enum CMSContentType {
 
 	/// <summary>A library or one of its topics: a branch in which every page is a <see cref="CMSPageType.Library"/> page.</summary>
 	[EnumMember(Value = "library")]
-	Library
+	Library,
+
+	/// <summary>
+	/// A database that a page of the website shows. It has no page of its own: its name is the part of the address between the page and
+	/// the rows, and the rows are pages inside the page that shows it.
+	/// </summary>
+	[EnumMember(Value = "database")]
+	Database
 
 }
