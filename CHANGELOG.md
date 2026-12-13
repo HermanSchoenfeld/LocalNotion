@@ -14,6 +14,8 @@
 - `init` warns when it is given no `token_v2`, as a pull does, and asks for it once at a console. The warning names what cannot be read without the token and where the cookie is found in a browser.
 - Read the private API's record of a page that is shared with an integration. Notion gives the role of such a sharing rule as the capabilities it grants instead of a name, and the pull warned for every such page and left the private API alone.
 - Draw a table column that its author did not resize at Notion's 120 pixels once the table has an authored width. It shrank to a single letter beside the resized columns on a narrow screen.
+- Give a database that a fast pull reads before the page that holds it that page as its parent. A new database added to a page was read first, since the pull reads the deepest changes first, and had no parent, so its rows had no addresses on the website until the database was pulled again.
+- Link the crumb of a section that shows a database to the database, with one anchor. The breadcrumb of a row of such a database linked the page with the section's anchor and the database's after it, which opened the page at the top.
 
 ## 1.8.2
 

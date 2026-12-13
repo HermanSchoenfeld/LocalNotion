@@ -304,8 +304,9 @@ public abstract class SyncOrchestratorBase {
 					// Fetch page graph from notion
 					Logger.Info($"Fetching database graph for '{notionDatabase.GetTextTitle()}' ({notionDatabase.Id})");
 
-					// Determine the parent page. Its parent, if it has one, will be in the Repository at this point.
-					localDatabase.ParentResourceID = CalculateResourceParent(localDatabase.ID);
+					// Determine the parent page. Its parent, if it has one, will be in the Repository at this point. The database itself is saved
+					// only below, so the climb starts from the one fetched: a new database is not stored yet and would otherwise have no parent.
+					localDatabase.ParentResourceID = CalculateResourceParent(localDatabase.ID, new Dictionary<string, IObject> { [localDatabase.ID] = notionDatabase });
 
 					// Save notion objects
 					if (Repository.Objects.Contains(notionDatabase.Id))

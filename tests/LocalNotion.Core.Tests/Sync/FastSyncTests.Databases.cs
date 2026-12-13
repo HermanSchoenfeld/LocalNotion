@@ -115,6 +115,30 @@ public partial class FastSyncTests {
 		Assert.That(await Pull(), Is.Empty);
 	}
 
+	/// <summary>
+	/// A database that was added to a page of the website is pulled before that page, since the pull reads the deepest edits first. It has that
+	/// page as its parent all the same, though nothing the repository holds tells of it yet, and its rows have addresses below the page.
+	/// </summary>
+	[Test]
+	public async Task NewDatabaseOnAPageGivesItsRowsAddresses() {
+		var (database, source, row) = (Id(), Id(), Id());
+		_workspace.AddDatabase(new Database {
+			Id = database, Parent = new PageParent { PageId = _row2 }, Title = [Text("Features")], Description = [], CreatedTime = _now,
+			LastEditedTime = _now, DataSources = [new DataSourceReferenceResponse { DataSourceId = source }]
+		}, source);
+		_workspace.EditDataSource(source, _now);
+		_workspace.AddPage(Plain(row, "Fast pull", new DatasourceParent { DatabaseId = database, DataSourceId = source }, _now));
+		_workspace.SetBody(_row2, Paragraph(_row2, "Row two text."), Toggle(_row2Toggle, new PageParent { PageId = _row2 }), new ChildDatabaseBlock {
+			Id = database, Parent = new PageParent { PageId = _row2 }, ChildDatabase = new() { Title = "Features" }, CreatedTime = _now, LastEditedTime = _now
+		});
+		_workspace.Edit(_row2, _now);
+		await Pull();
+		Assert.That(_repository.Resources.TryGetDatabase(database, out var added), Is.True);
+		Assert.That(added.ParentResourceID, Is.EqualTo(_row2));
+		Assert.That(Rows(database), Is.EqualTo(new[] { row }));
+		Assert.That(Slug(row), Is.EqualTo(Slug(_row2) + "/features/fast-pull"));
+	}
+
 	/// <summary>A row that was edited is pulled though the search has not found the edit yet.</summary>
 	[Test]
 	public async Task EditedRowOfAShownDatabaseIsPulledThoughTheSearchMissesIt() {

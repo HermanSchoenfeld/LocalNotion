@@ -105,7 +105,8 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 				};
 
 			// Name the crumb and add it to the trail. A partial page is named by its tip category with its title in brackets, and any other item
-			// by its title with the name of a skipped database in brackets. The anchor of a skipped database ends the link.
+			// by its title with the name of a skipped database in brackets. The anchor of a skipped database ends the link, in place of the anchor
+			// that the link of a section already has, because the database stands inside it.
 			var title = isPartialPage ?
 				 BuildCompositeSlugPartTitle(((LocalNotionEditableResource)item).CMSProperties.GetTipCategory(), item.Title) :
 				 BuildCompositeSlugPartTitle(item.Title, skippedCrumbName);
@@ -114,7 +115,7 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 				Text = title,
 				Data = data,
 				Traits = traits,
-				Url = url + (!string.IsNullOrWhiteSpace(skippedCrumbID) ? $"#{skippedCrumbID.Replace("-", string.Empty)}" : string.Empty)
+				Url = !string.IsNullOrWhiteSpace(skippedCrumbID) ? $"{Tools.Url.StripAnchorTag(url)}#{skippedCrumbID.Replace("-", string.Empty)}" : url
 			};
 			trail.Add(breadCrumbItem);
 			skippedCrumbName = string.Empty;

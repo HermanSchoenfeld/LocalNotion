@@ -68,6 +68,31 @@ public class BreadCrumbGeneratorTests {
 		Assert.That(trail.Select(item => item.Url), Is.EqualTo(new[] { "/tech", "/tech/cryptography", string.Empty }));
 	}
 
+	/// <summary>
+	/// The crumb of a section that shows a database leads a row of that database to the database on its page. The link of a section has the
+	/// section's anchor, which the anchor of the database replaces, so the link has one anchor.
+	/// </summary>
+	[Test]
+	public void RowOfADatabaseOnASectionLinksTheDatabase() {
+		var fixture = CreateFixture();
+		var section = AddPage(fixture, "Features", "products/tool#features", CMSPageType.Section, true);
+		var database = new LocalNotionDatabase { ID = Guid.NewGuid().ToString(), Title = "Features", ParentResourceID = section.ID };
+		fixture.ResourceMap.Add(database.ID, database);
+		var row = new LocalNotionPage {
+			ID = Guid.NewGuid().ToString(),
+			Title = "Fast Pull",
+			ParentResourceID = database.ID,
+			CMSProperties = new CMSProperties { PageType = CMSPageType.Page, Status = CMSPageStatus.Published, CustomSlug = "products/tool/features/fast-pull" }
+		};
+		fixture.ResourceMap.Add(row.ID, row);
+
+		var trail = Calculate(fixture, row).Trail;
+		var crumb = trail.Single(item => item.Text.Contains("(Features)"));
+		Assert.That(crumb.Url, Does.EndWith("#" + database.ID.Replace("-", string.Empty)));
+		Assert.That(crumb.Url.Count(character => character == '#'), Is.EqualTo(1));
+		Assert.That(trail.Last().Traits.HasFlag(BreadCrumbItemTraits.IsCurrentPage), Is.True);
+	}
+
 	private static FixtureRepository CreateFixture() {
 		var fixture = new FixtureRepository(new PathResolver(Path.GetTempPath(), new LocalNotionPathProfile {
 			Mode = LocalNotionMode.Online,
@@ -98,10 +123,12 @@ public class BreadCrumbGeneratorTests {
 		return page;
 	}
 
-	private static BreadCrumb Calculate(FixtureRepository fixture) {
+	private static BreadCrumb Calculate(FixtureRepository fixture)
+		=> Calculate(fixture, fixture.ResourceMap.Values.OfType<LocalNotionPage>().First());
+
+	private static BreadCrumb Calculate(FixtureRepository fixture, LocalNotionPage page) {
 		var repository = new BreadcrumbRepository(fixture);
-		var article = fixture.ResourceMap.Values.OfType<LocalNotionPage>().First();
-		return new BreadCrumbGenerator(repository, new OnlineLinkGenerator(repository)).CalculateBreadcrumb(article);
+		return new BreadCrumbGenerator(repository, new OnlineLinkGenerator(repository)).CalculateBreadcrumb(page);
 	}
 
 	private sealed class BreadcrumbRepository(FixtureRepository fixture) : LocalNotionRepositoryDecorator(fixture) {
