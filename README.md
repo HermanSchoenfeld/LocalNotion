@@ -182,7 +182,7 @@ MIT Sphere10.Framework.Web.VisualRenderer library.
 By default every build restores the public Sphere10 Framework packages from
 [NuGet.org](https://www.nuget.org/packages/Sphere10.Framework) at the one exact
 version that [Directory.Build.props](Directory.Build.props) selects in
-`Sphere10FrameworkVersion` (currently **3.2.5**). `Sphere10.Framework`,
+`Sphere10FrameworkVersion` (currently **3.2.6**). `Sphere10.Framework`,
 `Sphere10.Framework.Data`, `Sphere10.Framework.Application`,
 `Sphere10.Framework.Web.VisualRenderer` and the Notion client
 `Sphere10.Framework.Web.Notion` always use that same version.
@@ -293,7 +293,7 @@ localnotion pull --all --fast
 
 `pull` and `sync` accept `--render true|false`; `pull`, `sync`, and `render` accept `--fault-tolerant true|false`. Both options default to `true`, and a bare option also means `true`. The equivalent `--render=false` and `--fault-tolerant=false` forms are supported. Invalid boolean values are rejected before the command runs. Check the selected executable's command help for explicit `true or false` support when using an older installation.
 
-A request that Notion rate-limits, fails or does not answer is repeated up to four times before it counts as a failure. A fault-tolerant `pull` goes on past an object, page, file or rendering that fails, lists every failure at the end and returns the exit code -9 (247 on Linux and macOS). Without failures it returns 0. `sync` pulls the failed objects again in its next poll.
+A request that Notion rate-limits, fails or does not answer is repeated up to four times before it counts as a failure. A fault-tolerant `pull` goes on past an object, page, file or rendering that fails, lists every failure at the end and returns the exit code -9 (247 on Linux and macOS). A file whose server answers with an error status, such as a Notion file whose stored copy is gone, is such a failure: nothing is stored for it and the page keeps the file's original address. Without failures it returns 0. `sync` pulls the failed objects again in its next poll.
 
 ### Sync (Auto-Backup)
 

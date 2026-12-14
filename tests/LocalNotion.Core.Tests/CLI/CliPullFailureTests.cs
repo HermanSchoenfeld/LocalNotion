@@ -218,6 +218,50 @@ public class CliPullFailureTests {
 		Assert.That(orchestrator.Failures.Single().Description, Does.Contain(url));
 	}
 
+	/// <summary>
+	/// Checks that a file whose server answers with an error is a failure of the pull, and that the answer is not stored as the file. On 14 December
+	/// 2026 Notion's storage answered a lost favicon with a 404 and an XML error, which a pull stored as the PNG and every page then linked.
+	/// </summary>
+	[Test]
+	public async Task AFileThatAnswersWithAnErrorIsNotStored() {
+		// An offline repository downloads files from anywhere, and the address answers with a storage service's error.
+		var root = Path.Combine(_root, "offline");
+		Directory.CreateDirectory(root);
+		using var repository = await LocalNotionRepository.CreateNew(root, pathProfile: LocalNotionPathProfile.Offline);
+		using var listener = new TcpListener(IPAddress.Loopback, 0);
+		listener.Start();
+		var url = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/picture.png";
+		const string body = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Error><Code>NoSuchKey</Code></Error>";
+		var server = AnswerOnce(listener, $"HTTP/1.1 404 Not Found\r\nContent-Type: application/xml\r\nContent-Length: {body.Length}\r\nConnection: close\r\n\r\n{body}");
+
+		// The caller gets no file, the pull knows of it, and the repository holds nothing.
+		var orchestrator = new StandardSyncOrchestrator(new WorkspaceTransport().CreateGateway(), repository);
+		var file = await orchestrator.DownloadFileAsync(url, _bad.ToString());
+		await server;
+		Assert.That(file, Is.Null);
+		Assert.That(orchestrator.Failures.Single().Description, Does.Contain(url));
+		Assert.That(orchestrator.Failures.Single().Error.Message, Does.Contain("404"));
+		Assert.That(repository.Resources.OfType<LocalNotionFile>(), Is.Empty);
+	}
+
+	/// <summary>Answers one request with a response, and closes the connection.</summary>
+	/// <param name="listener">The listener the request comes to.</param>
+	/// <param name="response">The whole response, headers and body.</param>
+	private static async Task AnswerOnce(TcpListener listener, string response) {
+		// The request ends with an empty line.
+		using var client = await listener.AcceptTcpClientAsync();
+		await using var stream = client.GetStream();
+		var request = new System.Text.StringBuilder();
+		var buffer = new byte[1024];
+		while (!request.ToString().Contains("\r\n\r\n")) {
+			var read = await stream.ReadAsync(buffer);
+			if (read == 0)
+				break;
+			request.Append(System.Text.Encoding.ASCII.GetString(buffer, 0, read));
+		}
+		await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes(response));
+	}
+
 	/// <summary>Creates the arguments of a pull.</summary>
 	/// <param name="objects">The objects to pull.</param>
 	private Program.PullRepositoryCommandArguments Arguments(params Guid[] objects)

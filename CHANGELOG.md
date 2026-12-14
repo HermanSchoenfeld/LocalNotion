@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Build on the Framework 3.2.5 packages.
+- Build on the Framework 3.2.6 packages.
 - Read Notion through `Sphere10.Framework.Web.Notion`, the Notion client of Sphere10 Framework, in place of the client that was vendored in `Notion.Client`. The commands, their options and what they store are unchanged.
 - Give Local Notion its own model of Notion's objects in `LocalNotion.Core/DataObjects/Notion`. Its pages, databases, data sources, views and blocks inherit the types of the Framework's client of the official API (`Sphere10.Framework.Web.Notion.V1`) and add what Notion's private API tells of a page and its blocks, so each of them serves wherever the client's type is asked for. Code that uses `LocalNotion.Core` finds these types in the `LocalNotion.Core` namespace and every other type of the official API (property values, rich text, files, parents, colours) in `Sphere10.Framework.Web.Notion.V1`, both instead of `Notion.Client`, and reads Notion through the `Pages`, `DataSources`, `Databases`, `Views`, `Workspace` and `Changes` of an `INotionGateway`.
 - Keep every data model of `LocalNotion.Core` in its `DataObjects` folder, and thank the projects that inspired the Notion model in `LocalNotion.Core/ACKNOWLEDGEMENTS.md`, which builds copy to `licenses/LocalNotion.Core/`.
@@ -15,6 +15,7 @@
 - Read the private API's record of a page that is shared with an integration. Notion gives the role of such a sharing rule as the capabilities it grants instead of a name, and the pull warned for every such page and left the private API alone.
 - Draw a table column that its author did not resize at Notion's 120 pixels once the table has an authored width. It shrank to a single letter beside the resized columns on a narrow screen.
 - Give a database that a fast pull reads before the page that holds it that page as its parent. A new database added to a page was read first, since the pull reads the deepest changes first, and had no parent, so its rows had no addresses on the website until the database was pulled again.
+- Count a file whose server answers with an error as a failure of the pull, and store nothing for it. When the stored copy of a Notion file was gone, Notion's storage answered 404 with an XML description of the error, which the pull saved as the file and exited with 0; a website's favicon broke this way on every page. The pull now lists the file at the end and returns -9, and the page keeps Notion's address for it. The fix is in the Framework 3.2.6 downloader.
 - Link the crumb of a section that shows a database to the database, with one anchor. The breadcrumb of a row of such a database linked the page with the section's anchor and the database's after it, which opened the page at the top.
 
 ## 1.8.2

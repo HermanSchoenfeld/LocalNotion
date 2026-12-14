@@ -18,7 +18,7 @@ After verifying the Notion save:
 localnotion pull --all --path "./website"
 ```
 
-In CMS mode, all targets the configured CMS. Pull renders by default. Keep credentials available through the supported key source; creation access does not prove access to every linked resource. A pull that could not download or render something lists it at the end and returns the exit code -9; what it did pull is kept and follows the configured Git behavior, so read the list before publishing. Use installed help for supported options before choosing force-download or rendering overrides.
+In CMS mode, all targets the configured CMS. Pull renders by default. Keep credentials available through the supported key source; creation access does not prove access to every linked resource. A pull that could not download or render something lists it at the end and returns the exit code -9; what it did pull is kept and follows the configured Git behavior, so read the list before publishing. A Notion file whose stored copy is gone is listed this way, because Notion's storage answers it with an error; upload the file again in Notion (for a favicon, on the CMS database and its data source) and pull. Builds before this change (14 December 2026) saved that error as the file and returned 0. Use installed help for supported options before choosing force-download or rendering overrides.
 
 ### Fast pull
 
