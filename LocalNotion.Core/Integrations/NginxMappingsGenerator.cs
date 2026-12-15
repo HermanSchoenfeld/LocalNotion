@@ -11,6 +11,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
@@ -22,8 +23,8 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 
 	public const string RedirectsFileName = "ln-redirects.conf";
 
-	private const string NGinxConf = 
-		"""
+	private const string NGinxConf =
+		$$"""
 		worker_processes auto;  # Automatically adjusts to the number of available CPU cores
 		worker_rlimit_nofile 8192;  # Increase file descriptor limit to handle more connections
 		
@@ -67,7 +68,7 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		        #     access_log off;  # Reduce disk I/O by disabling logging for assets
 		        # }
 		
-		        # Repository metadata and Git history must never be served as static content.
+		        {{PrivatePathDenialsComment}}
 		        location = /.localnotion { return 404; }
 		        location ^~ /.localnotion/ { return 404; }
 		        location = /.git { return 404; }
@@ -263,7 +264,15 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 
 		""";
 
+	private const string PrivatePathDenialsComment = "# Repository metadata and Git history must never be served as static content.";
+
 	private static readonly string[] ExemptFiles = [Constants.SitemapFileName];
+
+	// The locations of the configuration above that keep the repository's own files out of the static root. A configuration
+	// written before them has none, and generation adds the missing ones to it in front of its route mappings.
+	private static readonly (string Modifier, string Path)[] PrivatePathDenials = [("=", "/.localnotion"), ("^~", "/.localnotion/"), ("=", "/.git"), ("^~", "/.git/")];
+
+	private static readonly Regex MappingsIncludeLine = new(@"^([ \t]*)include[ \t]+" + Regex.Escape(MappingFileName) + @"[ \t]*;", RegexOptions.Multiline);
 
 
 	public ILocalNotionRepository LocalNotionRepository { get; } = localNotionRepository;
@@ -296,13 +305,61 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 
 		// conf file
 		var confFile = Path.Combine(confPath, "nginx.conf");
-		if (!File.Exists(confFile)) 
+		if (!File.Exists(confFile))
 			await File.WriteAllTextAsync(confFile, NGinxConf);
+		else
+			await AddMissingPrivatePathDenials();
 
 		// mime.types file
 		var mimeTypesFile = Path.Combine(confPath, "mime.types");
 		if (!File.Exists(mimeTypesFile))
 			await File.WriteAllTextAsync(mimeTypesFile, MimeTypesFile);
+	}
+
+	/// <summary>
+	/// Adds to an existing nginx.conf the locations that deny the repository's metadata and Git history and that it lacks, in front of the
+	/// include of the route mappings, and changes nothing else in it. A configuration that does not include the route mappings once is the
+	/// host's own, and is left as it is with a warning.
+	/// </summary>
+	/// <returns>Whether the configuration was changed.</returns>
+	public async Task<bool> AddMissingPrivatePathDenials() {
+		var confFile = Path.Combine(CalculateNGinxFolderPath(), "conf", "nginx.conf");
+		if (!File.Exists(confFile))
+			return false;
+		var bytes = await File.ReadAllBytesAsync(confFile);
+		var preamble = Encoding.UTF8.GetPreamble();
+		var hasPreamble = bytes.AsSpan().StartsWith(preamble);
+		var configuration = Encoding.UTF8.GetString(hasPreamble ? bytes[preamble.Length..] : bytes);
+		var missing = PrivatePathDenials.Where(denial => !HasLocation(configuration, denial.Modifier, denial.Path)).ToArray();
+		if (missing.Length == 0)
+			return false;
+		var includes = MappingsIncludeLine.Matches(configuration);
+		if (includes.Count != 1) {
+			LocalNotionRepository.Logger.Warning($"{confFile} does not deny {missing.Select(denial => denial.Path).ToDelimittedString(", ")}. Add these locations to its server block yourself: {PrivatePathDenials.Select(denial => $"location {denial.Modifier} {denial.Path} {{ return 404; }}").ToDelimittedString(" ")}");
+			return false;
+		}
+
+		// The added lines take the indentation of the include and the line ending of the file, so that a configuration this generator
+		// wrote before the denials becomes the one it writes now.
+		var newLine = configuration.Contains("\r\n") ? "\r\n" : "\n";
+		var indentation = includes[0].Groups[1].Value;
+		var denials = new StringBuilder();
+		if (missing.Length == PrivatePathDenials.Length)
+			denials.Append(indentation).Append(PrivatePathDenialsComment).Append(newLine);
+		foreach (var (modifier, path) in missing)
+			denials.Append(indentation).Append($"location {modifier} {path} {{ return 404; }}").Append(newLine);
+		denials.Append(newLine);
+		configuration = configuration.Insert(includes[0].Index, denials.ToString());
+		var migrated = Encoding.UTF8.GetBytes(configuration);
+		await File.WriteAllBytesAsync(confFile, hasPreamble ? [.. preamble, .. migrated] : migrated);
+		LocalNotionRepository.Logger.Info($"Denied {missing.Select(denial => denial.Path).ToDelimittedString(", ")} in {confFile}. Validate and activate the host's configuration.");
+		return true;
+
+		// A prefix location without ^~ claims the same path, and Nginx refuses a second location of a path, so it counts as present.
+		static bool HasLocation(string configuration, string modifier, string path) {
+			var modifiers = modifier == "=" ? @"=[ \t]*" : @"(?:\^~[ \t]+)?";
+			return Regex.IsMatch(configuration, @"^[ \t]*location[ \t]+" + modifiers + Regex.Escape(path) + @"[ \t]*\{", RegexOptions.Multiline);
+		}
 	}
 
 	public async Task GenerateUrlMappingsFile() {
@@ -415,6 +472,8 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		var folderPath = generator.CalculateNGinxFolderPath();
 		if (!Directory.Exists(folderPath))
 			await generator.GenerateNGinxFolder();
+		else
+			await generator.AddMissingPrivatePathDenials();
 		await generator.GenerateUrlMappingsFile();
 		await generator.GenerateSiteMap();
 		await generator.RemoveOldCmsRenders();

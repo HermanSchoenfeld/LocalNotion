@@ -170,7 +170,7 @@ DNS, TLS and reverse proxies are separate host responsibilities. Ensure the publ
 
 ### Keep private repository files inaccessible
 
-The current development generator includes these restrictions in a newly created `nginx.conf`. They deny both each private directory's own URL and every path beneath it. The generated route mappings and public theme assets remain separate.
+The generator includes these restrictions in a newly created `nginx.conf`. They deny both each private directory's own URL and every path beneath it. The generated route mappings and public theme assets remain separate.
 
 ```nginx
 location = /.localnotion { return 404; }
@@ -179,7 +179,9 @@ location = /.git { return 404; }
 location ^~ /.git/ { return 404; }
 ```
 
-Existing `nginx.conf` and `mime.types` files are intentionally preserved during normal generation. An application upgrade or another pull does not add these rules to an existing host. Review the active site's configuration and add any missing restrictions inside its `server` block, before `include ln-urls.conf;`. Preserve its route mappings, authentication policies, MIME configuration and other custom settings. Do not delete the hosting folder or replace the whole configuration to obtain these four rules.
+Generation otherwise preserves existing `nginx.conf` and `mime.types` files. A configuration written before these rules existed gets them when a render, pull, remove or `cms` command next updates the hosting files: the missing locations go in front of its one `include ln-urls.conf;` line, with that line's indentation and the file's line endings, and nothing else in the file changes. A location the configuration already declares for one of these paths, whatever it answers, counts as present, because Nginx refuses a second location of the same path. A configuration that does not include `ln-urls.conf` exactly once is left unchanged with a warning; add the missing restrictions inside its `server` block yourself. Do not delete the hosting folder or replace the whole configuration to obtain these four rules.
+
+The added rules change only the repository's copy. They reach the host when the changed `nginx.conf` is published, and take effect only once the host's Nginx loads it.
 
 Validate the configuration with `nginx -t`, activate it on the intended host, then check that requests to `/.localnotion`, `/.localnotion/registry.json`, `/.git` and `/.git/config` return a denial, while ordinary pages and public assets still load. Verify both the origin service and the public hostname: a proxy response can conceal an exposed origin. Do not print, save or include the response body when testing a potentially exposed private file. For file-mounted containers, also verify that the container sees the updated configuration before activation.
 

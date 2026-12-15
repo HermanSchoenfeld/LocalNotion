@@ -85,6 +85,71 @@ public class NginxMappingsGeneratorTests {
 		Assert.That(await File.ReadAllTextAsync(mimeTypesPath), Is.EqualTo(customMimeTypes));
 	}
 
+	/// <summary>
+	/// A configuration that the generator wrote before it denied the private paths gains the denials, and becomes the configuration it writes now,
+	/// whatever its line endings and whether or not it starts with a byte order mark.
+	/// </summary>
+	[TestCase("\n", false)]
+	[TestCase("\r\n", false)]
+	[TestCase("\r\n", true)]
+	public async Task GenerationAddsDenialsToLegacyConfiguration(string newLine, bool byteOrderMark) {
+		var current = await GenerateConfiguration(newLine);
+		var legacy = LegacyConfiguration(current, newLine);
+		Assert.That(legacy, Does.Not.Contain("/.git"), "The fixture must be the configuration without the denials.");
+		var path = ConfigurationPath();
+		await File.WriteAllBytesAsync(path, Encode(legacy, byteOrderMark));
+		await _generator.GenerateNGinxFolder();
+		Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(Encode(current, byteOrderMark)));
+	}
+
+	[Test]
+	public async Task RenderingFilesAddsDenialsToExistingLegacyConfiguration() {
+		var current = await GenerateConfiguration("\n");
+		await File.WriteAllTextAsync(ConfigurationPath(), LegacyConfiguration(current, "\n"));
+		await NginxMappingsGenerator.GenerateNGinxFiles(_repository);
+		Assert.That(await File.ReadAllTextAsync(ConfigurationPath()), Is.EqualTo(current));
+	}
+
+	[Test]
+	public async Task ProtectedConfigurationIsLeftUnchanged() {
+		var current = await GenerateConfiguration("\r\n");
+		var path = ConfigurationPath();
+		await File.WriteAllTextAsync(path, current);
+		var before = await File.ReadAllBytesAsync(path);
+		Assert.That(await _generator.AddMissingPrivatePathDenials(), Is.False);
+		Assert.That(await File.ReadAllBytesAsync(path), Is.EqualTo(before));
+	}
+
+	/// <summary>
+	/// Only the denials a configuration lacks are added. A location the host already declares for a path, with whatever answer and with or without
+	/// ^~, stays the only one, since Nginx refuses a second location of the same path.
+	/// </summary>
+	[Test]
+	public async Task GenerationAddsOnlyMissingDenials() {
+		var legacy = LegacyConfiguration(await GenerateConfiguration("\n"), "\n");
+		const string hostLocations = "        location ^~ /.localnotion/ { return 404; }\n        location /.git/ { deny all; }\n";
+		var include = legacy.IndexOf("        include ln-urls.conf;", StringComparison.Ordinal);
+		await File.WriteAllTextAsync(ConfigurationPath(), legacy.Insert(include, hostLocations));
+		Assert.That(await _generator.AddMissingPrivatePathDenials(), Is.True);
+		var configuration = await File.ReadAllTextAsync(ConfigurationPath());
+		Assert.That(Regex.Matches(configuration, @"^\s*location\s+(\^~\s+)?/\.localnotion/\s", RegexOptions.Multiline), Has.Count.EqualTo(1));
+		Assert.That(Regex.Matches(configuration, @"^\s*location\s+(\^~\s+)?/\.git/\s", RegexOptions.Multiline), Has.Count.EqualTo(1));
+		Assert.That(Regex.Matches(configuration, @"^\s*location\s+=\s+/\.localnotion\s", RegexOptions.Multiline), Has.Count.EqualTo(1));
+		Assert.That(Regex.Matches(configuration, @"^\s*location\s+=\s+/\.git\s", RegexOptions.Multiline), Has.Count.EqualTo(1));
+		Assert.That(configuration, Does.Contain("location /.git/ { deny all; }"));
+		Assert.That(configuration.IndexOf("location = /.git ", StringComparison.Ordinal), Is.LessThan(configuration.IndexOf("include ln-urls.conf;", StringComparison.Ordinal)));
+	}
+
+	[TestCase("# User-owned Nginx configuration without route mappings\n")]
+	[TestCase("server {\n    include ln-urls.conf;\n}\nserver {\n    include ln-urls.conf;\n}\n")]
+	[TestCase("server {\n    # include ln-urls.conf;\n}\n")]
+	public async Task ConfigurationWithoutOneMappingsIncludeIsLeftUnchanged(string configuration) {
+		await _generator.GenerateNGinxFolder();
+		await File.WriteAllTextAsync(ConfigurationPath(), configuration);
+		Assert.That(await _generator.AddMissingPrivatePathDenials(), Is.False);
+		Assert.That(await File.ReadAllTextAsync(ConfigurationPath()), Is.EqualTo(configuration));
+	}
+
 	[TestCase("cms/keep.html")]
 	[TestCase("./cms/keep.html")]
 	[TestCase("cms/../cms/keep.html")]
@@ -714,4 +779,23 @@ public class NginxMappingsGeneratorTests {
 	}
 
 	private void RegisterRender(string renderPath) => _repository.AddOrUpdateCMSItem(new CMSItem { Slug = "", RenderPath = renderPath });
+
+	private string ConfigurationPath() => Path.Combine(_generator.CalculateNGinxFolderPath(), "conf", "nginx.conf");
+
+	// The configuration the generator writes now, with the given line endings.
+	private async Task<string> GenerateConfiguration(string newLine) {
+		await _generator.GenerateNGinxFolder();
+		return (await File.ReadAllTextAsync(ConfigurationPath())).Replace("\r\n", "\n").Replace("\n", newLine);
+	}
+
+	// The configuration the generator wrote before 23 November 2026: the current one without the comment, the four denials and the blank line after them.
+	private static string LegacyConfiguration(string current, string newLine) {
+		var lines = current.Split(newLine).ToList();
+		var comment = lines.FindIndex(line => line.Contains("Repository metadata and Git history"));
+		Assert.That(lines[comment + 5], Is.Empty);
+		lines.RemoveRange(comment, 6);
+		return string.Join(newLine, lines);
+	}
+
+	private static byte[] Encode(string text, bool byteOrderMark) => new System.Text.UTF8Encoding(byteOrderMark).GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(text)).ToArray();
 }
