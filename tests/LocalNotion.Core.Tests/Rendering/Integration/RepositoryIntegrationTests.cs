@@ -7,7 +7,6 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -308,11 +307,11 @@ public class RepositoryIntegrationTests {
 	}
 
 	private sealed class IntegrationLogger : LoggerBase {
-		public ConcurrentQueue<string> Errors { get; } = new();
+		public SynchronizedList<string> Errors { get; } = new();
 
 		protected override void Log(LogLevel level, string message) {
 			if (level == LogLevel.Error)
-				Errors.Enqueue(message);
+				Errors.Add(message);
 		}
 	}
 }

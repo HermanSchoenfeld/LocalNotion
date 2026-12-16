@@ -23,7 +23,7 @@ internal class V3Session {
 
 	private readonly V3.INotionClient _client;
 	private readonly ILogger _logger;
-	private int _failures;
+	private readonly Synchronized<int> _failures = new(0);
 
 	/// <summary>Creates the session.</summary>
 	/// <param name="client">The client of the private API.</param>
@@ -36,7 +36,7 @@ internal class V3Session {
 	}
 
 	/// <summary>Whether the private API is still asked.</summary>
-	public bool Available => Volatile.Read(ref _failures) < FailureLimit;
+	public bool Available => _failures.Value < FailureLimit;
 
 	/// <summary>Calls the private API, and answers null when it is left alone or the call fails.</summary>
 	/// <typeparam name="T">What the call returns.</typeparam>
@@ -52,12 +52,14 @@ internal class V3Session {
 		// A call that succeeds forgives the failures before it.
 		try {
 			var result = await call(_client);
-			Volatile.Write(ref _failures, 0);
+			_failures.Value = 0;
 			return result;
 		} catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
 			throw;
 		} catch (Exception error) {
-			var failures = Interlocked.Increment(ref _failures);
+			int failures;
+			using (_failures.EnterWriteScope())
+				failures = ++_failures.Value;
 			_logger.Warning($"Notion's private API failed while {purpose}: {error.Message}");
 			if (failures == FailureLimit)
 				_logger.Warning("Notion's private API is left alone for the rest of this run. Check the token_v2 of the repository if this persists.");
