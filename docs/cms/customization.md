@@ -14,6 +14,8 @@ An Internal row is route-based framing. Code-block **captions** become token nam
 | `html_body_end` | End of body |
 | `google_tag` | Tracking-related template token when consumed |
 | `page_navigation` | Settings of the site navigation (see below) |
+| `forms_endpoint` | Address of the forms service that the site's [forms](#forms) post to |
+| `forms_site_key` | Captcha site key of that forms service |
 
 The selected template must consume a token. Preserve exact spelling and use one deliberate block per token; later encountered duplicate captions can replace earlier values.
 
@@ -79,6 +81,30 @@ Normal code blocks become code content. The explicitly supported raw-HTML path r
 
 A similar caption in a plain-text or JavaScript block does not select this path. Review injected markup, external resources, responsive layout and accessibility before publishing. Never include integration keys or authentication headers in public HTML/scripts/tokens.
 
+## Forms
+
+A JSON or XML code block whose trimmed caption is exactly **`{FORM}`** is the definition of a form, which the page draws in place of the code. The definition is the one the Sphere10 Framework forms module reads, in either syntax, and its README describes every control, rule and list. A short JSON example:
+
+```json
+{ "name": "contact", "title": "Talk to us",
+  "dataSources": [ { "name": "Services", "provider": "notion", "source": "Services", "valueField": "Slug", "textField": "Name" } ],
+  "sections": [ { "type": "section", "title": "About you", "fields": [
+    { "type": "columns", "fields": [
+      { "type": "textBox", "id": "FirstName", "label": "First name", "required": true },
+      { "type": "textBox", "id": "LastName", "label": "Last name", "required": true } ] },
+    { "type": "emailBox", "id": "Email", "label": "Email", "required": true },
+    { "type": "dropDownList", "id": "Service", "label": "Service", "dataSource": "Services", "required": true } ] } ],
+  "submit": { "text": "Send enquiry", "message": "Thank you. We will be in touch." } }
+```
+
+The page checks the answers as the visitor types, with the same messages as the service, and keeps a draft in the browser when the definition asks for one. Forms keep working when the site navigation swaps pages.
+
+A form posts to the forms service that the `forms_endpoint` Internal token names, such as `https://forms.example.com`, at `/api/forms/v1/<name>/submissions`, where `<name>` is the form's `name`. A site without that token, or a form without a name, shows the form as a preview whose button cannot send. Put the service's captcha site key in `forms_site_key` when the definition asks for a captcha. The service must hold the same definition under the same name, because the page sends the definition's hash with the answers.
+
+A list whose `provider` is `notion` lists the rows of a database of the repository, named in `source` by its title or its identifier. `valueField` and `textField` name the properties that give each option its value and its text, and the row's title stands in for either when it names no property or one the row lacks. A linked database lists the rows of the database that holds them. The rows are read when the page is rendered, so the list changes with the next pull and render.
+
+A definition that cannot be read, or a list whose database the repository does not hold, leaves the block as code and logs a warning in the render. The definition is not text of its page, so it gives the page no keywords or description. A similar caption on a block of another language, such as plain text or JavaScript, does not make a form.
+
 ## Code themes and renderer versions
 
 The inspected website installation gives these two presets different jobs:
@@ -100,5 +126,6 @@ The HTML-language plus `{INJECT}` projection described above is explicit in curr
 | Reusable component/template styling | Theme override |
 | Small head/body token | Internal code block with exact caption |
 | Reviewed body markup | HTML block captioned `{INJECT}` |
+| A form that visitors fill in | JSON or XML block captioned `{FORM}` |
 
 Do not repair an editorial link in generated HTML; regeneration can overwrite it. See [themes and layout](themes-and-layout.md).

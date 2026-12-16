@@ -136,6 +136,17 @@ public class PageMetadataTests {
 		Assert.That(keywords, Has.None.Contains("script"));
 	}
 
+	/// <summary>The definition of a form is not text of its page, so it gives no keywords.</summary>
+	[TestCase("json", "{ \"name\": \"enquiry\", \"sections\": [] }")]
+	[TestCase("xml", "<Form name=\"enquiry\"><Section /></Form>")]
+	public void KeywordsIgnoreFormDefinitions(string language, string definition) {
+		var form = new CodeBlock { Id = Guid.NewGuid().ToString(), Code = new CodeBlock.Info {
+			Language = language, Caption = [Text(NotionRenderModelBuilder.FormCaption)], RichText = [Text(definition)]
+		} };
+		var source = Source(form, Paragraph(Text("Beta pipelines")));
+		Assert.That(LocalNotionHelper.ExtractDefaultPageKeywords(source.Graph, source.Objects), Is.EquivalentTo(new[] { "beta pipelines" }));
+	}
+
 	[Test]
 	public void KeywordsRetainTheExistingTenPhraseLimit() {
 		var source = Source(Enumerable.Range(0, 15).Select(x => Paragraph(Text("Topic" + x + " delivery"))).ToArray());

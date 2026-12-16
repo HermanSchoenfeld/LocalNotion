@@ -56,6 +56,11 @@ public sealed partial class CmsRenderModelBuilder {
 		if (pageNumber < 1 || (!item.IsListing && pageNumber != 1))
 			throw new ArgumentOutOfRangeException(nameof(pageNumber));
 
+		// The forms of the item's content and framing post to the forms service that the Internal page names.
+		var tokens = ReadSiteTokens(item);
+		_pages.FormEndpoint = tokens["forms_endpoint"];
+		_pages.FormSiteKey = tokens["forms_site_key"];
+
 		// The type of the item decides what its content is built from.
 		DocumentBlock document = item.ItemType switch {
 			CMSItemType.Page when item.Parts.Length == 1 => BuildPart(item.Parts[0], CMSPageType.Page),
@@ -74,7 +79,7 @@ public sealed partial class CmsRenderModelBuilder {
 		if (item.ItemType == CMSItemType.Page && _repository.CMSItems.Any(listingItem =>
 			listingItem.IsListing && listingItem.Parts.Contains(item.Parts[0], StringComparer.OrdinalIgnoreCase)))
 			document = AddArticleNavigation(item, document);
-		var (tokens, slots) = BuildFraming(item);
+		var slots = BuildSlots(item);
 
 		// Standalone native child pages can opt into modifiers without inheriting section layout themes.
 		if (item.ItemType == CMSItemType.Page) {
@@ -377,9 +382,8 @@ public sealed partial class CmsRenderModelBuilder {
 		return _pages.Build(page.ID, _outputDirectory) with { RenderFrame = !fragment, Themes = themes.ToArray() };
 	}
 
-	// The tokens and slots that frame a page of the website, which are the values that its Internal page sets, the icon of the site and its header, menu
-	// and footer.
-	private (IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, VisualNode>) BuildFraming(CMSItem item) {
+	// The tokens of a page of the website, which are the values that its Internal page sets and the icon of the site.
+	private Dictionary<string, string> ReadSiteTokens(CMSItem item) {
 		// Every token has a default, and a code block of the Internal page sets the token that its caption names.
 		var tokens = new Dictionary<string, string> {
 			["html_body_start"] = "",
@@ -393,7 +397,10 @@ public sealed partial class CmsRenderModelBuilder {
 			["page_navbar"] = "",
 			["page_footer"] = "",
 			["color"] = "default",
-			["site_icon_url"] = ""
+			["site_icon_url"] = "",
+			// The forms service that the forms of the site post to, and its captcha site key.
+			["forms_endpoint"] = "",
+			["forms_site_key"] = ""
 		};
 		if (!string.IsNullOrWhiteSpace(item.InternalID))
 			foreach (var graphNode in EnumerateInternalNodes(_sources.Graphs.Get(item.InternalID))) {
@@ -407,8 +414,11 @@ public sealed partial class CmsRenderModelBuilder {
 		if (_repository.Resources.TryGet(_repository.CMSDatabaseID, out var resource) && resource is LocalNotionEditableResource database
 			&& database.Thumbnail.Type == ThumbnailType.Image)
 			tokens["site_icon_url"] = WebUtility.HtmlEncode(Resolve(database, database.Thumbnail.Data));
+		return tokens;
+	}
 
-		// The header, the menu and the footer are parts that the item names.
+	// The slots that frame a page of the website, which are the header, the menu and the footer that the item names.
+	private IReadOnlyDictionary<string, VisualNode> BuildSlots(CMSItem item) {
 		var slots = new Dictionary<string, VisualNode>();
 		if (!string.IsNullOrWhiteSpace(item.HeaderID))
 			slots["page_header"] = BuildPart(item.HeaderID, CMSPageType.Header);
@@ -416,7 +426,7 @@ public sealed partial class CmsRenderModelBuilder {
 			slots["page_navbar"] = BuildPart(item.MenuID, CMSPageType.NavBar);
 		if (!string.IsNullOrWhiteSpace(item.FooterID))
 			slots["page_footer"] = BuildPart(item.FooterID, CMSPageType.Footer);
-		return (tokens, slots);
+		return slots;
 	}
 
 	private static IEnumerable<NotionObjectGraph> EnumerateInternalNodes(NotionObjectGraph root) {

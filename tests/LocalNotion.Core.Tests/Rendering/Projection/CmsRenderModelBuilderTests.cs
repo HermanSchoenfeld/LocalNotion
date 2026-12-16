@@ -177,6 +177,33 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(document.Tokens[caption], Is.EqualTo("h3_color_aux, link_button, h3_typed,,link_button"));
 	}
 
+	/// <summary>The forms of a page post to the forms service that the website's Internal page names, with its captcha site key.</summary>
+	[Test]
+	public async Task FormsPostToTheServiceThatTheInternalPageNames() {
+		// The article holds a form, and the Internal page names the service and its key.
+		await CreateDocument(LocalNotionMode.Online, "/");
+		var item = _repository.GetCMSItem("docs/first");
+		var page = _repository.Resources.GetPage(item.Parts[0]);
+		var form = new LocalNotion.Core.CodeBlock {
+			Id = Guid.NewGuid().ToString("D"),
+			Code = new() {
+				Language = "json",
+				Caption = [Run(NotionRenderModelBuilder.FormCaption)],
+				RichText = [Run("""{ "name": "contact", "sections": [ { "fields": [ { "type": "textBox", "id": "Name", "label": "Name" } ] } ] }""")]
+			}
+		};
+		_repository.Objects.Create(new Page { Id = page.ID });
+		_repository.Objects.Create(form);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID, Children = [new NotionObjectGraph { ObjectID = form.Id }] });
+		SetInternal(item, ("forms_endpoint", "https://forms.example.test/\n"), ("forms_site_key", " site-key "));
+		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
+
+		// The form posts to the service, and the page carries the key for the captcha.
+		var block = Descendants(document).OfType<FormBlock>().Single();
+		Assert.That(block.Action, Is.EqualTo("https://forms.example.test/api/forms/v1/contact/submissions"));
+		Assert.That(block.CaptchaSiteKey, Is.EqualTo("site-key"));
+	}
+
 	/// <summary>
 	/// Only the tag as it is spelled, with its at sign, hides the embedded pages of a section, and the section itself is still projected inside its page
 	/// without a frame of its own.
@@ -364,6 +391,19 @@ public class CmsRenderModelBuilderTests {
 	};
 
 	private static RichTextText Run(string text) => new() { Text = new() { Content = text }, PlainText = text };
+
+	/// <summary>Lists a node and every node beneath it, in documents, containers and columns.</summary>
+	private static IEnumerable<VisualNode> Descendants(VisualNode node) {
+		yield return node;
+		var children = node switch {
+			DocumentBlock document => document.Children,
+			ContainerVisual container => container.Children,
+			Sphere10.Framework.Web.VisualRenderer.ColumnListBlock columns => columns.Columns,
+			_ => []
+		};
+		foreach (var descendant in children.SelectMany(Descendants))
+			yield return descendant;
+	}
 
 	/// <summary>Lists every template of a node, including those in the slots of a template and those among the children of a document or a group.</summary>
 	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {

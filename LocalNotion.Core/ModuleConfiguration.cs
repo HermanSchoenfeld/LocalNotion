@@ -13,11 +13,14 @@ using Sphere10.Framework.Web.VisualRenderer;
 namespace LocalNotion.Core;
 
 /// <summary>
-/// Registers Local Notion's content library with the started Sphere10 Framework: its website themes go in front of the renderer's built-in ones.
-/// A host adds it after the renderer's module, as the command line does.
+/// Registers Local Notion's content library with the started Sphere10 Framework. Its website themes go in front of the renderer's built-in ones,
+/// and the forms module draws the forms that pages declare. A host adds it after the renderer's module, as the command line does.
 /// </summary>
 public class ModuleConfiguration : ModuleConfigurationBase {
 
-	/// <summary>Puts the website themes in front of the theme provider chain.</summary>
-	public override void RegisterComponents(IServiceCollection services) => services.AddThemeProvider(next => new CMSThemeProvider(next));
+	/// <summary>Puts the website themes in front of the theme provider chain and registers the forms module.</summary>
+	public override void RegisterComponents(IServiceCollection services) {
+		services.AddThemeProvider(next => new CMSThemeProvider(next));
+		services.AddFormServices();
+	}
 }

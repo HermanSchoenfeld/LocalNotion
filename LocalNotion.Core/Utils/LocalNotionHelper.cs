@@ -411,6 +411,7 @@ public class LocalNotionHelper {
 			ToggleBlock block => VisibleRichText(block.Toggle?.RichText),
 			TemplateBlock block => VisibleRichText(block.Template?.RichText),
 			CodeBlock block when block.Code?.Language == "html" && VisibleRichText(block.Code.Caption).Trim() == "{INJECT}" => string.Empty,
+			CodeBlock block when block.Code?.Language is "json" or "xml" && VisibleRichText(block.Code.Caption).Trim() == NotionRenderModelBuilder.FormCaption => string.Empty,
 			CodeBlock block => VisibleRichText(block.Code?.RichText) + " " + VisibleRichText(block.Code?.Caption),
 			TableRowBlock block => string.Join(" ", (block.TableRow?.Cells ?? []).Select(VisibleRichText)),
 			BookmarkBlock block => VisibleRichText(block.Bookmark?.Caption),

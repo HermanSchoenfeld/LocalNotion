@@ -465,7 +465,8 @@ public sealed partial class NotionRenderModelBuilder {
 	// The width, in CSS pixels, at which Notion draws a table column that its author has not resized.
 	private const int NotionDefaultColumnWidth = 120;
 
-	// The node of a code block, which shows its code or, for an HTML block captioned {INJECT}, is the markup itself.
+	// The node of a code block, which shows its code or, for an HTML block captioned {INJECT}, is the markup itself and, for a JSON or XML
+	// block captioned {FORM}, is the form it declares.
 	private VisualNode MapCode(ProjectionContext context, LocalNotion.Core.CodeBlock blockValue) {
 		// An HTML block whose caption is {INJECT} is written into the page as markup.
 		var code = Plain(blockValue.Code?.RichText);
@@ -475,6 +476,10 @@ public sealed partial class NotionRenderModelBuilder {
 				Text = PlainText(blockValue.Code.RichText),
 				PlainTextOverride = PlainText(blockValue.Code.RichText) + Environment.NewLine
 			};
+
+		// A form whose definition cannot be used stays the code its author wrote.
+		if (IsForm(blockValue) && MapForm(context, code) is { } form)
+			return form;
 		return new Sphere10.Framework.Web.VisualRenderer.CodeBlock {
 			Code = code,
 			Language = MapCodeLanguage(blockValue.Code?.Language),

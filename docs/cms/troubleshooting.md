@@ -47,6 +47,8 @@ Find the first boundary missing expected evidence: Notion save, pull, render, tr
 | Gallery card repeats its parent path | Inspect the old template's relative href before changing CMS routes. The staging 1.5.0.12 template uses `href="/{url}"` to restore root-relative links; review this override when upgrading to the newer URL resolver. |
 | Documentation heading fragment does not scroll | Generated heading IDs need not match Markdown heading slugs. Link to the chapter base until its actual rendered anchor is verified. |
 | Injected HTML displays as code | Require HTML language and exact `{INJECT}` caption. |
+| A form displays as code | Require JSON or XML language and exact `{FORM}` caption, then read the render's warning about the definition. |
+| A form's button cannot send | Set the `forms_endpoint` Internal token and give the form a `name`. |
 | Internal style missing | Verify caption/token, consuming template, selected source and hide flag. |
 | Branch Internal loses global values | Nearest source is selected; ancestor tokens are not automatically merged. |
 | ContactForm creates no form | Built-in behavior unconfirmed; document/configure its form/backend consumer. |
