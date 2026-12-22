@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.1
+
+- Publish the changes of 1.9.0, which was tagged but never released: in three attempts GitHub could not supply the macOS arm64 runner that built its Apple Silicon archive.
+- Build the macOS Apple Silicon archive on the macOS Intel runner. Its release job checks the archive and confirms that the executable is an arm64 program, but no longer runs it before publication.
+
 ## 1.9.0
 
 - Build on the Framework 3.2.8 packages.

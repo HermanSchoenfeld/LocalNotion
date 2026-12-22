@@ -99,6 +99,19 @@ jobs:
         run: |
           $archive = "./publish/artifacts/localnotion-$env:TARGET_RUNTIME.$env:ARCHIVE_EXTENSION"
           ./build/test-package.ps1 -ArchivePath $archive -Runtime $env:TARGET_RUNTIME -Version $env:RELEASE_VERSION -BuildNumber $env:BUILD_NUMBER -SourceRevisionId $env:SOURCE_REVISION
+      - name: Validate cross-built package without executing it
+        if: matrix.smoke == 'archive'
+        run: |
+          $archive = "./publish/artifacts/localnotion-$env:TARGET_RUNTIME.$env:ARCHIVE_EXTENSION"
+          ./build/test-package.ps1 -ArchivePath $archive -Runtime $env:TARGET_RUNTIME -Version $env:RELEASE_VERSION -BuildNumber $env:BUILD_NUMBER -SourceRevisionId $env:SOURCE_REVISION -SkipExecution -ExtractDirectory ./publish/archive-smoke
+          # The runner cannot execute the package, so prove at least that its executable is built for the target architecture.
+          $expected = @{ 'osx-arm64' = 'arm64' }[$env:TARGET_RUNTIME]
+          if (-not $expected) { throw "No architecture check is defined for $env:TARGET_RUNTIME." }
+          $description = (& file ./publish/archive-smoke/localnotion) -join [Environment]::NewLine
+          if ($LASTEXITCODE -ne 0) { throw $description }
+          # macOS prints "Mach-O 64-bit executable arm64"; other builds of file print "Mach-O 64-bit arm64 executable".
+          if ($description -notmatch "Mach-O 64-bit (executable $expected|$expected executable)\b") { throw "The $env:TARGET_RUNTIME executable is not a $expected Mach-O program: $description" }
+          $description
       - uses: docker/setup-qemu-action@1f40c72289eff860ee54a304f1438e3cff362e0a # v4.3.0
         if: matrix.smoke == 'qemu'
         with:

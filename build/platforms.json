@@ -44,9 +44,9 @@
     },
     {
       "rid": "osx-arm64",
-      "runner": "macos-15",
+      "runner": "macos-15-intel",
       "archiveExtension": "tar.gz",
-      "smoke": "native"
+      "smoke": "archive"
     }
   ]
 }

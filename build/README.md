@@ -294,9 +294,9 @@ The bundle contains only the launcher source/scripts, installer entry points, RE
 | `linux-arm64` | `ubuntu-24.04-arm` | `localnotion-linux-arm64.tar.gz` | Linux ARM64 |
 | `linux-arm` | `ubuntu-24.04` | `localnotion-linux-arm.tar.gz` | ARM32 under QEMU |
 | `osx-x64` | `macos-15-intel` | `localnotion-osx-x64.tar.gz` | macOS Intel |
-| `osx-arm64` | `macos-15` | `localnotion-osx-arm64.tar.gz` | macOS Apple Silicon |
+| `osx-arm64` | `macos-15-intel` | `localnotion-osx-arm64.tar.gz` | Archive and arm64 Mach-O check, not executed |
 
-The ARM32 job first checks the archive without executing it, then runs the extracted executable in a `linux/arm/v7` .NET runtime-dependencies container under QEMU and verifies its full version identity. Other matrix jobs run their packaged executables directly. Windows x64 and Linux x64 also run the repository-path regression. Docker is built for `linux/amd64` and checked for version, help, and Git ownership behavior before its exact tested image is saved for publication.
+The ARM32 job first checks the archive without executing it, then runs the extracted executable in a `linux/arm/v7` .NET runtime-dependencies container under QEMU and verifies its full version identity. The macOS Apple Silicon archive is cross-built on the macOS Intel runner, because GitHub could not supply a macOS arm64 runner for the 1.9.0 release; its job checks the archive without executing it and confirms with `file` that the executable is an arm64 Mach-O program. Other matrix jobs run their packaged executables directly. Windows x64 and Linux x64 also run the repository-path regression. Docker is built for `linux/amd64` and checked for version, help, and Git ownership behavior before its exact tested image is saved for publication.
 
 Each published release contains these eight native archives plus:
 
