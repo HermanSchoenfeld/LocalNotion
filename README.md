@@ -182,7 +182,7 @@ MIT Sphere10.Framework.Web.VisualRenderer library.
 By default every build restores the public Sphere10 Framework packages from
 [NuGet.org](https://www.nuget.org/packages/Sphere10.Framework) at the one exact
 version that [Directory.Build.props](Directory.Build.props) selects in
-`Sphere10FrameworkVersion` (currently **3.2.7**). `Sphere10.Framework`,
+`Sphere10FrameworkVersion` (currently **3.2.8**). `Sphere10.Framework`,
 `Sphere10.Framework.Data`, `Sphere10.Framework.Application`,
 `Sphere10.Framework.Web.VisualRenderer` and the Notion client
 `Sphere10.Framework.Web.Notion` always use that same version.

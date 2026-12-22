@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Build on the Framework 3.2.7 packages.
+- Build on the Framework 3.2.8 packages.
 - Read Notion through `Sphere10.Framework.Web.Notion`, the Notion client of Sphere10 Framework, in place of the client that was vendored in `Notion.Client`. The commands, their options and what they store are unchanged.
 - Give Local Notion its own model of Notion's objects in `LocalNotion.Core/DataObjects/Notion`. Its pages, databases, data sources, views and blocks inherit the types of the Framework's client of the official API (`Sphere10.Framework.Web.Notion.V1`) and add what Notion's private API tells of a page and its blocks, so each of them serves wherever the client's type is asked for. Code that uses `LocalNotion.Core` finds these types in the `LocalNotion.Core` namespace and every other type of the official API (property values, rich text, files, parents, colours) in `Sphere10.Framework.Web.Notion.V1`, both instead of `Notion.Client`, and reads Notion through the `Pages`, `DataSources`, `Databases`, `Views`, `Workspace` and `Changes` of an `INotionGateway`.
 - Keep every data model of `LocalNotion.Core` in its `DataObjects` folder, and thank the projects that inspired the Notion model in `LocalNotion.Core/ACKNOWLEDGEMENTS.md`, which builds copy to `licenses/LocalNotion.Core/`.
