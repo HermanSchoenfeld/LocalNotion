@@ -17,9 +17,8 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
-// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
-using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
-using TemplateBlock = Sphere10.Framework.Web.VisualRenderer.TemplateBlock;
+// Local Notion's Notion page is nearer than the renderer's, so the renderer's is named here.
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
 
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
@@ -30,8 +29,8 @@ public class ArticlePaginationRenderingTests {
 		var document = CreatePortal(true,
 			CreatePageLink("/articles", "Previous"),
 			CreatePageLink("/articles", "1"),
-			new TemplateBlock { Template = "articles_page_active", Tokens = new Dictionary<string, string> { ["label"] = "2" } },
-			new TemplateBlock { Template = "articles_page_gap" },
+			new Template { Name = "articles_page_active", Tokens = [new Token { Name = "label", Value = "2" }] },
+			new Template { Name = "articles_page_gap" },
 			CreatePageLink("/articles?page=8", "8"),
 			CreatePageLink("/articles?page=3", "Next")
 		);
@@ -102,16 +101,16 @@ public class ArticlePaginationRenderingTests {
 		var body = CreateArticles(true, new Dictionary<string, string> {
 			["range_start"] = "21", ["range_end"] = "40", ["total_count"] = "41", ["page_number"] = "2", ["page_count"] = "3"
 		}, CreatePageLink(collectionUrl + "?page=3", "Next"));
-		var slots = new Dictionary<string, VisualNode>(body.Slots);
-		slots["category_root"] = new TemplateBlock {
-			Template = "articles_category",
-			Tokens = new Dictionary<string, string> { ["url"] = collectionUrl, ["title"] = "Device Setup", ["indent_level"] = "1" }
+		var slots = body.Slots.ToDictionary(slot => slot.Name, slot => slot.Children.Single());
+		slots["category_root"] = new Template {
+			Name = "articles_category",
+			Tokens = Tokens(new Dictionary<string, string> { ["url"] = collectionUrl, ["title"] = "Device Setup", ["indent_level"] = "1" })
 		};
-		slots["summaries"] = new TemplateBlock {
-			Template = "articles_summary",
-			Tokens = new Dictionary<string, string> { ["url"] = articleUrl, ["title"] = "Installing sensors" }
+		slots["summaries"] = new Template {
+			Name = "articles_summary",
+			Tokens = Tokens(new Dictionary<string, string> { ["url"] = articleUrl, ["title"] = "Installing sensors" })
 		};
-		var document = new DocumentBlock { Title = "Device Setup", Themes = ["cms_articles"], Children = [body with { Slots = slots }] };
+		var document = new VisualPage { Title = "Device Setup", Themes = ["cms_articles"], Children = [body with { Slots = Slots(slots) }] };
 		var html = new HtmlRenderer().Render(document).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
 		Assert.That(parsed.Title, Is.EqualTo("Device Setup"));
@@ -151,8 +150,8 @@ public class ArticlePaginationRenderingTests {
 		Assert.That(currentLoader.OuterHtml, Is.EqualTo(previousLoader.OuterHtml));
 	}
 
-	private static DocumentBlock CreatePortal(bool withPagination, params VisualNode[] links) {
-		return new DocumentBlock {
+	private static VisualPage CreatePortal(bool withPagination, params Block[] links) {
+		return new VisualPage {
 			Title = "Articles",
 			Themes = ["cms_articles"],
 			Children = [CreateArticles(withPagination, new Dictionary<string, string> {
@@ -165,32 +164,38 @@ public class ArticlePaginationRenderingTests {
 		};
 	}
 
-	private static TemplateBlock CreateArticles(bool withPagination, Dictionary<string, string> tokens, params VisualNode[] links) {
-		var slots = new Dictionary<string, VisualNode> {
-			["category_root"] = new GroupBlock(),
-			["categories"] = new GroupBlock(),
-			["summaries"] = new ParagraphBlock { Text = [new TextInline { Text = "Current page summaries" }] }
+	private static Template CreateArticles(bool withPagination, Dictionary<string, string> tokens, params Block[] links) {
+		var slots = new Dictionary<string, Block> {
+			["category_root"] = new Group(),
+			["categories"] = new Group(),
+			["summaries"] = new Paragraph { Content = ["Current page summaries"] }
 		};
 		if (withPagination)
-			slots["pagination"] = new TemplateBlock {
-				Template = "articles_pagination",
-				Slots = new Dictionary<string, VisualNode> { ["links"] = new GroupBlock { Children = links } }
+			slots["pagination"] = new Template {
+				Name = "articles_pagination",
+				Slots = Slots(new Dictionary<string, Block> { ["links"] = new Group { Children = links } })
 			};
-		return new TemplateBlock {
-			Template = "articles",
-			Tokens = withPagination ? tokens : new Dictionary<string, string>(),
-			Slots = slots
+		return new Template {
+			Name = "articles",
+			Tokens = withPagination ? Tokens(tokens) : [],
+			Slots = Slots(slots)
 		};
 	}
 
-	private static TemplateBlock CreatePageLink(string destination, string label) {
+	private static Template CreatePageLink(string destination, string label) {
 		// Template scalars are prepared output values; the host encodes ordinary source text for its HTML context.
-		return new TemplateBlock {
-			Template = "articles_page_link",
-			Tokens = new Dictionary<string, string> {
+		return new Template {
+			Name = "articles_page_link",
+			Tokens = Tokens(new Dictionary<string, string> {
 				["url"] = WebUtility.HtmlEncode(destination),
 				["label"] = WebUtility.HtmlEncode(label)
-			}
+			})
 		};
 	}
+
+	// The tokens of a template, in the order given.
+	private static Token[] Tokens(Dictionary<string, string> tokens) => tokens.Select(token => new Token { Name = token.Key, Value = token.Value }).ToArray();
+
+	// The slots of a template, each holding its one block, in the order given.
+	private static Slot[] Slots(Dictionary<string, Block> slots) => slots.Select(slot => new Slot { Name = slot.Key, Children = [slot.Value] }).ToArray();
 }

@@ -20,6 +20,7 @@ using Sphere10.Framework.Web.VisualRenderer;
 using Newtonsoft.Json;
 using NUnit.Framework;
 using Sphere10.Framework;
+using File = System.IO.File;
 
 namespace LocalNotion.Core.Tests;
 
@@ -201,7 +202,7 @@ public class RepositoryIntegrationTests {
 		Assert.That(resources, Is.Not.Empty, "The repository fixture must contain renderable resources.");
 		var first = resources.First();
 		var renderPath = Path.GetFullPath(first.Renders[RenderType.HTML].LocalPath, root);
-		DocumentBlock model = new NotionRenderModelBuilder(repository).Build(first.ID, Path.GetDirectoryName(renderPath));
+		Sphere10.Framework.Web.VisualRenderer.Page model = new NotionRenderModelBuilder(repository).Build(first.ID, Path.GetDirectoryName(renderPath));
 		Assert.That(new Sphere10.Framework.Web.VisualRenderer.HtmlRenderer().Render(model).Html, Is.Not.Empty, "Projected data must render independently.");
 		await repository.SaveAsync();
 		TestContext.Progress.WriteLine($"Rendered {resources.Length} source documents and {repository.CMSItems.Count()} CMS documents in the isolated copy.");

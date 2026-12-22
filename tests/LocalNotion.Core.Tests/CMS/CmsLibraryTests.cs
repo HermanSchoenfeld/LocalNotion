@@ -19,6 +19,7 @@ using NUnit.Framework;
 using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
+using File = System.IO.File;
 
 namespace LocalNotion.Core.Tests;
 
@@ -102,14 +103,13 @@ public class CmsLibraryTests {
 		Assert.That(_repository.GetCMSItem("docs/guide").ItemType, Is.EqualTo(CMSItemType.CategoryPage));
 		Assert.That(_repository.GetCMSItem("docs/reference").ItemType, Is.EqualTo(CMSItemType.LibraryPage));
 		Assert.That(_repository.GetCMSItem("docs").Parts, Is.EquivalentTo(pages.Append(ordinary).Select(page => page.ID)));
-		Assert.That(Templates(Builder().Build(_repository.GetCMSItem("docs"))).Select(template => template.Template),
-			Does.Contain("articles").And.Not.Contain("library_listing"));
-		Assert.That(Frame(Builder().Build(_repository.GetCMSItem(pages[3].CMSProperties.CustomSlug))).Tokens["library_key"], Is.EqualTo("docs/reference"));
+		Assert.That(Builder().Build(_repository.GetCMSItem("docs")), Is.InstanceOf<ArticlesPage>());
+		Assert.That(Frame(Builder().Build(_repository.GetCMSItem(pages[3].CMSProperties.CustomSlug))).Library, Is.EqualTo("docs/reference"));
 
 		// A Library page beside an ordinary page belongs to no library, so it is rendered as the article that it is there.
 		var beside = Builder().Build(_repository.GetCMSItem(pages[1].CMSProperties.CustomSlug));
 		Assert.That(beside.Themes.First(), Is.EqualTo("cms"));
-		Assert.That(Templates(beside).Select(template => template.Template), Does.Not.Contain("library_article"));
+		Assert.That(beside, Is.Not.InstanceOf<LibraryPage>());
 	}
 
 	/// <summary>A listing is drawn as what its branch is now, also when its stored item still has the type it had before.</summary>
@@ -124,7 +124,7 @@ public class CmsLibraryTests {
 		Assert.That(listing.ItemType, Is.EqualTo(CMSItemType.CategoryPage));
 
 		// The branch holds Library pages alone again, so its listing is a library's.
-		Assert.That(Templates(Builder().Build(listing)).Select(template => template.Template), Does.Contain("library_listing").And.Not.Contain("articles"));
+		Assert.That(Builder().Build(listing), Is.InstanceOf<LibraryPage>().With.Property(nameof(LibraryPage.Article)).Null);
 	}
 
 	/// <summary>A page of a library keeps its own document inside the frame that the library's theme draws around it.</summary>
@@ -139,20 +139,20 @@ public class CmsLibraryTests {
 		// The frame is the document, and it says which library and which place it shows.
 		var frame = Frame(document);
 		Assert.That(document.Themes.First(), Is.EqualTo("cms_library"));
-		Assert.That(document.ShowPageHeader, Is.False);
+		Assert.That(document, Is.InstanceOf<LibraryPage>(), "The frame is a library page, which has no page header of its own.");
 		Assert.That(document.Title, Is.EqualTo("Second"));
-		Assert.That(frame.Tokens["library_key"], Is.EqualTo("docs"));
-		Assert.That(frame.Tokens["library_current"], Is.EqualTo("docs/guide/second"));
-		Assert.That(frame.Tokens["library_url"], Is.EqualTo("https://example.test/docs"));
-		Assert.That(frame.Tokens["library_title"], Is.EqualTo("Docs"));
+		Assert.That(frame.Library, Is.EqualTo("docs"));
+		Assert.That(frame.Current, Is.EqualTo("docs/guide/second"));
+		Assert.That(frame.LibraryUrl, Is.EqualTo("https://example.test/docs"));
+		Assert.That(frame.LibraryTitle, Is.EqualTo("Docs"));
 
 		// The page itself is a fragment with the Themes of an ordinary page, and it has the navigation that an article has.
-		var article = (DocumentBlock)frame.Slots["article"];
-		Assert.That(article.RenderFrame, Is.False);
-		Assert.That(article.ShowPageHeader, Is.True);
+		var article = frame.Article;
+		Assert.That(article.Frame, Is.False);
+		Assert.That(article.ShowTitle, Is.True);
 		Assert.That(article.Themes, Is.EqualTo(new[] { "cms", "text_justify" }));
 		Assert.That(document.Themes, Is.EqualTo(new[] { "cms_library", "text_justify" }));
-		Assert.That(article.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Count(), Is.EqualTo(1));
+		Assert.That(article.Children.OfType<Breadcrumb>().Count(), Is.EqualTo(1));
 	}
 
 	/// <summary>A page carries the way to itself, and a listing also what its own topic holds. Neither depends on a page that it does not list.</summary>
@@ -163,28 +163,34 @@ public class CmsLibraryTests {
 		var pages = AddLibrary();
 		var page = Navigation(Builder().Build(_repository.GetCMSItem(pages[2].CMSProperties.CustomSlug)));
 		Assert.That(Places(page), Is.EqualTo(new[] { "topic docs/guide", "entry docs/guide/second" }));
-		Assert.That(page.Single(place => place.Template == "library_topic").Tokens["state"], Is.EqualTo(" ln-library-open ln-library-on-path"));
-		Assert.That(page.Single(place => place.Template == "library_topic").Tokens["count"], Is.Empty, "The count of a topic changes with the pages beside this one.");
-		Assert.That(page.Single(place => place.Template == "library_entry").Tokens["current"], Is.EqualTo("page"));
+		var pageTopic = page.OfType<Topic>().Single();
+		Assert.That(pageTopic.Open, Is.True);
+		Assert.That(pageTopic.Current, Is.False);
+		Assert.That(pageTopic.Count, Is.EqualTo(-1), "The count of a topic changes with the pages beside this one.");
+		Assert.That(page.OfType<Entry>().Single().Current, Is.True);
 
 		// The listing of a topic names its pages in the order of the listing, then its topics with their counts.
 		var topic = Navigation(Builder().Build(_repository.GetCMSItem("docs/reference")));
 		Assert.That(Places(topic), Is.EqualTo(new[] { "topic docs/reference", "entry docs/reference/third", "topic docs/reference/api" }));
-		Assert.That(topic.First().Tokens["state"], Is.EqualTo(" ln-library-open ln-library-on-path ln-library-current"));
-		Assert.That(topic.First().Tokens["count"], Is.EqualTo("2"));
-		Assert.That(topic.Last().Tokens["state"], Is.Empty);
-		Assert.That(topic.Last().Tokens["count"], Is.EqualTo("1"));
+		Assert.That(((Topic)topic.First()).Open, Is.True);
+		Assert.That(topic.First().Current, Is.True);
+		Assert.That(((Topic)topic.First()).Count, Is.EqualTo(2));
+		Assert.That(((Topic)topic.Last()).Open, Is.False);
+		Assert.That(topic.Last().Current, Is.False);
+		Assert.That(((Topic)topic.Last()).Count, Is.EqualTo(1));
 
 		// The library's own listing names its page and its topics, and says how much it holds.
 		var library = Builder().Build(_repository.GetCMSItem("docs"));
 		Assert.That(Places(Navigation(library)), Is.EqualTo(new[] { "entry docs/intro", "topic docs/guide", "topic docs/reference" }));
-		Assert.That(Templates(library).Single(template => template.Template == "library_header_root").Tokens["library_lead"], Is.EqualTo("5 articles in 2 topics"));
-		var header = Templates(Builder().Build(_repository.GetCMSItem("docs/reference/api"))).Single(template => template.Template == "library_header");
-		Assert.That(header.Tokens["library_heading"], Is.EqualTo("API"));
-		Assert.That(header.Tokens["library_lead"], Is.EqualTo("1 article"));
+		Assert.That(Frame(library).IsLibraryRoot, Is.True);
+		Assert.That(Frame(library).Lead, Is.EqualTo("5 articles in 2 topics"));
+		var header = Frame(Builder().Build(_repository.GetCMSItem("docs/reference/api")));
+		Assert.That(header.IsLibraryRoot, Is.False);
+		Assert.That(header.Heading, Is.EqualTo("API"));
+		Assert.That(header.Lead, Is.EqualTo("1 article"));
 		Assert.That(
-			((Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock)header.Slots["breadcrumb"]).Items
-				.Select(step => step.Reference.Label + (step.IsCurrent ? "*" : "")),
+			header.Breadcrumb.Items
+				.Select(step => step.Label + (step.Current ? "*" : "")),
 			Is.EqualTo(new[] { "Docs", "Reference", "API*" })
 		);
 	}
@@ -202,26 +208,27 @@ public class CmsLibraryTests {
 		// A page inside stands in the frame, says where it is, and carries the way to itself through the page that holds it.
 		var document = Builder().Build(_repository.GetCMSItem("docs/guide/second/beta"));
 		Assert.That(document.Themes.First(), Is.EqualTo("cms_library"));
-		Assert.That(Frame(document).Tokens["library_key"], Is.EqualTo("docs"));
-		Assert.That(Frame(document).Tokens["library_current"], Is.EqualTo("docs/guide/second/beta"));
+		Assert.That(Frame(document).Library, Is.EqualTo("docs"));
+		Assert.That(Frame(document).Current, Is.EqualTo("docs/guide/second/beta"));
 		var inside = Navigation(document);
 		Assert.That(Places(inside), Is.EqualTo(new[] { "topic docs/guide", "book docs/guide/second", "entry docs/guide/second/beta" }));
-		Assert.That(inside[1].Tokens["state"], Is.EqualTo(" ln-library-open ln-library-on-path"));
-		Assert.That(inside[1].Tokens["current"], Is.EqualTo("false"));
-		Assert.That(inside[2].Tokens["current"], Is.EqualTo("page"));
+		Assert.That(((Book)inside[1]).Open, Is.True);
+		Assert.That(inside[1].Current, Is.False);
+		Assert.That(inside[2].Current, Is.True);
 
 		// The page that holds them lists them in the order in which it shows them.
 		var holder = Navigation(Builder().Build(_repository.GetCMSItem("docs/guide/second")));
 		Assert.That(Places(holder), Is.EqualTo(new[] {
 			"topic docs/guide", "book docs/guide/second", "entry docs/guide/second/beta", "entry docs/guide/second/alpha"
 		}));
-		Assert.That(holder[1].Tokens["state"], Is.EqualTo(" ln-library-open ln-library-on-path ln-library-current"));
-		Assert.That(holder[1].Tokens["current"], Is.EqualTo("page"));
+		Assert.That(((Book)holder[1]).Open, Is.True);
+		Assert.That(holder[1].Current, Is.True);
 
 		// Its topic names it closed, because the pages inside it change without the topic.
 		var topic = Navigation(Builder().Build(_repository.GetCMSItem("docs/guide")));
 		Assert.That(Places(topic), Is.EqualTo(new[] { "topic docs/guide", "book docs/guide/second", "entry docs/guide/first" }));
-		Assert.That(topic[1].Tokens["state"], Is.Empty);
+		Assert.That(((Book)topic[1]).Open, Is.False);
+		Assert.That(topic[1].Current, Is.False);
 
 		// The file of the whole hierarchy names them under their page, which is also their place in the order of previous and next.
 		Render(_repository.CMSItems.ToArray());
@@ -289,7 +296,7 @@ public class CmsLibraryTests {
 		foreach (var slug in new[] { ordinary.CMSProperties.CustomSlug, inside.CMSProperties.CustomSlug }) {
 			var document = Builder().Build(_repository.GetCMSItem(slug));
 			Assert.That(document.Themes.First(), Is.EqualTo("cms"), slug);
-			Assert.That(Templates(document).Select(template => template.Template), Does.Not.Contain("library_article"), slug);
+			Assert.That(document, Is.Not.InstanceOf<LibraryPage>(), slug);
 		}
 		Assert.That(_repository.GetCMSItem("notes").ItemType, Is.EqualTo(CMSItemType.CategoryPage));
 		Assert.That(_repository.GetCMSItem("notes").Parts, Is.EqualTo(new[] { ordinary.ID }));
@@ -578,19 +585,30 @@ public class CmsLibraryTests {
 			script[script.IndexOf("] = ", StringComparison.Ordinal)..][4..].TrimEnd('\n', ';')));
 	}
 
-	// The frame that a library's theme draws around a page or a listing.
-	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock Frame(DocumentBlock document)
-		=> document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TemplateBlock>()
-			.Single(template => template.Template is "library_article" or "library_listing");
+	// The frame that a library's theme draws around a page or a listing: the library page that the builder makes of either.
+	private static LibraryPage Frame(PageBase page) {
+		Assert.That(page, Is.InstanceOf<LibraryPage>());
+		return (LibraryPage)page;
+	}
 
-	// The topics and pages that a document's own topic list names, in their order. A book is a page that holds pages.
-	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock[] Navigation(DocumentBlock document)
-		=> Templates(Frame(document).Slots["navigation"])
-			.Where(template => template.Template is "library_topic" or "library_book" or "library_entry").ToArray();
+	// The topics and pages that a page's own topic list names, in their order. A book is a page that holds pages.
+	private static LibraryItem[] Navigation(PageBase page) => Frame(page).Navigation.Items.SelectMany(Places).ToArray();
+
+	// A place in a topic list and every place beneath it, in the order of the list.
+	private static IEnumerable<LibraryItem> Places(LibraryItem item) {
+		yield return item;
+		var items = item switch {
+			Book book => book.Items,
+			Topic topic => topic.Items,
+			_ => []
+		};
+		foreach (var nested in items.SelectMany(Places))
+			yield return nested;
+	}
 
 	// The kind and the address of each place in a topic list, as in "entry docs/intro".
-	private static string[] Places(Sphere10.Framework.Web.VisualRenderer.TemplateBlock[] navigation)
-		=> navigation.Select(place => place.Template["library_".Length..] + " " + place.Tokens["slug"]).ToArray();
+	private static string[] Places(LibraryItem[] navigation)
+		=> navigation.Select(place => place switch { Book => "book", Topic => "topic", _ => "entry" } + " " + place.Slug).ToArray();
 
 	// The body of the location that the hosting file declares for an address.
 	private static string Location(string mappings, string address) {
@@ -602,21 +620,4 @@ public class CmsLibraryTests {
 
 	// A plain run of rich text.
 	private static RichTextText Text(string text) => new() { PlainText = text, Text = new Text { Content = text } };
-
-	// Every template of a document, with the ones in its slots.
-	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
-		// A template comes before the templates of its slots, and the children of a document or a group are searched after that.
-		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
-			yield return template;
-			foreach (var nested in template.Slots.Values.SelectMany(Templates))
-				yield return nested;
-		}
-		var children = node switch {
-			DocumentBlock document => document.Children,
-			GroupBlock group => group.Children,
-			_ => Array.Empty<VisualNode>()
-		};
-		foreach (var nested in children.SelectMany(Templates))
-			yield return nested;
-	}
 }

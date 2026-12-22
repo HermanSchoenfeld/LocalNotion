@@ -15,6 +15,8 @@ using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
 using VisualColor = Sphere10.Framework.Web.VisualRenderer.Color;
+using VisualProperty = Sphere10.Framework.Web.VisualRenderer.Property;
+using VisualView = Sphere10.Framework.Web.VisualRenderer.View;
 
 namespace LocalNotion.Core;
 
@@ -27,7 +29,7 @@ public sealed partial class NotionRenderModelBuilder {
 	private static readonly Dictionary<string, int> ChartHeights = new() { ["small"] = 220, ["medium"] = 320, ["large"] = 420, ["extra_large"] = 540 };
 
 	// The views of a database as the renderer draws them. A view of another data source than the one whose rows were pulled is left out.
-	private DatabaseView[] MapViews(ViewProjection data, Database database) {
+	private VisualView[] MapViews(ViewProjection data, Database database) {
 		// A dashboard has no data source, and every other view shows the pulled one.
 		var sources = database.DataSources.ToEmptyIfNull().Select(source => NormalizeID(source.DataSourceId)).ToHashSet();
 		var views = database.Views.ToEmptyIfNull()
@@ -46,14 +48,14 @@ public sealed partial class NotionRenderModelBuilder {
 	}
 
 	// One view, with what its layout needs.
-	private DatabaseView MapView(ViewProjection data, View view) {
+	private VisualView MapView(ViewProjection data, View view) {
 		// Every layout has a key, a name and the rows it shows. A view whose pages were not read shows every row.
 		var rows = ViewRows(data, view);
-		var result = new DatabaseView {
+		var result = new VisualView {
 			Key = NormalizeID(view.Id),
 			Name = view.Name ?? string.Empty,
 			Layout = MapLayout(view.Type),
-			IsWidget = !string.IsNullOrWhiteSpace(view.DashboardViewId),
+			Widget = !string.IsNullOrWhiteSpace(view.DashboardViewId),
 			Rows = view.Rows is null ? null : rows.Select(RowKey).ToArray()
 		};
 
@@ -96,13 +98,13 @@ public sealed partial class NotionRenderModelBuilder {
 			FormViewConfiguration => result with { Url = view.Url.ToNullWhenWhitespace() },
 			DashboardViewConfiguration dashboard => result with {
 				Dashboard = dashboard.Rows.ToEmptyIfNull().Where(row => row is not null).Select(row => new DatabaseDashboardRow {
-					Height = row.Height,
+					Height = row.Height ?? 0,
 					Widgets = row.Widgets.ToEmptyIfNull().Where(widget => widget is not null)
-						.Select(widget => new DatabaseDashboardWidget { View = NormalizeID(widget.ViewId), Width = widget.Width })
+						.Select(widget => new DatabaseDashboardWidget { View = NormalizeID(widget.ViewId), Width = widget.Width ?? 0 })
 						.ToArray()
 				}).ToArray()
 			},
-			_ => result.Layout == DatabaseViewLayout.Form ? result with { Url = view.Url.ToNullWhenWhitespace() } : result
+			_ => result.Layout == ViewLayout.Form ? result with { Url = view.Url.ToNullWhenWhitespace() } : result
 		};
 	}
 
@@ -115,43 +117,43 @@ public sealed partial class NotionRenderModelBuilder {
 	// The key by which a view names a row, which the row carries as well.
 	private static string RowKey(Page page) => NormalizeID(page.Id);
 
-	private static DatabaseViewLayout MapLayout(ViewType type) => type.ToString() switch {
-		ViewType.BoardValue => DatabaseViewLayout.Board,
-		ViewType.GalleryValue => DatabaseViewLayout.Gallery,
-		ViewType.ListValue => DatabaseViewLayout.List,
-		ViewType.CalendarValue => DatabaseViewLayout.Calendar,
-		ViewType.TimelineValue => DatabaseViewLayout.Timeline,
-		ViewType.ChartValue => DatabaseViewLayout.Chart,
-		ViewType.MapValue => DatabaseViewLayout.Map,
-		ViewType.FormValue => DatabaseViewLayout.Form,
-		ViewType.DashboardValue => DatabaseViewLayout.Dashboard,
-		_ => DatabaseViewLayout.Table
+	private static ViewLayout MapLayout(ViewType type) => type.ToString() switch {
+		ViewType.BoardValue => ViewLayout.Board,
+		ViewType.GalleryValue => ViewLayout.Gallery,
+		ViewType.ListValue => ViewLayout.List,
+		ViewType.CalendarValue => ViewLayout.Calendar,
+		ViewType.TimelineValue => ViewLayout.Timeline,
+		ViewType.ChartValue => ViewLayout.Chart,
+		ViewType.MapValue => ViewLayout.Map,
+		ViewType.FormValue => ViewLayout.Form,
+		ViewType.DashboardValue => ViewLayout.Dashboard,
+		_ => ViewLayout.Table
 	};
 
-	private static DatabaseTimelineScale MapTimelineScale(string zoom) => zoom switch {
-		"hours" => DatabaseTimelineScale.Hours,
-		"day" => DatabaseTimelineScale.Day,
-		"week" => DatabaseTimelineScale.Week,
-		"bi_week" => DatabaseTimelineScale.BiWeek,
-		"quarter" => DatabaseTimelineScale.Quarter,
-		"year" => DatabaseTimelineScale.Year,
-		"5_years" => DatabaseTimelineScale.Years,
-		_ => DatabaseTimelineScale.Month
+	private static TimelineScale MapTimelineScale(string zoom) => zoom switch {
+		"hours" => TimelineScale.Hours,
+		"day" => TimelineScale.Day,
+		"week" => TimelineScale.Week,
+		"bi_week" => TimelineScale.BiWeek,
+		"quarter" => TimelineScale.Quarter,
+		"year" => TimelineScale.Year,
+		"5_years" => TimelineScale.Years,
+		_ => TimelineScale.Month
 	};
 
 	// The columns a view shows, in its order, with the width and wrapping it gives each. A view that lists none shows every column as
-	// a table and the title alone as any other layout, as Notion does.
-	private static DatabaseViewColumn[] MapViewColumns(ViewProjection data, ViewPropertyConfiguration[] properties, bool titleWhenUnset) {
+	// a table and the title alone as any other layout, as Notion does. A width the view does not give is 0.
+	private static ViewColumn[] MapViewColumns(ViewProjection data, ViewPropertyConfiguration[] properties, bool titleWhenUnset) {
 		// A property the view hides, and one that is no column here (such as the CMS authentication), is left out.
 		if (properties is null)
 			return titleWhenUnset ? data.Columns.Where(column => string.Equals(column.Type, "title", StringComparison.OrdinalIgnoreCase))
-				.Select(column => new DatabaseViewColumn { Key = column.Key }).ToArray() : null;
+				.Select(column => new ViewColumn { Key = column.Key }).ToArray() : null;
 		return properties
 			.Where(property => property is not null && property.Visible != false)
 			.Select(property => (Property: property, Key: ColumnKey(data, property.PropertyId, property.PropertyName)))
 			.Where(item => item.Key is not null)
 			.DistinctBy(item => item.Key)
-			.Select(item => new DatabaseViewColumn { Key = item.Key, Width = item.Property.Width, Wrap = item.Property.Wrap ?? false })
+			.Select(item => new ViewColumn { Key = item.Key, Width = item.Property.Width ?? 0, Wrap = item.Property.Wrap ?? false })
 			.ToArray();
 	}
 
@@ -184,13 +186,13 @@ public sealed partial class NotionRenderModelBuilder {
 	};
 
 	// The groups a view divides its rows into, or none for a view that is not grouped or that groups by a property that is no column.
-	private DatabaseViewGroup[] MapGroups(ViewProjection data, Page[] rows, ViewGroupBy groupBy, ViewFormat format) {
+	private ViewGroup[] MapGroups(ViewProjection data, Page[] rows, ViewGroupBy groupBy, ViewFormat format) {
 		// The view names the property it groups by, which has to be one of the columns.
 		var key = groupBy is null ? null : ColumnKey(data, groupBy.PropertyId, groupBy.PropertyName);
 		return key is null
 			? []
 			: ArrangeGroups(GroupRows(data, rows, key, groupBy), format?.Groups, "No " + key, groupBy.Sort?.Type is "ascending" or "descending")
-				.Select(group => new DatabaseViewGroup { Label = group.Label, Color = group.Color, Rows = group.Rows.Select(RowKey).ToArray() })
+				.Select(group => new ViewGroup { Label = group.Label, Color = group.Color, Rows = group.Rows.Select(RowKey).ToArray() })
 				.ToArray();
 	}
 
@@ -390,27 +392,27 @@ public sealed partial class NotionRenderModelBuilder {
 	};
 
 	// What a chart draws: its categories, and the figure of each series for each of them.
-	private DatabaseChart MapChart(ViewProjection data, Page[] rows, ChartViewConfiguration chart) {
-		// A number chart shows one figure for all the rows.
+	private Chart MapChart(ViewProjection data, Page[] rows, ChartViewConfiguration chart) {
+		// A number chart shows one figure for all the rows. A height, minimum or maximum the view does not give is not set.
 		var type = chart.ChartType switch {
-			"bar" => DatabaseChartType.Bar,
-			"line" => DatabaseChartType.Line,
-			"donut" => DatabaseChartType.Donut,
-			"number" => DatabaseChartType.Number,
-			_ => DatabaseChartType.Column
+			"bar" => ChartType.Bar,
+			"line" => ChartType.Line,
+			"donut" => ChartType.Donut,
+			"number" => ChartType.Number,
+			_ => ChartType.Column
 		};
 		var measure = chart.YAxis ?? chart.Value ?? new ViewChartAggregation { Aggregator = "count" };
-		var result = new DatabaseChart {
+		var result = new Chart {
 			Type = type,
 			Caption = chart.Caption.ToNullWhenWhitespace(),
-			Height = chart.Height is not null && ChartHeights.TryGetValue(chart.Height, out var height) ? height : null,
+			Height = chart.Height is not null && ChartHeights.TryGetValue(chart.Height, out var height) ? height : 0,
 			ShowDataLabels = chart.ShowDataLabels ?? false,
-			ValueAxisMinimum = chart.YAxisMin,
-			ValueAxisMaximum = chart.YAxisMax,
+			ValueAxisMinimum = chart.YAxisMin ?? double.NaN,
+			ValueAxisMaximum = chart.YAxisMax ?? double.NaN,
 			Smooth = chart.SmoothLine ?? false,
 			FillArea = chart.HideLineFillArea != true
 		};
-		if (type == DatabaseChartType.Number) {
+		if (type == ChartType.Number) {
 			var figure = Aggregate(data, rows, chart.Value ?? measure);
 			return result with { Figure = figure is { } value ? FormatNumber(value) + (IsPercentage(chart.Value ?? measure) ? "%" : string.Empty) : string.Empty };
 		}
@@ -455,9 +457,14 @@ public sealed partial class NotionRenderModelBuilder {
 		var titles = chart.AxisLabels ?? "none";
 		return result with {
 			Categories = ordered.Select(index => categories[index].Label).ToArray(),
-			Series = series.Select((item, index) => new DatabaseChartSeries { Label = item.Label, Color = item.Color, Values = figures[index] }).ToArray(),
+			// A category without a figure has no number.
+			Series = series.Select((item, index) => new Series {
+				Label = item.Label,
+				Color = item.Color,
+				Values = figures[index].Select(figure => figure ?? double.NaN).ToArray()
+			}).ToArray(),
 			Stacked = stackKey is not null && chart.GroupStyle != "side_by_side",
-			ShowLegend = stackKey is not null && chart.LegendPosition != "off" || type == DatabaseChartType.Donut && chart.LegendPosition != "off",
+			ShowLegend = stackKey is not null && chart.LegendPosition != "off" || type == ChartType.Donut && chart.LegendPosition != "off",
 			CategoryAxisTitle = titles is "x_axis" or "both" ? categoryKey : null,
 			ValueAxisTitle = titles is "y_axis" or "both" ? measureLabel : null
 		};
@@ -519,7 +526,7 @@ public sealed partial class NotionRenderModelBuilder {
 	// What the views of one database are projected from: its columns, its pulled rows and the schema of its data source.
 	private sealed class ViewProjection {
 
-		public ViewProjection(DatabaseColumn[] columns, Page[] pages, IDictionary<string, DataSourcePropertyConfig> schema) {
+		public ViewProjection(VisualProperty[] columns, Page[] pages, IDictionary<string, DataSourcePropertyConfig> schema) {
 			// A property is found by its name, and by its ID through the schema and through the values of the rows, which carry it as well.
 			Columns = columns;
 			Pages = pages;
@@ -533,7 +540,7 @@ public sealed partial class NotionRenderModelBuilder {
 					PropertyNames.TryAdd(Uri.UnescapeDataString(id), name);
 		}
 
-		public DatabaseColumn[] Columns { get; }
+		public VisualProperty[] Columns { get; }
 
 		public HashSet<string> ColumnKeys { get; }
 

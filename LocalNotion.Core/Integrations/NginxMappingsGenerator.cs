@@ -15,6 +15,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
+using File = System.IO.File;
 
 namespace LocalNotion.Core;
 public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository) {

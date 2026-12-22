@@ -18,6 +18,9 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
+// The renderer names a File too, so the one meant here is named.
+using File = System.IO.File;
+
 [TestFixture]
 [Category("Integration")]
 [Parallelizable(ParallelScope.Children)]

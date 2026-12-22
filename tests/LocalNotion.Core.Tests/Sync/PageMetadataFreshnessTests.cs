@@ -264,7 +264,7 @@ public class PageMetadataFreshnessTests {
 		var page = _repository.Resources.GetPage(_pageID);
 		Assert.That(page.Bookmarks.Single().Summary, Is.EqualTo("Stored description"));
 		var model = new NotionRenderModelBuilder(_repository).Build(page, _repository.Graphs.Get(_pageID), _repository.Objects.Load(graph), _root);
-		var bookmark = model.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BookmarkBlock>().Single();
+		var bookmark = model.Children.OfType<Sphere10.Framework.Web.VisualRenderer.Bookmark>().Single();
 		Assert.That(bookmark.Title, Is.EqualTo("Preview 2"));
 		Assert.That(bookmark.Description, Is.EqualTo("Stored description"));
 		Assert.That(builder.Calls, Is.EqualTo(2), "Projection reads persisted data without another fetch.");

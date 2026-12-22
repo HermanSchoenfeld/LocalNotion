@@ -16,8 +16,14 @@ using NUnit.Framework;
 using Sphere10.Framework.Application;
 using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Forms;
+using Sphere10.Framework.Web.VisualRenderer.Forms;
 
 namespace LocalNotion.Core.Tests;
+
+// The renderer names a File and Local Notion a Page, so the ones meant here are named.
+using File = System.IO.File;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
 
 /// <summary>
 /// A JSON or XML code block captioned {FORM} is the definition of a form, which the page draws with the forms module and posts to the
@@ -39,11 +45,11 @@ public class FormProjectionTests {
 	[TestCase("json", Enquiry)]
 	[TestCase("xml", """<Form name="enquiry" title="Enquiry"><Section><Fields><TextBox id="Name" label="Name" required="true" /><EmailBox id="Email" label="Email" required="true" /></Fields></Section></Form>""")]
 	public void AFormBlockBecomesTheFormItDeclares(string language, string definition) {
-		var form = (FormBlock)Project(Code(language, definition, "{FORM}"), "https://forms.example.test/").Children.Single();
+		var form = (FormView)Project(Code(language, definition, "{FORM}"), "https://forms.example.test/").Children.Single();
 		Assert.That(form.Name, Is.EqualTo("enquiry"));
 		Assert.That(form.Action, Is.EqualTo("https://forms.example.test/api/forms/v1/enquiry/submissions"));
-		Assert.That(form.Hash, Is.EqualTo(FormDefinition.Read(definition).GetHash()));
-		Assert.That(form.Children.OfType<FormSectionBlock>().Single().Children.OfType<FormFieldBlock>().Select(field => field.Name),
+		Assert.That(form.Hash, Is.EqualTo(FormMarkup.Read(definition).GetHash()));
+		Assert.That(form.Children.OfType<FormSectionView>().Single().Children.OfType<FieldView>().Select(field => field.Name),
 			Is.EqualTo(new[] { "Name", "Email" }));
 
 		// The page holds a real form that posts there, with the forms runtime.
@@ -57,7 +63,7 @@ public class FormProjectionTests {
 	/// <summary>A website that names no forms service draws its forms as previews that cannot be sent.</summary>
 	[Test]
 	public void WithoutAServiceAFormIsAPreview() {
-		var form = (FormBlock)Project(Code("json", Enquiry, "{FORM}"), null).Children.Single();
+		var form = (FormView)Project(Code("json", Enquiry, "{FORM}"), null).Children.Single();
 		Assert.That(form.Action, Is.Null);
 		var html = new HtmlRenderer().Render(Project(Code("json", Enquiry, "{FORM}"), null)).Html;
 		Assert.That(new HtmlParser().ParseDocument(html).QuerySelector("button[type=submit]").HasAttribute("disabled"), Is.True);
@@ -90,8 +96,8 @@ public class FormProjectionTests {
 			  "sections": [ { "fields": [ { "type": "dropDownList", "id": "Service", "label": "Service", "dataSource": "Services" },
 			                              { "type": "radioList", "id": "Title", "label": "Title", "dataSource": "Titles" } ] } ] }
 			""";
-		var form = (FormBlock)Project(repository, resource, Code("json", definition, "{FORM}"), null).Children.Single();
-		var choices = form.Children.OfType<FormSectionBlock>().Single().Children.OfType<FormChoiceBlock>().ToArray();
+		var form = (FormView)Project(repository, resource, Code("json", definition, "{FORM}"), null).Children.Single();
+		var choices = form.Children.OfType<FormSectionView>().Single().Children.OfType<ChoiceView>().ToArray();
 		Assert.That(choices[0].Options.Select(option => $"{option.Value}={option.Text}"), Is.EqualTo(new[] { "web=Websites", "apps=Applications" }));
 		Assert.That(choices[1].Options.Select(option => option.Value), Is.EqualTo(new[] { "Websites", "Applications" }));
 	}
@@ -137,7 +143,7 @@ public class FormProjectionTests {
 		AddServices(repository);
 		var endpoint = Environment.GetEnvironmentVariable("LOCALNOTION_FORMS_DEMO_ENDPOINT");
 		var document = Project(repository, resource, Code("json", definition, NotionRenderModelBuilder.FormCaption), endpoint);
-		var introduction = new Sphere10.Framework.Web.VisualRenderer.ParagraphBlock { Text = [new TextInline { Text = "A page of the website with a form." }] };
+		var introduction = new Paragraph { Content = ["A page of the website with a form."] };
 		document = document with { Title = "Contact", Themes = ["cms"], Children = [introduction, .. document.Children] };
 		var result = new HtmlRenderer().Render(document, new RenderOptions { AssetBaseUrl = "assets", ThemeHosting = ThemeHosting.Local });
 		foreach (var asset in result.Assets) {
@@ -170,13 +176,13 @@ public class FormProjectionTests {
 	}
 
 	// The page that holds one block, in a repository of its own, projected for a website with the given forms service.
-	private static DocumentBlock Project(LocalNotion.Core.CodeBlock block, string endpoint) {
+	private static VisualPage Project(LocalNotion.Core.CodeBlock block, string endpoint) {
 		var repository = Repository(out var resource);
 		return Project(repository, resource, block, endpoint);
 	}
 
 	// The page that holds one block, projected for a website with the given forms service.
-	private static DocumentBlock Project(FixtureRepository repository, LocalNotionPage resource, LocalNotion.Core.CodeBlock block, string endpoint) {
+	private static VisualPage Project(FixtureRepository repository, LocalNotionPage resource, LocalNotion.Core.CodeBlock block, string endpoint) {
 		var page = new Page { Id = resource.ID };
 		var builder = new NotionRenderModelBuilder(repository) { FormEndpoint = endpoint };
 		return builder.Build(resource, Graph(page.Id, Graph(block.Id)), Objects(page, block), Path.GetTempPath());

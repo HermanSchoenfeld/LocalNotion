@@ -21,9 +21,11 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
-// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
-using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
-using ToggleBlock = Sphere10.Framework.Web.VisualRenderer.ToggleBlock;
+// Local Notion's Page is nearer than the renderer's, so the renderer's is named here.
+using Page = Sphere10.Framework.Web.VisualRenderer.Page;
+
+// The renderer names a File too, so the one meant here is named.
+using File = System.IO.File;
 
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
@@ -35,8 +37,8 @@ public class PageCoverRenderingTests {
 	) {
 		var document = CreateCoverDocument() with {
 			Themes = ["cms", "header_cover", "header_large"],
-			Subtitle = hasSubtitle ? [new TextInline { Text = "Native <subtitle> & {cover_subtitle}", Url = "https://example.test/details" }] : [],
-			Children = [new HeadingBlock { Level = 3, Text = [new TextInline { Text = "Body technical subtitle" }] }]
+			Subtitle = hasSubtitle ? new RichText { Content = [new Link { Url = "https://example.test/details", Content = ["Native <subtitle> & {cover_subtitle}"] }] } : new RichText(),
+			Children = [new Heading { Level = 3, Content = ["Body technical subtitle"] }]
 		};
 		var html = new HtmlRenderer().Render(document, new RenderOptions { AssetBaseUrl = "/render-assets" } with { Environment = environment, Mode = mode }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
@@ -103,7 +105,7 @@ public class PageCoverRenderingTests {
 
 	[Test]
 	public void DefaultCoverRetainsItsOriginalTitleTemplateAndOutsideSubtitle() {
-		var html = new HtmlRenderer().Render(CreateCoverDocument() with { Subtitle = [new TextInline { Text = "Outside subtitle" }] }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
+		var html = new HtmlRenderer().Render(CreateCoverDocument() with { Subtitle = new RichText { Content = ["Outside subtitle"] } }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
 		var group = parsed.QuerySelector(".ln-cover > div");
 		Assert.That(group.ClassList, Does.Contain("h-100"));
@@ -115,12 +117,12 @@ public class PageCoverRenderingTests {
 	[Test]
 	public void HeaderCoverDoesNotChangeExistingCarouselComposition() {
 		var document = CreateCoverDocument() with {
-			Subtitle = [new TextInline { Text = "Native document subtitle" }],
-			Themes = ["cms", "cms_header", "shape_curve_down", "header_large"],
-			Children = [new ToggleBlock { Text = [new TextInline { Text = "Authored slide" }], Children = [new ParagraphBlock { Text = [new TextInline { Text = "Slide content" }] }] }]
+			Subtitle = new RichText { Content = ["Native document subtitle"] },
+			Themes = ["cms", "cms_header", "separator_curve_down", "header_large"],
+			Children = [new Toggle { Summary = new RichText { Content = ["Authored slide"] }, Children = [new Paragraph { Content = ["Slide content"] }] }]
 		};
 		var baseline = new HtmlRenderer().Render(document, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
-		var result = new HtmlRenderer().Render(document with { Themes = ["cms", "cms_header", "shape_curve_down", "header_cover", "header_large"] }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
+		var result = new HtmlRenderer().Render(document with { Themes = ["cms", "cms_header", "separator_curve_down", "header_cover", "header_large"] }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
 		Assert.That(result, Is.EqualTo(baseline));
 		var parsed = new HtmlParser().ParseDocument(result);
 		Assert.That(parsed.QuerySelector(".carousel").ClassList, Does.Contain("h-75"));
@@ -132,7 +134,7 @@ public class PageCoverRenderingTests {
 	public void LegacyCoverTitleKeepsSubtitleOutsideWithoutRequiringANewFragment(bool escapedSlot) {
 		var template = "<div class=\"legacy-title text-white\"><h1 id=\"page-cover-title\" data-toc-skip>{text}</h1>" + (escapedSlot ? "{{cover_subtitle}}" : "") + "</div>";
 		var renderer = new CoverTemplateRenderer(new Dictionary<string, string> { ["page_cover_title"] = template }, rejectSubtitleFragment: true);
-		var html = renderer.Render(CreateCoverDocument() with { Subtitle = [new TextInline { Text = "Outside subtitle" }] }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
+		var html = renderer.Render(CreateCoverDocument() with { Subtitle = new RichText { Content = ["Outside subtitle"] } }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
 		Assert.That(parsed.QuerySelector(".ln-cover .legacy-title.text-white"), Is.Not.Null, "Existing custom title styling must survive.");
 		Assert.That(parsed.QuerySelector(".ln-page-content .mt-n3").TextContent, Is.EqualTo("Outside subtitle"));
@@ -144,7 +146,7 @@ public class PageCoverRenderingTests {
 	[Test]
 	public void CustomCoverThatOmitsItsTitleKeepsSubtitleOutside() {
 		var renderer = new CoverTemplateRenderer(new Dictionary<string, string> { ["page_cover"] = "<div class=\"ln-cover\"></div>" });
-		var html = renderer.Render(CreateCoverDocument() with { Subtitle = [new TextInline { Text = "Outside subtitle" }] }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
+		var html = renderer.Render(CreateCoverDocument() with { Subtitle = new RichText { Content = ["Outside subtitle"] } }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
 		Assert.That(parsed.QuerySelector("#page-cover-subtitle"), Is.Null);
 		Assert.That(parsed.QuerySelector(".ln-page-content .mt-n3").TextContent, Is.EqualTo("Outside subtitle"));
@@ -156,7 +158,7 @@ public class PageCoverRenderingTests {
 	[TestCase("", false)]
 	public void NoCoverPreservesRequestedBodyTitlePolicyAndOutsideSubtitle(string coverUrl, bool titleOnCover) {
 		var document = CreateCoverDocument() with {
-			CoverUrl = coverUrl, TitleOnCover = titleOnCover, Subtitle = [new TextInline { Text = "Outside subtitle" }],
+			Cover = coverUrl, TitleOnCover = titleOnCover, Subtitle = new RichText { Content = ["Outside subtitle"] },
 			Themes = ["cms", "header_cover", "header_large"]
 		};
 		var html = new HtmlRenderer().Render(document, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
@@ -171,7 +173,7 @@ public class PageCoverRenderingTests {
 	[Test]
 	public void TitleBelowCoverKeepsSubtitleBelowCover([Values] bool useCoverTheme) {
 		var document = CreateCoverDocument() with {
-			TitleOnCover = false, Subtitle = [new TextInline { Text = "Outside subtitle" }],
+			TitleOnCover = false, Subtitle = new RichText { Content = ["Outside subtitle"] },
 			Themes = useCoverTheme ? ["cms", "header_cover", "header_large"] : ["cms"]
 		};
 		var html = new HtmlRenderer().Render(document, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
@@ -192,7 +194,7 @@ public class PageCoverRenderingTests {
 			File.WriteAllText(Path.Combine(themePath, "cover_content.inc"), "<div class=\"custom-content text-white\"><h1 id=\"page-cover-title\" data-toc-skip>{text}</h1>{cover_subtitle}</div>");
 			File.WriteAllText(Path.Combine(themePath, "page_cover_subtitle.html"), "<div class=\"custom-subtitle\">{description}</div>");
 			var renderer = new HtmlRenderer(new ThemeCatalog(new ThemeOptions { ThemesDirectory = root }));
-			var html = renderer.Render(CreateCoverDocument() with { Themes = ["cms", "example_cover"], Subtitle = [new TextInline { Text = "Native subtitle" }] }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
+			var html = renderer.Render(CreateCoverDocument() with { Themes = ["cms", "example_cover"], Subtitle = new RichText { Content = ["Native subtitle"] } }, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
 			var parsed = new HtmlParser().ParseDocument(html);
 			Assert.That(parsed.QuerySelector(".ln-cover .custom-content.text-white .custom-subtitle").TextContent, Is.EqualTo("Native subtitle"));
 			Assert.That(parsed.QuerySelector(".ln-page-content .mt-n3"), Is.Null);
@@ -202,9 +204,9 @@ public class PageCoverRenderingTests {
 		}
 	}
 
-	private static DocumentBlock CreateCoverDocument() => new() {
+	private static Page CreateCoverDocument() => new() {
 		Title = "Service <details> & {title}",
-		CoverUrl = "https://example.test/cover.png",
+		Cover = "https://example.test/cover.png",
 		TitleOnCover = true,
 		Themes = ["cms"]
 	};

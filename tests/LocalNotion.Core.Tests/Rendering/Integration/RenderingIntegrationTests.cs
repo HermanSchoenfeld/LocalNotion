@@ -20,6 +20,8 @@ using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
 using NUnit.Framework;
 using Sphere10.Framework;
+using File = System.IO.File;
+using Link = Sphere10.Framework.Web.Notion.V1.Link;
 
 namespace LocalNotion.Core.Tests;
 
@@ -88,7 +90,7 @@ public class RenderingIntegrationTests {
 		// Two pages of the same title, where the first links the second and shows a stored image.
 		var rootValue = NewDirectory("repository-" + objectFolders);
 		var profile = new LocalNotionPathProfile { UsePageIDFolders = objectFolders, UseDatabaseIDFolders = objectFolders };
-		DocumentBlock detached;
+		Sphere10.Framework.Web.VisualRenderer.Page detached;
 		string htmlValue;
 		using (var repository = await LocalNotionRepository.CreateNew(rootValue, pathProfile: profile)) {
 			var themesValue = repository.Paths.GetInternalResourceFolderPath(InternalResourceType.Themes, FileSystemPathType.Absolute);
@@ -402,7 +404,7 @@ public class RenderingIntegrationTests {
 		);
 		await repository.SaveAsync();
 		Assert.That(repository.RequiresSave, Is.False, "CMS rename metadata persisted");
-		DocumentBlock detached = new CmsRenderModelBuilder(repository, Path.Combine(rootValue, "cms")).Build(sectionItem);
+		PageBase detached = new CmsRenderModelBuilder(repository, Path.Combine(rootValue, "cms")).Build(sectionItem);
 		repository.Dispose();
 		Assert.That(new HtmlRenderer().Render(detached).Html, Does.Contain("Section two body"), "CMS visual document renders without repository");
 
@@ -851,6 +853,60 @@ public class RenderingIntegrationTests {
 		using (manager.BeginBatch())
 			manager.RenderCMSItem(item);
 		Assert.That(File.ReadAllText(cmsPath), Does.Contain("Changed header").And.Not.Contain("Initial header"));
+	}
+
+	/// <summary>
+	/// The toggles of a website's header are the slides of its carousel, with the image captioned {BACKGROUND} as the picture that fills its slide, and a
+	/// heading that an hN_typed theme draws types the phrases its author separated with |, each phrase keeping the styles of its text.
+	/// </summary>
+	[Test]
+	public async Task HeaderTogglesAreSlidesAndTypedHeadingsArePhrases() {
+		// An article under h3_typed whose heading splits a bold run, and a header of one toggle that holds a background and its copy.
+		using var repository = await CreateCmsRepository("cms-conventions");
+		var bold = Text("Tech|Design");
+		bold.Annotations.IsBold = true;
+		var typed = new HeadingThreeBlock { Id = ID(), Heading_3 = new() { Color = Sphere10.Framework.Web.Notion.V1.Color.Default, RichText = [Text("Experts in "), bold, Text("|Delivery")] } };
+		var page = AddPage(repository, "Article", [typed], repository.CMSDatabaseID);
+		page.CMSProperties = new CMSProperties { PageType = CMSPageType.Page, CustomSlug = "docs/article", Status = CMSPageStatus.Published, Themes = ["h3_typed"], Tags = [] };
+		var toggle = new LocalNotion.Core.ToggleBlock { Id = ID(), HasChildren = true, Toggle = new() { RichText = [Text("First slide")], Color = Sphere10.Framework.Web.Notion.V1.Color.Default } };
+		var header = AddPage(repository, "Header", [toggle], repository.CMSDatabaseID);
+		header.CMSProperties = new CMSProperties { PageType = CMSPageType.Header, CustomSlug = "framing/header", Status = CMSPageStatus.Published, Themes = [], Tags = [] };
+		var background = new ImageBlock {
+			Id = ID(),
+			Parent = new BlockParent { BlockId = toggle.Id },
+			Image = new ExternalFile { External = new ExternalFile.Info { Url = "https://example.invalid/hero.webp" }, Caption = [Text("{BACKGROUND}")] }
+		};
+		var copy = Paragraph("Slide copy");
+		copy.Parent = new BlockParent { BlockId = toggle.Id };
+		repository.Objects.Create(background);
+		repository.Objects.Create(copy);
+		var graph = repository.Graphs.Get(header.ID);
+		graph.Children[0].Children = [new NotionObjectGraph { ObjectID = background.Id }, new NotionObjectGraph { ObjectID = copy.Id }];
+		repository.Graphs.Update(graph);
+		var item = new CMSItem { ItemType = CMSItemType.Page, Slug = "docs/article", Title = "Article", Parts = [page.ID], HeaderID = header.ID, Dirty = true };
+		repository.AddOrUpdateCMSItem(item);
+
+		// The page of the website is rendered with the website's themes.
+		var manager = new RenderingManager(repository);
+		using (manager.BeginBatch()) {
+			manager.PrepareRenderPaths([page.ID, header.ID], cmsItems: [item]);
+			manager.RenderCMSItem(item);
+		}
+		var html = new HtmlParser().ParseDocument(File.ReadAllText(Path.GetFullPath(item.RenderPath, repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute))));
+
+		// The slide draws its picture before its caption, and the image is no longer a block of the slide.
+		var slide = html.QuerySelectorAll(".carousel .carousel-item").Single();
+		Assert.That(slide.Id, Is.EqualTo(toggle.Id.Replace("-", "")));
+		Assert.That(slide.FirstElementChild.LocalName, Is.EqualTo("img"));
+		Assert.That(slide.FirstElementChild.GetAttribute("src"), Is.EqualTo("https://example.invalid/hero.webp"));
+		Assert.That(slide.FirstElementChild.ClassList, Does.Contain("object-fit-cover"));
+		Assert.That(slide.QuerySelector(".carousel-caption").TextContent, Does.Contain("Slide copy").And.Not.Contain("{BACKGROUND}"));
+		Assert.That(html.QuerySelectorAll("img[alt*='{BACKGROUND}'], figure"), Is.Empty);
+
+		// The heading's phrases are joined where the typed theme splits them, and the bold run is closed and opened again around the separator.
+		var strings = html.QuerySelectorAll("[id^='typed-strings-'] p").Single();
+		Assert.That(strings.InnerHtml, Is.EqualTo("Experts in <b>Tech</b>|<b>Design</b>|Delivery"));
+		Assert.That(html.QuerySelectorAll("h3 span[data-typed]"), Has.Length.EqualTo(1));
 	}
 
 	/// <summary>

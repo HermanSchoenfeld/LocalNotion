@@ -25,7 +25,7 @@ The installed animation hooks cover column lists with one to four columns; the f
 
 ## Give a heading a typed effect
 
-`h1_typed`, `h2_typed` and `h3_typed` replace the corresponding heading's presentation with typed text. In the installed templates, a vertical bar separates rotating phrases.
+`h1_typed`, `h2_typed` and `h3_typed` replace the corresponding heading's presentation with typed text. Local Notion turns each heading of that level that does not fold blocks into typed text, with a phrase for each piece between vertical bars; each phrase keeps its own formatting.
 
 For example, make a Heading 2 block containing `Design with purpose | Build with confidence`, then select `h2_typed` on its owning row. Choose a short phrase that still makes sense when seen alone. Do not put essential instructions in a sequence that a reader must wait through.
 

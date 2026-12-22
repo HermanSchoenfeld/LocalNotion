@@ -17,7 +17,12 @@ using NUnit.Framework;
 using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
+using File = System.IO.File;
 using VisualColor = Sphere10.Framework.Web.VisualRenderer.Color;
+using VisualDatabase = Sphere10.Framework.Web.VisualRenderer.Database;
+using VisualFile = Sphere10.Framework.Web.VisualRenderer.File;
+using VisualImage = Sphere10.Framework.Web.VisualRenderer.Image;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
 
 namespace LocalNotion.Core.Tests;
 
@@ -48,11 +53,11 @@ public class DatabaseViewProjectionTests {
 			}
 		});
 		var view = fixture.Project().Views.Single();
-		Assert.That(view.Layout, Is.EqualTo(DatabaseViewLayout.Table));
+		Assert.That(view.Layout, Is.EqualTo(ViewLayout.Table));
 		Assert.That(view.Name, Is.EqualTo("All tasks"));
 		Assert.That(view.WrapCells, Is.True);
 		Assert.That(view.Columns.Select(column => column.Key), Is.EqualTo(new[] { "Hours", "Status", "Task" }));
-		Assert.That(view.Columns.Select(column => column.Width), Is.EqualTo(new int?[] { 90, null, 320 }));
+		Assert.That(view.Columns.Select(column => column.Width), Is.EqualTo(new[] { 90, 0, 320 }));
 		Assert.That(view.Columns.Select(column => column.Wrap), Is.EqualTo(new[] { false, true, false }));
 		Assert.That(view.Rows, Is.Null, "A view whose pages were not read shows every row.");
 	}
@@ -69,24 +74,24 @@ public class DatabaseViewProjectionTests {
 		var database = fixture.Project();
 		var view = database.Views.Single();
 		Assert.That(view.Rows, Is.EqualTo(new[] { Key(fixture.Pages[2]), Key(fixture.Pages[0]) }));
-		Assert.That(database.Rows.Select(row => row.Key), Is.EqualTo(fixture.Pages.Select(Key)), "The database keeps every row, and a view selects among them.");
+		Assert.That(database.Records.Select(row => row.Key), Is.EqualTo(fixture.Pages.Select(Key)), "The database keeps every row, and a view selects among them.");
 		Assert.That(view.Columns, Is.Null, "A table that lists no columns shows them all.");
 	}
 
 	/// <summary>The column of the titles is marked, so that a card or a list line does not show the title of its row twice.</summary>
 	[Test]
 	public void TheTitleColumnIsMarked()
-		=> Assert.That(new Fixture().Project().Columns.Where(column => column.IsTitle).Select(column => column.Key), Is.EqualTo(new[] { "Task" }));
+		=> Assert.That(new Fixture().Project().Properties.Where(column => column.Title).Select(column => column.Key), Is.EqualTo(new[] { "Task" }));
 
 	/// <summary>A row carries what a card, an entry or a bar shows of its page: its title, its address and its cover.</summary>
 	[Test]
 	public void ARowCarriesItsPage() {
 		var fixture = new Fixture();
-		var row = fixture.Project().Rows[0];
+		var row = fixture.Project().Records[0];
 		Assert.That(row.Title, Is.EqualTo("Design"));
 		Assert.That(row.Url, Is.Not.Empty);
-		Assert.That(row.CoverUrl, Is.EqualTo("https://example.com/cover-0.png"));
-		Assert.That(row.Cells, Has.Length.EqualTo(4));
+		Assert.That(row.Cover, Is.EqualTo("https://example.com/cover-0.png"));
+		Assert.That(row.Values, Has.Length.EqualTo(4));
 	}
 
 	/// <summary>A file of a property is a picture when its name ends as images do, which lets a view show it as a thumbnail or a cover.</summary>
@@ -104,10 +109,10 @@ public class DatabaseViewProjectionTests {
 			]
 		};
 		var database = fixture.Project();
-		var files = (FilesValue)database.Rows[0].Cells[Array.FindIndex(database.Columns, column => column.Key == "Files")];
+		var files = (FilesValue)database.Records[0].Values[Array.FindIndex(database.Properties, column => column.Key == "Files")];
 
 		// The name decides, not the address behind it.
-		Assert.That(files.Files.Select(file => file.Type), Is.EqualTo(new[] { MediaType.Image, MediaType.File, MediaType.Image, MediaType.File }));
+		Assert.That(files.Files.Select(file => file.GetType()), Is.EqualTo(new[] { typeof(VisualImage), typeof(VisualFile), typeof(VisualImage), typeof(VisualFile) }));
 		Assert.That(files.Files[0].FileName, Is.EqualTo("Cover.WEBP"));
 	}
 
@@ -120,15 +125,15 @@ public class DatabaseViewProjectionTests {
 		fixture.Pages[0].Properties["Edited"] = new LastEditedTimePropertyValue { Id = "edt", LastEditedTime = "2026-12-12T14:14:00.000+10:00" };
 		fixture.Pages[1].Properties["Edited"] = new LastEditedTimePropertyValue { Id = "edt", LastEditedTime = "soon" };
 		var database = fixture.Project();
-		VisualValue Cell(int row, string column) => database.Rows[row].Cells[Array.FindIndex(database.Columns, item => item.Key == column)];
+		VisualValue Cell(int row, string column) => database.Records[row].Values[Array.FindIndex(database.Properties, item => item.Key == column)];
 
 		// Both times are dates that show their time, and the one written with an offset is the same moment in universal time.
 		var created = ((DateValue)Cell(0, "Created")).Date;
 		Assert.That(created.Start, Is.EqualTo(new DateTimeOffset(2026, 12, 12, 3, 53, 0, TimeSpan.Zero)));
-		Assert.That(created.IncludeTime, Is.True);
+		Assert.That(created.Time, Is.True);
 		var edited = ((DateValue)Cell(0, "Edited")).Date;
 		Assert.That(edited.Start, Is.EqualTo(new DateTimeOffset(2026, 12, 12, 4, 14, 0, TimeSpan.Zero)));
-		Assert.That(edited.Start.Value.Offset, Is.EqualTo(TimeSpan.Zero));
+		Assert.That(edited.Start.Offset, Is.EqualTo(TimeSpan.Zero));
 		Assert.That(Cell(1, "Edited"), Is.InstanceOf<TextValue>());
 	}
 
@@ -147,12 +152,12 @@ public class DatabaseViewProjectionTests {
 		((NumberDataSourcePropertyConfig)fixture.Resource.Properties["Hours"]).Number = new NumberResponse { Format = format };
 		((NumberPropertyValue)fixture.Pages[0].Properties["Hours"]).Number = number;
 		var database = fixture.Project();
-		var cells = database.Rows.Select(row => (NumberValue)row.Cells[Array.FindIndex(database.Columns, column => column.Key == "Hours")]).ToArray();
+		var cells = database.Records.Select(row => (NumberValue)row.Values[Array.FindIndex(database.Properties, column => column.Key == "Hours")]).ToArray();
 		Assert.That(cells[0].Number, Is.EqualTo(number));
 		Assert.That(cells[0].Text, Is.EqualTo(expected));
 
 		// A row without a number has no text.
-		Assert.That(cells[3].Number, Is.Null);
+		Assert.That(cells[3].Number, Is.NaN);
 		Assert.That(cells[3].Text, Is.Null);
 	}
 
@@ -163,10 +168,10 @@ public class DatabaseViewProjectionTests {
 		var fixture = new Fixture();
 		fixture.Pages[0].Format = new PageFormat { CoverPosition = 0.5, CardCoverPosition = 0.8 };
 		fixture.Pages[1].Format = new PageFormat { CoverPosition = 0.3 };
-		var rows = fixture.Project().Rows;
+		var rows = fixture.Project().Records;
 		Assert.That(rows[0].CoverPosition, Is.EqualTo(0.2).Within(1e-9));
-		Assert.That(rows[1].CoverPosition, Is.Null);
-		Assert.That(rows[2].CoverPosition, Is.Null);
+		Assert.That(rows[1].CoverPosition, Is.NaN);
+		Assert.That(rows[2].CoverPosition, Is.NaN);
 	}
 
 	/// <summary>A board has a group for every option of the property it groups by, in the order and colour of the schema, before the rows without a value.</summary>
@@ -182,7 +187,7 @@ public class DatabaseViewProjectionTests {
 			}
 		});
 		var view = fixture.Project().Views.Single();
-		Assert.That(view.Layout, Is.EqualTo(DatabaseViewLayout.Board));
+		Assert.That(view.Layout, Is.EqualTo(ViewLayout.Board));
 		Assert.That(view.Groups.Select(group => group.Label), Is.EqualTo(new[] { "No Status", "To do", "Doing", "Done" }));
 		Assert.That(view.Groups.Select(group => group.Color), Is.EqualTo(new[] { VisualColor.Default, VisualColor.Red, VisualColor.Blue, VisualColor.Green }));
 		Assert.That(view.Groups[1].Rows, Is.EqualTo(new[] { Key(fixture.Pages[0]), Key(fixture.Pages[2]) }));
@@ -258,7 +263,7 @@ public class DatabaseViewProjectionTests {
 			}
 		});
 		var view = fixture.Project().Views.Single();
-		Assert.That(view.Layout, Is.EqualTo(DatabaseViewLayout.Gallery));
+		Assert.That(view.Layout, Is.EqualTo(ViewLayout.Gallery));
 		Assert.That(view.Card.Cover, Is.EqualTo(DatabaseCardCover.Column));
 		Assert.That(view.Card.CoverColumn, Is.EqualTo("Hours"));
 		Assert.That(view.Card.Size, Is.EqualTo(DatabaseCardSize.Small));
@@ -282,14 +287,14 @@ public class DatabaseViewProjectionTests {
 			}
 		});
 		var views = fixture.Project().Views;
-		Assert.That(views[0].Layout, Is.EqualTo(DatabaseViewLayout.Calendar));
+		Assert.That(views[0].Layout, Is.EqualTo(ViewLayout.Calendar));
 		Assert.That(views[0].DateColumn, Is.EqualTo("Due"));
 		Assert.That(views[0].WeekCalendar, Is.True);
 		Assert.That(views[0].ShowWeekends, Is.False);
-		Assert.That(views[1].Layout, Is.EqualTo(DatabaseViewLayout.Timeline));
+		Assert.That(views[1].Layout, Is.EqualTo(ViewLayout.Timeline));
 		Assert.That(views[1].DateColumn, Is.EqualTo("Due"));
 		Assert.That(views[1].EndDateColumn, Is.EqualTo("Due"));
-		Assert.That(views[1].TimelineScale, Is.EqualTo(DatabaseTimelineScale.Quarter));
+		Assert.That(views[1].TimelineScale, Is.EqualTo(TimelineScale.Quarter));
 		Assert.That(views[1].Groups.Select(group => group.Label), Is.EqualTo(new[] { "No Status", "To do", "Doing" }));
 	}
 
@@ -305,9 +310,9 @@ public class DatabaseViewProjectionTests {
 			}
 		});
 		var chart = fixture.Project().Views.Single().Chart;
-		Assert.That(chart.Type, Is.EqualTo(DatabaseChartType.Column));
+		Assert.That(chart.Type, Is.EqualTo(ChartType.Column));
 		Assert.That(chart.Categories, Is.EqualTo(new[] { "No Status", "To do", "Doing" }), "A chart leaves out the categories without rows unless its view keeps them.");
-		Assert.That(chart.Series.Single().Values, Is.EqualTo(new double?[] { 1, 2, 1 }));
+		Assert.That(chart.Series.Single().Values, Is.EqualTo(new double[] { 1, 2, 1 }));
 		Assert.That(chart.Series.Single().Label, Is.EqualTo("Count"));
 		Assert.That(chart.CategoryAxisTitle, Is.EqualTo("Status"));
 		Assert.That(chart.ValueAxisTitle, Is.EqualTo("Count"));
@@ -337,15 +342,15 @@ public class DatabaseViewProjectionTests {
 		});
 		var views = fixture.Project().Views;
 		var sum = views[0].Chart;
-		Assert.That(sum.Type, Is.EqualTo(DatabaseChartType.Bar));
+		Assert.That(sum.Type, Is.EqualTo(ChartType.Bar));
 		Assert.That(sum.Categories, Is.EqualTo(new[] { "To do", "Doing", "No Status" }));
-		Assert.That(sum.Series.Single().Values, Is.EqualTo(new double?[] { 8, 8, 0 }));
+		Assert.That(sum.Series.Single().Values, Is.EqualTo(new double[] { 8, 8, 0 }));
 		Assert.That(sum.Series.Single().Label, Is.EqualTo("Sum of Hours"));
 		var running = views[1].Chart;
-		Assert.That(running.Type, Is.EqualTo(DatabaseChartType.Line));
+		Assert.That(running.Type, Is.EqualTo(ChartType.Line));
 		Assert.That(running.Categories, Is.EqualTo(new[] { "Build", "Design", "Plan", "Test" }));
 		Assert.That(running.Series.Select(series => series.Label), Is.EqualTo(new[] { "No Status", "To do", "Doing" }));
-		Assert.That(running.Series[1].Values, Is.EqualTo(new double?[] { 0, 3, 3, 8 }), "To do: Design has 3 hours and Test 5.");
+		Assert.That(running.Series[1].Values, Is.EqualTo(new double[] { 0, 3, 3, 8 }), "To do: Design has 3 hours and Test 5.");
 		Assert.That(running.Stacked, Is.True);
 		Assert.That(running.ShowLegend, Is.True);
 	}
@@ -359,7 +364,7 @@ public class DatabaseViewProjectionTests {
 			Configuration = new ChartViewConfiguration { ChartType = "number", Value = new ViewChartAggregation { Aggregator = "average", PropertyId = "hrs" } }
 		});
 		var chart = fixture.Project().Views.Single().Chart;
-		Assert.That(chart.Type, Is.EqualTo(DatabaseChartType.Number));
+		Assert.That(chart.Type, Is.EqualTo(ChartType.Number));
 		Assert.That(chart.Figure, Is.EqualTo("5.33"), "The average of 3, 8 and 5.");
 	}
 
@@ -387,12 +392,12 @@ public class DatabaseViewProjectionTests {
 			Configuration = new ChartViewConfiguration { ChartType = "number" }
 		});
 		var views = fixture.Project().Views;
-		Assert.That(views[0].Layout, Is.EqualTo(DatabaseViewLayout.Dashboard));
+		Assert.That(views[0].Layout, Is.EqualTo(ViewLayout.Dashboard));
 		Assert.That(views[0].Dashboard, Has.Length.EqualTo(1));
 		Assert.That(views[0].Dashboard[0].Height, Is.EqualTo(300));
 		Assert.That(views[0].Dashboard[0].Widgets.Single().View, Is.EqualTo(views[1].Key));
 		Assert.That(views[0].Dashboard[0].Widgets.Single().Width, Is.EqualTo(2));
-		Assert.That(views[1].IsWidget, Is.True);
+		Assert.That(views[1].Widget, Is.True);
 		Assert.That(views[1].Chart.Figure, Is.EqualTo("4"));
 	}
 
@@ -414,9 +419,9 @@ public class DatabaseViewProjectionTests {
 		var linked = fixture.ProjectLinked(fixture.Pages[2].Id, fixture.Pages[0].Id);
 
 		// Every row is known to the block, the view shows its two in its order, and the status has the options of the holder's schema.
-		Assert.That(linked.Rows.Select(row => row.Key), Is.EquivalentTo(fixture.Pages.Select(page => page.Id.Replace("-", ""))));
+		Assert.That(linked.Records.Select(row => row.Key), Is.EquivalentTo(fixture.Pages.Select(page => page.Id.Replace("-", ""))));
 		Assert.That(linked.Views.Single().Rows, Is.EqualTo(new[] { fixture.Pages[2].Id.Replace("-", ""), fixture.Pages[0].Id.Replace("-", "") }));
-		Assert.That(linked.Columns.Select(column => column.Key), Is.EqualTo(fixture.Project().Columns.Select(column => column.Key)));
+		Assert.That(linked.Properties.Select(column => column.Key), Is.EqualTo(fixture.Project().Properties.Select(column => column.Key)));
 	}
 
 	/// <summary>
@@ -438,9 +443,9 @@ public class DatabaseViewProjectionTests {
 			page.Properties[Constants.AuthenticationPropertyName] = new RichTextPropertyValue { RichText = [Text("user:password")] };
 		var linked = fixture.ProjectLinked(fixture.Pages.Select(page => page.Id).ToArray());
 
-		Assert.That(linked.Rows.Select(row => row.Key), Is.EqualTo(new[] { fixture.Pages[0].Id.Replace("-", "") }));
+		Assert.That(linked.Records.Select(row => row.Key), Is.EqualTo(new[] { fixture.Pages[0].Id.Replace("-", "") }));
 		Assert.That(linked.Views.Single().Rows, Is.EqualTo(new[] { fixture.Pages[0].Id.Replace("-", "") }));
-		Assert.That(JsonConvert.SerializeObject(linked), Does.Not.Contain("user:password"));
+		Assert.That(VisualMarkup.WriteContent([linked]), Does.Not.Contain("user:password"));
 	}
 
 	/// <summary>A view never shows the credentials of a CMS database, whatever its configuration lists.</summary>
@@ -462,7 +467,7 @@ public class DatabaseViewProjectionTests {
 		var database = fixture.Project();
 		Assert.That(database.Views.Single().Columns.Select(column => column.Key), Is.EqualTo(new[] { "Task" }));
 		Assert.That(database.Views.Single().Groups, Is.Empty);
-		Assert.That(JsonConvert.SerializeObject(database), Does.Not.Contain("user:password"));
+		Assert.That(VisualMarkup.WriteContent([database]), Does.Not.Contain("user:password"));
 	}
 
 	/// <summary>A place is projected with its coordinates, which a map view marks.</summary>
@@ -477,9 +482,9 @@ public class DatabaseViewProjectionTests {
 		});
 		var database = fixture.Project();
 		var view = database.Views.Single();
-		Assert.That(view.Layout, Is.EqualTo(DatabaseViewLayout.Map));
+		Assert.That(view.Layout, Is.EqualTo(ViewLayout.Map));
 		Assert.That(view.PlaceColumn, Is.EqualTo("Where"));
-		var place = (PlaceValue)database.Rows[0].Cells[Array.FindIndex(database.Columns, column => column.Key == "Where")];
+		var place = (PlaceValue)database.Records[0].Values[Array.FindIndex(database.Properties, column => column.Key == "Where")];
 		Assert.That(place.Name, Is.EqualTo("Office"));
 		Assert.That(place.Latitude, Is.EqualTo(-27.47));
 		Assert.That(place.Longitude, Is.EqualTo(153.02));
@@ -496,7 +501,7 @@ public class DatabaseViewProjectionTests {
 		fixture.AddView(new View { Id = Guid.NewGuid().ToString(), Name = "Unconfigured", Type = ViewType.Form, Url = "https://www.notion.so/example/plain" });
 		fixture.AddView(new View { Id = Guid.NewGuid().ToString(), Name = "Grid", Type = ViewType.Table, Url = "https://www.notion.so/example/grid" });
 		var views = fixture.Project().Views;
-		Assert.That(views.Select(view => view.Layout), Is.EqualTo(new[] { DatabaseViewLayout.Form, DatabaseViewLayout.Form, DatabaseViewLayout.Table }));
+		Assert.That(views.Select(view => view.Layout), Is.EqualTo(new[] { ViewLayout.Form, ViewLayout.Form, ViewLayout.Table }));
 		Assert.That(views.Select(view => view.Url), Is.EqualTo(new[] { "https://www.notion.so/example/request", "https://www.notion.so/example/plain", null }));
 	}
 
@@ -506,7 +511,7 @@ public class DatabaseViewProjectionTests {
 		// One view of each layout, of which the chart is a widget of the dashboard.
 		var fixture = new Fixture();
 		fixture.AddAViewOfEveryLayout();
-		var html = new HtmlRenderer().Render(fixture.Document() with { RenderFrame = false, ShowPageHeader = false }).Html;
+		var html = new HtmlRenderer().Render(fixture.Document() with { Frame = false, ShowTitle = false }).Html;
 		foreach (var name in new[] { "Grid view", "Kanban view", "Card view", "Plain list", "Month view", "Gantt view", "Request form", "Summary board" })
 			Assert.That(html, Does.Contain(name));
 		Assert.That(html, Does.Contain("Design").And.Contain("To do"));
@@ -518,7 +523,7 @@ public class DatabaseViewProjectionTests {
 		var fixture = new Fixture();
 		var database = fixture.Project();
 		Assert.That(database.Views, Is.Empty);
-		Assert.That(new HtmlRenderer().Render(fixture.Document() with { RenderFrame = false, ShowPageHeader = false }).Html,
+		Assert.That(new HtmlRenderer().Render(fixture.Document() with { Frame = false, ShowTitle = false }).Html,
 			Does.Contain("Design").And.Contain("<table"));
 	}
 
@@ -653,13 +658,13 @@ public class DatabaseViewProjectionTests {
 		}
 
 		/// <summary>The page of the database as the renderer's model.</summary>
-		public DocumentBlock Document() => new NotionRenderModelBuilder(Repository).Build(Resource, Graph, Repository.ObjectMap, Path.GetTempPath());
+		public VisualPage Document() => new NotionRenderModelBuilder(Repository).Build(Resource, Graph, Repository.ObjectMap, Path.GetTempPath());
 
 		/// <summary>The database as the renderer's model.</summary>
-		public DatabaseBlock Project() => (DatabaseBlock)Document().Children.Single();
+		public VisualDatabase Project() => (VisualDatabase)Document().Children.Single();
 
 		/// <summary>A linked database of this database as the renderer's model. Its one view shows the given rows in their order.</summary>
-		public DatabaseBlock ProjectLinked(params string[] viewRows) {
+		public VisualDatabase ProjectLinked(params string[] viewRows) {
 			// The repository resolves the data source to the database that holds its rows, and the linked database has no rows of its own.
 			var dataSourceID = Guid.NewGuid().ToString();
 			Resource.PrimaryDataSourceID = dataSourceID;
@@ -673,7 +678,7 @@ public class DatabaseViewProjectionTests {
 			Repository.ResourceMap[linked.ID] = linked;
 			Repository.GraphMap[linked.ID] = graph;
 			Repository.ObjectMap[linked.ID] = database;
-			return (DatabaseBlock)new NotionRenderModelBuilder(Repository).Build(linked, graph, Repository.ObjectMap, Path.GetTempPath()).Children.Single();
+			return (VisualDatabase)new NotionRenderModelBuilder(Repository).Build(linked, graph, Repository.ObjectMap, Path.GetTempPath()).Children.Single();
 		}
 
 		private static Page Task(string title, string status, double? hours, DateTimeOffset? due) {

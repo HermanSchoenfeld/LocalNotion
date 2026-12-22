@@ -20,10 +20,10 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
-// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
+// Local Notion's Notion blocks and page of these names are nearer than the renderer's, so the renderer's are named here.
 using CodeBlock = Sphere10.Framework.Web.VisualRenderer.CodeBlock;
 using EquationBlock = Sphere10.Framework.Web.VisualRenderer.EquationBlock;
-using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
 
 /// <summary>The website themes that Local Notion puts in front of the renderer's built-in themes, as the started Framework reads them.</summary>
 [TestFixture]
@@ -152,13 +152,13 @@ public class CmsThemeTests {
 	}
 
 	// A small document of text, code, an equation and a numbered list.
-	private static DocumentBlock CreateDemo() => new() {
+	private static VisualPage CreateDemo() => new() {
 		Title = "Standalone embedded renderer",
 		Children = [
-			new ParagraphBlock { Text = [new TextInline { Text = "A page served entirely from memory." }] },
+			new Paragraph { Content = ["A page served entirely from memory."] },
 			new CodeBlock { Language = CodeLanguage.CSharp, Code = "Console.WriteLine(42);" },
 			new EquationBlock { Expression = "x^2 + y^2 = z^2" },
-			new ListBlock { Type = ListType.Numbered, Start = 7, Items = [new ListItemBlock { Text = [new TextInline { Text = "Seventh item" }] }] }
+			new NumberedList { Start = 7, Items = [new ListItem { Content = ["Seventh item"] }] }
 		]
 	};
 }

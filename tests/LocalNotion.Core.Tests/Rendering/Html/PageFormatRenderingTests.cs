@@ -15,6 +15,9 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
+// Local Notion's Page is nearer than the renderer's, so the renderer's is named here.
+using Page = Sphere10.Framework.Web.VisualRenderer.Page;
+
 /// <summary>
 /// How the width that a page has in Notion is drawn. A backup, which renders with the default theme, shows a full-width page as wide as
 /// the window and a page of normal width as the narrow column of a document, as Notion does, and keeps the width of its theme for a page
@@ -30,9 +33,9 @@ public class PageFormatRenderingTests {
 	/// <summary>A backup shows a full-width page as wide as the window, a page of normal width as a document, and any other as it always was.</summary>
 	[Test]
 	public void ABackupShowsTheWidthAPageHasInNotion() {
-		var wide = Content(new DocumentBlock { Title = "Wide", FullWidth = true, Themes = ["default"] });
-		var normal = Content(new DocumentBlock { Title = "Normal", FullWidth = false, Themes = ["default"] });
-		var unknown = Content(new DocumentBlock { Title = "Pulled without the private API", Themes = ["default"] });
+		var wide = Content(new Page { Title = "Wide", Width = PageWidth.Full, Themes = ["default"] });
+		var normal = Content(new Page { Title = "Normal", Width = PageWidth.Normal, Themes = ["default"] });
+		var unknown = Content(new Page { Title = "Pulled without the private API", Themes = ["default"] });
 		Assert.That(wide.ClassList.Intersect(FormatClasses), Is.EqualTo(new[] { "ln-page-full-width" }));
 		Assert.That(normal.ClassList.Intersect(FormatClasses), Is.EqualTo(new[] { "ln-page-normal-width" }));
 		Assert.That(unknown.ClassList.Intersect(FormatClasses), Is.Empty);
@@ -48,10 +51,10 @@ public class PageFormatRenderingTests {
 	[TestCase("cms,header_cover")]
 	[TestCase("cms,cms_section")]
 	public void AWebsiteDrawsAFullWidthPageAsAnyOther(string themes) {
-		var page = new DocumentBlock { Title = "A page of the website", Themes = themes.Split(',') };
+		var page = new Page { Title = "A page of the website", Themes = themes.Split(',') };
 		var options = new RenderOptions { AssetBaseUrl = "/render-assets" };
-		var wide = new HtmlRenderer().Render(page with { FullWidth = true }, options).Html;
-		var normal = new HtmlRenderer().Render(page with { FullWidth = false }, options).Html;
+		var wide = new HtmlRenderer().Render(page with { Width = PageWidth.Full }, options).Html;
+		var normal = new HtmlRenderer().Render(page with { Width = PageWidth.Normal }, options).Html;
 		var unknown = new HtmlRenderer().Render(page, options).Html;
 		Assert.That(wide, Is.EqualTo(unknown));
 		Assert.That(normal, Is.EqualTo(unknown));
@@ -85,12 +88,12 @@ public class PageFormatRenderingTests {
 	[TestCase("cms")]
 	[TestCase("cms,cms_section")]
 	public void TheTextSizeAndFontOfAPageAreShownEverywhere(string themes) {
-		var content = Content(new DocumentBlock { Title = "Set in small serif", FullWidth = true, SmallText = true, Font = PageFont.Serif, Themes = themes.Split(',') });
+		var content = Content(new Page { Title = "Set in small serif", Width = PageWidth.Full, SmallText = true, Font = PageFont.Serif, Themes = themes.Split(',') });
 		Assert.That(content.ClassList, Does.Contain("ln-page-small-text").And.Contain("ln-page-font-serif"));
 	}
 
 	// The element that holds the content of a rendered page.
-	private static IElement Content(DocumentBlock page) {
+	private static IElement Content(Page page) {
 		var html = new HtmlRenderer().Render(page, new RenderOptions { AssetBaseUrl = "/render-assets" }).Html;
 		return new HtmlParser().ParseDocument(html).QuerySelector(".ln-page-content");
 	}

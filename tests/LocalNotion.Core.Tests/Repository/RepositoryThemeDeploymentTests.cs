@@ -18,6 +18,9 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
+// The renderer names a File too, so the one meant here is named.
+using File = System.IO.File;
+
 [TestFixture]
 [Category("Integration")]
 [Parallelizable(ParallelScope.Children)]
@@ -117,8 +120,8 @@ public class RepositoryThemeDeploymentTests {
 		using var repository = await LocalNotionRepository.CreateNew(_fixtureRoot);
 		var themesDirectory = repository.Paths.GetInternalResourceFolderPath(InternalResourceType.Themes, FileSystemPathType.Absolute);
 		var renderer = new Sphere10.Framework.Web.VisualRenderer.HtmlRenderer(new Sphere10.Framework.Web.VisualRenderer.ThemeCatalog(new Sphere10.Framework.Web.VisualRenderer.ThemeOptions { ThemesDirectory = themesDirectory }));
-		var result = renderer.Render(new Sphere10.Framework.Web.VisualRenderer.DocumentBlock {
-			RenderFrame = false,
+		var result = renderer.Render(new Sphere10.Framework.Web.VisualRenderer.Page {
+			Frame = false,
 			Themes = ["cms_navbar", layout, "color_aux_primary", "navbar_bg_aux"]
 		}, new Sphere10.Framework.Web.VisualRenderer.RenderOptions { Environment = Sphere10.Framework.Web.VisualRenderer.RenderEnvironment.Online });
 		Assert.That(result.Html, Does.Contain("ln-navbar-palette-aux text-bg-primary").And.Contain("aria-label=\"Main navigation\""));

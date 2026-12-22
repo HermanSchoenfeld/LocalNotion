@@ -19,11 +19,11 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
-// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
-using ColumnBlock = Sphere10.Framework.Web.VisualRenderer.ColumnBlock;
-using ColumnListBlock = Sphere10.Framework.Web.VisualRenderer.ColumnListBlock;
-using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
-using ToggleBlock = Sphere10.Framework.Web.VisualRenderer.ToggleBlock;
+// Local Notion's Notion page is nearer than the renderer's, so the renderer's is named here.
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
+
+// The renderer's file block shares the name of the file system's class.
+using File = System.IO.File;
 
 /// <summary>The website themes combined with the renderer's decorations, and the CDN addresses of their files when a site overrides them.</summary>
 [TestFixture]
@@ -57,10 +57,10 @@ public class CmsThemeCascadeTests {
 	[Test]
 	public void DecorativeHeaderThemesPreserveCarouselSlides([Values] RenderEnvironment environment) {
 		// A toggle is a slide of the header's carousel.
-		var document = new DocumentBlock {
-			RenderFrame = false,
-			Themes = ["cms_header", "carousel_particles", "color_text_white", "shape_curve_down", "carousel_fade"],
-			Children = [new ToggleBlock { Text = [new TextInline { Text = "Slide title" }], Children = [new ParagraphBlock { Text = [new TextInline { Text = "Slide body" }] }] }]
+		var document = new VisualPage {
+			Frame = false,
+			Themes = ["cms_header", "carousel_particles", "color_text_white", "separator_curve_down", "carousel_fade"],
+			Children = [new Toggle { Summary = new RichText { Content = ["Slide title"] }, Children = [new Paragraph { Content = ["Slide body"] }] }]
 		};
 		var parsed = new HtmlParser().ParseDocument(new HtmlRenderer().Render(document, new RenderOptions { Environment = environment }).Html);
 		Assert.That(parsed.QuerySelector(".carousel.carousel-fade"), Is.Not.Null);
@@ -75,10 +75,10 @@ public class CmsThemeCascadeTests {
 	[TestCase(true)]
 	public void TypedHeadingTakesItsShadowFromTheHeadingShadowInclude(bool shadow) {
 		// The typed decoration replaces the heading's text with its typed span.
-		var document = new DocumentBlock {
-			RenderFrame = false,
+		var document = new VisualPage {
+			Frame = false,
 			Themes = shadow ? ["cms", "h1_typed", "h1_shadow"] : ["cms", "h1_typed"],
-			Children = [new HeadingBlock { Level = 1, Text = [new TextInline { Text = "First|Second" }] }]
+			Children = [new Heading { Level = 1, Content = ["First|Second"] }]
 		};
 		var html = new HtmlRenderer().Render(document, new RenderOptions { Environment = RenderEnvironment.Offline }).Html;
 		var typed = new HtmlParser().ParseDocument(html).QuerySelector("span[data-typed]");
@@ -91,15 +91,15 @@ public class CmsThemeCascadeTests {
 	[Test]
 	public void DecorativeFooterThemesPreserveColumnTypographyAndSpacing([Values] RenderEnvironment environment) {
 		// Two columns of a heading and a link.
-		var document = new DocumentBlock {
-			RenderFrame = false,
+		var document = new VisualPage {
+			Frame = false,
 			Themes = ["cms_footer", "columns_md", "h3_as_h6", "link_muted", "image_maxwidth_sm", "text_small", "text_muted", "color_text_dark",
 				"color_bg_body_secondary", "section_padding_bottom_none", "section_padding_top_xxs"],
 			Children = [
-				new ColumnListBlock {
-					Columns = [
-						new ColumnBlock { Children = [new HeadingBlock { Level = 3, Text = [new TextInline { Text = "Footer heading" }] }] },
-						new ColumnBlock { Children = [new ParagraphBlock { Text = [new TextInline { Text = "Footer link", Url = "https://example.test/footer" }] }] }
+				new Columns {
+					Children = [
+						new Column { Children = [new Heading { Level = 3, Content = ["Footer heading"] }] },
+						new Column { Children = [new Paragraph { Content = [new Link { Url = "https://example.test/footer", Content = ["Footer link"] }] }] }
 					]
 				}
 			]
@@ -137,7 +137,7 @@ public class CmsThemeCascadeTests {
 		// One file of each theme is overridden.
 		Write("default/resources/local-notion/js/ln.js", Encoding.UTF8.GetBytes("/* default override */"));
 		Write("cms/resources/js/feather.min.js", Encoding.UTF8.GetBytes("/* cms override */"));
-		var document = new DocumentBlock { Title = "CMS CDN regression", Themes = ["cms"] };
+		var document = new VisualPage { Title = "CMS CDN regression", Themes = ["cms"] };
 		var result = new HtmlRenderer(_catalog).Render(document, new RenderOptions { Environment = RenderEnvironment.Online, AssetBaseUrl = "/.localnotion/render-assets" });
 		var scripts = new HtmlParser().ParseDocument(result.Html).QuerySelectorAll("script[src]").Select(script => script.GetAttribute("src")).ToArray();
 		Assert.That(scripts, Does.Contain(Cdn + "default/resources/local-notion/js/ln.js"));

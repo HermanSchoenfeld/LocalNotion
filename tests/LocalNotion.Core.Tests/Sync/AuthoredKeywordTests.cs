@@ -117,9 +117,9 @@ public class AuthoredKeywordTests {
 			Assert.That(parsed.QuerySelector("meta[name=keywords]")?.GetAttribute("content"), Is.EqualTo(string.Join(", ", effective)));
 		}
 		if (type == CMSPageType.Page) {
-			var document = builder.Build(pageItem);
-			Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Count(), Is.EqualTo(1));
-			Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>().Count(), Is.EqualTo(1));
+			var document = (Sphere10.Framework.Web.VisualRenderer.Page)builder.Build(pageItem);
+			Assert.That(document.Children.OfType<Breadcrumb>().Count(), Is.EqualTo(1));
+			Assert.That(document.Children.OfType<TableOfContents>().Count(), Is.EqualTo(1));
 		}
 	}
 

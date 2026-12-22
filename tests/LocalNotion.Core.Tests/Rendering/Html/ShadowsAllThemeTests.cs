@@ -12,8 +12,8 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
-// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
-using CalloutBlock = Sphere10.Framework.Web.VisualRenderer.CalloutBlock;
+// Other types of these names are in scope too, so the renderer's are named here.
+using Node = Sphere10.Framework.Web.VisualRenderer.Node;
 
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
@@ -21,12 +21,12 @@ public class ShadowsAllThemeTests {
 
 	[Test]
 	public void ShadowsAllGivesHeadingsImagesAndCalloutsTheSharedShadow() {
-		var page = new GroupBlock {
+		var page = new Group {
 			Children = [
-				new HeadingBlock { Metadata = new Metadata { Anchor = "title" }, Level = 1, Text = [new TextInline { Text = "Title" }] },
-				new HeadingBlock { Metadata = new Metadata { Anchor = "section" }, Level = 2, Text = [new TextInline { Text = "Section" }] },
-				new MediaBlock { Metadata = new Metadata { Anchor = "photo" }, Type = MediaType.Image, Url = "https://example.test/photo.png", AltText = "Photo" },
-				new CalloutBlock { Metadata = new Metadata { Anchor = "note" }, Text = [new TextInline { Text = "Note" }] }
+				new Heading { Id = "title", Level = 1, Content = ["Title"] },
+				new Heading { Id = "section", Level = 2, Content = ["Section"] },
+				new Image { Id = "photo", Url = "https://example.test/photo.png", Alt = "Photo" },
+				new Callout { Id = "note", Content = ["Note"] }
 			]
 		};
 		var plain = Parse(page, "cms");
@@ -39,7 +39,7 @@ public class ShadowsAllThemeTests {
 		Assert.That(shadowed.QuerySelector("#note")?.OuterHtml ?? string.Empty, Does.Contain("shadow"));
 	}
 
-	private static AngleSharp.Html.Dom.IHtmlDocument Parse(VisualNode page, params string[] themes)
+	private static AngleSharp.Html.Dom.IHtmlDocument Parse(Node page, params string[] themes)
 		=> new HtmlParser().ParseDocument(new HtmlRenderer().RenderSnippet(page, new RenderOptions { Themes = themes, Environment = RenderEnvironment.Online }).Html);
 
 	private static string Classes(AngleSharp.Html.Dom.IHtmlDocument document, string selector) {

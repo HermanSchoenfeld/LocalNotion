@@ -19,6 +19,10 @@ using Sphere10.Framework;
 
 namespace LocalNotion.Core.Tests;
 
+// Local Notion's Database and Page are nearer than the renderer's, so the renderer's are named here.
+using VisualDatabase = Sphere10.Framework.Web.VisualRenderer.Database;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
+
 [TestFixture]
 [Category("Unit")]
 [Parallelizable(ParallelScope.Children)]
@@ -58,14 +62,14 @@ public class NotionRenderModelBuilderTests {
 		var document = new NotionRenderModelBuilder(purpose == ProjectionPurpose.Text ? new UnavailableRepository() : repository).Build(resource,
 			Graph(page.Id, Graph(tabs.Id, Graph(label.Id, Graph(body.Id)))), Objects(page, tabs, label, body), Path.Combine(_fixtureRoot, "output"), purpose: purpose);
 		Assert.That(tabs, Is.TypeOf<LocalNotion.Core.TabBlock>());
-		var group = (TabsBlock)document.Children.Single();
-		var panel = (Sphere10.Framework.Web.VisualRenderer.TabBlock)group.Children.Single();
-		Assert.That(panel.Metadata.SourceId, Is.EqualTo("panel"));
+		var group = (Tabs)document.Children.Single();
+		var panel = (Tab)group.Children.Single();
+		Assert.That(panel.SourceId, Is.EqualTo("panel"));
 		Assert.That(panel.Children, Has.Length.EqualTo(1));
 		Assert.That(new TextRenderer().Render(document), Does.Contain("Overview").And.Contain("Panel content"));
 		Assert.That(((LocalNotion.Core.ParagraphBlock)label).Paragraph.Icon, Is.TypeOf<EmojiPageIcon>());
 		if (purpose == ProjectionPurpose.Html) {
-			Assert.That(panel.Icon.Emoji, Is.EqualTo("📋"));
+			Assert.That(panel.Icon, Is.EqualTo("📋"));
 			Assert.That(new HtmlRenderer().Render(document).Html, Does.Contain("data-ln-tabs").And.Contain("Panel content").And.Contain("Overview"));
 		}
 	}
@@ -96,14 +100,14 @@ public class NotionRenderModelBuilderTests {
 		// Every repository access on this decorator throws. Even constructor initialization
 		// must remain independent when the supplied in-memory graph is used for text.
 		var builder = new NotionRenderModelBuilder(new UnavailableRepository());
-		DocumentBlock document = builder.Build(resourceValue, graphValue, objectsValue, outputDirectory: null, purpose: ProjectionPurpose.Text);
+		VisualPage document = builder.Build(resourceValue, graphValue, objectsValue, outputDirectory: null, purpose: ProjectionPurpose.Text);
 		Assert.That(document.Children.Length, Is.EqualTo(2), "text projection has content without repository access");
-		Sphere10.Framework.Web.VisualRenderer.ParagraphBlock projected = (Sphere10.Framework.Web.VisualRenderer.ParagraphBlock)document.Children[0];
-		Assert.That(((TextInline)projected.Text[1]).Text, Is.EqualTo("future mention"), "unknown mention plain-text fallback");
-		Assert.That(((ReferenceInline)projected.Text[2]).Reference.PlainTextOverride, Is.EqualTo(Environment.NewLine), "early references retain text omission");
-		Assert.That(((TextInline)projected.Text[3]).Text, Is.EqualTo("missing payload"), "missing mention payload fallback");
-		Assert.That(((TextInline)projected.Text[4]).PlainTextOverride, Does.StartWith("/p/"), "source link retained for text without resolution");
-		DocumentBlock withoutRepository = new NotionRenderModelBuilder().Build(resourceValue, graphValue, objectsValue, purpose: ProjectionPurpose.Text);
+		Paragraph projected = (Paragraph)document.Children[0];
+		Assert.That(projected.Content[1], Is.EqualTo("future mention"), "unknown mention plain-text fallback");
+		Assert.That(((Sphere10.Framework.Web.VisualRenderer.Reference)projected.Content[2]).PlainText, Is.EqualTo(Environment.NewLine), "early references retain text omission");
+		Assert.That(projected.Content[3], Is.EqualTo("missing payload"), "missing mention payload fallback");
+		Assert.That(((Inline)projected.Content[4]).PlainText, Does.StartWith("/p/"), "source link retained for text without resolution");
+		VisualPage withoutRepository = new NotionRenderModelBuilder().Build(resourceValue, graphValue, objectsValue, purpose: ProjectionPurpose.Text);
 		Assert.That(withoutRepository.Children.Length, Is.EqualTo(document.Children.Length), "null repository text projection");
 	}
 
@@ -147,26 +151,26 @@ public class NotionRenderModelBuilderTests {
 		var objectsValue = Objects(pageValue, first, nested, second, divider, third, tableValue, row, codeValue);
 		repositoryValue.ResourceMap[resourceValue.ID] = resourceValue;
 		var before = JsonConvert.SerializeObject(new { resource = resourceValue, graph = graphValue, objects = objectsValue });
-		DocumentBlock document = new NotionRenderModelBuilder(repositoryValue).Build(resourceValue, graphValue, objectsValue, Path.Combine(_fixtureRoot, "output"));
-		ListBlock list = (ListBlock)document.Children[0];
-		Assert.That(list.Type, Is.EqualTo(ListType.Bulleted));
+		VisualPage document = new NotionRenderModelBuilder(repositoryValue).Build(resourceValue, graphValue, objectsValue, Path.Combine(_fixtureRoot, "output"));
+		Assert.That(document.Children[0], Is.TypeOf<BulletedList>());
+		BulletedList list = (BulletedList)document.Children[0];
 		Assert.That(list.Items, Has.Length.EqualTo(2), "adjacent list items grouped");
-		Assert.That(((ListBlock)list.Items[0].Children.Single()).Type, Is.EqualTo(ListType.Numbered), "nested list belongs to its item");
-		Assert.That(document.Children[1], Is.TypeOf<Sphere10.Framework.Web.VisualRenderer.DividerBlock>());
-		Assert.That(document.Children[2], Is.TypeOf<ListBlock>(), "list groups stop at intervening content");
-		Sphere10.Framework.Web.VisualRenderer.TableBlock projectedTable = (Sphere10.Framework.Web.VisualRenderer.TableBlock)document.Children[3];
+		Assert.That(list.Items[0].Children.Single(), Is.TypeOf<NumberedList>(), "nested list belongs to its item");
+		Assert.That(document.Children[1], Is.TypeOf<Sphere10.Framework.Web.VisualRenderer.Divider>());
+		Assert.That(document.Children[2], Is.TypeOf<BulletedList>(), "list groups stop at intervening content");
+		Sphere10.Framework.Web.VisualRenderer.Table projectedTable = (Sphere10.Framework.Web.VisualRenderer.Table)document.Children[3];
 		Assert.That(projectedTable.FirstRowIsHeader, Is.True);
 		Assert.That(projectedTable.FirstColumnIsHeader, Is.False);
 		Assert.That(projectedTable.Rows.Single().Cells, Has.Length.EqualTo(2), "table header compatibility and typed cells");
-		Assert.That(document.Children[4] is RawHtmlBlock { Html: "<em>trusted</em>" }, Is.True, "explicit trusted source convention projected");
+		Assert.That(document.Children[4] is Sphere10.Framework.Web.VisualRenderer.Html { Markup: "<em>trusted</em>" }, Is.True, "explicit trusted source convention projected");
 		Assert.That(
-			document.Children[5] is Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock { Type: "missing" },
+			document.Children[5] is Sphere10.Framework.Web.VisualRenderer.Unsupported { Kind: "missing" },
 			Is.True,
 			"missing graph object becomes a diagnostic node"
 		);
-		ListItemBlock repeated = ((ListBlock)document.Children[6]).Items.Single();
-		Assert.That(repeated.Metadata.SourceId, Is.EqualTo(list.Items[1].Metadata.SourceId));
-		Assert.That(repeated.Metadata.Anchor, Is.Not.EqualTo(list.Items[1].Metadata.Anchor), "repeated source occurrences have distinct DOM anchors");
+		ListItem repeated = ((BulletedList)document.Children[6]).Items.Single();
+		Assert.That(repeated.SourceId, Is.EqualTo(list.Items[1].SourceId));
+		Assert.That(repeated.Id, Is.Not.EqualTo(list.Items[1].Id), "repeated source occurrences have distinct DOM anchors");
 		Assert.That(
 			JsonConvert.SerializeObject(new { resource = resourceValue, graph = graphValue, objects = objectsValue }),
 			Is.EqualTo(before),
@@ -187,12 +191,12 @@ public class NotionRenderModelBuilderTests {
 		};
 		var cyclicNode = Graph(cyclic.Id);
 		cyclicNode.Children = [cyclicNode];
-		DocumentBlock cyclicDoc = new NotionRenderModelBuilder().Build(
+		VisualPage cyclicDoc = new NotionRenderModelBuilder().Build(
 			resourceValue, Graph(pageValue.Id, cyclicNode), Objects(pageValue, cyclic), purpose: ProjectionPurpose.Text
 		);
 		Assert.That(
-			((Sphere10.Framework.Web.VisualRenderer.ParagraphBlock)cyclicDoc.Children.Single()).Children.Single()
-				is Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock { Type: "cyclic-reference" },
+			((Paragraph)cyclicDoc.Children.Single()).Children.Single()
+				is Sphere10.Framework.Web.VisualRenderer.Unsupported { Kind: "cyclic-reference" },
 			Is.True,
 			"source graph cycle terminates with fallback"
 		);
@@ -214,7 +218,7 @@ public class NotionRenderModelBuilderTests {
 			parent.Children = [child];
 			parent = child;
 		}
-		DocumentBlock document = new NotionRenderModelBuilder().Build(resourceValue, root, objectsValue, purpose: ProjectionPurpose.Text);
+		VisualPage document = new NotionRenderModelBuilder().Build(resourceValue, root, objectsValue, purpose: ProjectionPurpose.Text);
 		var textValue = new Sphere10.Framework.Web.VisualRenderer.TextRenderer().Render(document);
 		Assert.That(textValue, Does.Contain("depth 0").And.Not.Contain("depth 159"), "source depth truncation leaves enough budget for normalized visual list wrappers");
 	}
@@ -244,18 +248,18 @@ public class NotionRenderModelBuilderTests {
 		foreach (var source in new IObject[] { pageValue, repeated, cyclic })
 			repositoryValue.ObjectMap[source.Id] = source;
 		var builder = new NotionRenderModelBuilder(repositoryValue);
-		DocumentBlock document = builder.Build(resourceValue.ID, _fixtureRoot);
+		VisualPage document = builder.Build(resourceValue.ID, _fixtureRoot);
 		Assert.That(
-			document.Children[0] is Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock { Type: "missing" }
-				&& document.Children[1] is Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock { Type: "missing" },
+			document.Children[0] is Sphere10.Framework.Web.VisualRenderer.Unsupported { Kind: "missing" }
+				&& document.Children[1] is Sphere10.Framework.Web.VisualRenderer.Unsupported { Kind: "missing" },
 			Is.True,
 			"stored-resource loading permits missing graph nodes and objects for controlled fallback"
 		);
-		Assert.That(document.Children[2], Is.TypeOf<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>());
-		Assert.That(document.Children[3], Is.TypeOf<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>(), "stored-resource loading permits repeated source objects");
+		Assert.That(document.Children[2], Is.TypeOf<Paragraph>());
+		Assert.That(document.Children[3], Is.TypeOf<Paragraph>(), "stored-resource loading permits repeated source objects");
 		Assert.That(
-			((Sphere10.Framework.Web.VisualRenderer.ParagraphBlock)document.Children[4]).Children.Single()
-				is Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock { Type: "cyclic-reference" },
+			((Paragraph)document.Children[4]).Children.Single()
+				is Sphere10.Framework.Web.VisualRenderer.Unsupported { Kind: "cyclic-reference" },
 			Is.True,
 			"stored-resource loading terminates source graph cycles before mapping"
 		);
@@ -290,7 +294,7 @@ public class NotionRenderModelBuilderTests {
 		}
 		repositoryValue.GraphMap[resourceValue.ID] = deepGraph;
 		var readsBefore = repositoryValue.ObjectReads;
-		DocumentBlock deepDocument = builder.Build(resourceValue.ID, _fixtureRoot);
+		VisualPage deepDocument = builder.Build(resourceValue.ID, _fixtureRoot);
 		var textValue = new Sphere10.Framework.Web.VisualRenderer.TextRenderer().Render(deepDocument);
 		Assert.That(
 			textValue,
@@ -308,21 +312,21 @@ public class NotionRenderModelBuilderTests {
 		var pageValue = new Page { Id = resourceValue.ID };
 		var video = new EmbedBlock { Id = ID(), Embed = new() { Url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ", Caption = [Run("Video caption")] } };
 		var social = new EmbedBlock { Id = ID(), Embed = new() { Url = "https://x.com/example/status/123", Caption = [Run("Social caption")] } };
-		DocumentBlock document = new NotionRenderModelBuilder(Repository()).Build(
+		VisualPage document = new NotionRenderModelBuilder(Repository()).Build(
 			resourceValue, Graph(pageValue.Id, Graph(video.Id), Graph(social.Id)), Objects(pageValue, video, social), _fixtureRoot
 		);
 		Assert.That(
-			document.Children[0] is MediaBlock { Provider: EmbedProvider.YouTube, ProviderId: "dQw4w9WgXcQ" },
+			document.Children[0] is Media { Provider: EmbedProvider.YouTube, ProviderId: "dQw4w9WgXcQ" },
 			Is.True,
 			"video-sharing embed retains provider presentation"
 		);
-		Assert.That(((TextInline)((MediaBlock)document.Children[0]).Caption.Single()).Text, Is.EqualTo("Video caption"), "video-sharing embed caption retained");
+		Assert.That(((Media)document.Children[0]).Caption.Content.Single(), Is.EqualTo("Video caption"), "video-sharing embed caption retained");
 		Assert.That(
-			document.Children[1] is MediaBlock { Provider: EmbedProvider.Twitter, Url: "https://twitter.com/example/status/123" },
+			document.Children[1] is Media { Provider: EmbedProvider.Twitter, Url: "https://twitter.com/example/status/123" },
 			Is.True,
 			"X embed URL projected for compatible widget"
 		);
-		Assert.That(((TextInline)((MediaBlock)document.Children[1]).Caption.Single()).Text, Is.EqualTo("Social caption"), "social embed caption retained");
+		Assert.That(((Media)document.Children[1]).Caption.Content.Single(), Is.EqualTo("Social caption"), "social embed caption retained");
 	}
 
 	/// <summary>
@@ -365,14 +369,14 @@ public class NotionRenderModelBuilderTests {
 			Code = new() { Language = sourceLanguage, RichText = [Run("source code")], Caption = [Run("caption")] }
 		};
 		var sourceBefore = JsonConvert.SerializeObject(block);
-		DocumentBlock document = new NotionRenderModelBuilder().Build(
+		VisualPage document = new NotionRenderModelBuilder().Build(
 			resource, Graph(page.Id, Graph(block.Id)), Objects(page, block), purpose: ProjectionPurpose.Text
 		);
 		Sphere10.Framework.Web.VisualRenderer.CodeBlock projected = (Sphere10.Framework.Web.VisualRenderer.CodeBlock)document.Children.Single();
 		Assert.That(JsonConvert.SerializeObject(block), Is.EqualTo(sourceBefore), "Projection must leave the source language, code and caption unchanged");
 		Assert.That(projected.Language, Is.EqualTo(expectedLanguage));
 		Assert.That(projected.Code, Is.EqualTo("source code"));
-		Assert.That(((TextInline)projected.Caption.Single()).Text, Is.EqualTo("caption"));
+		Assert.That(projected.Caption.Content.Single(), Is.EqualTo("caption"));
 
 		// A later change of the source does not reach the projected block.
 		block.Code.Language = "python";
@@ -426,14 +430,14 @@ public class NotionRenderModelBuilderTests {
 		);
 		var sourcePage = new Page { Id = source.ID };
 		var uploaded = new FileBlock { Id = ID(), File = new UploadedFile { File = new() { Url = LocalNotionRenderLink.GenerateUrl(asset.ID, RenderType.File) } } };
-		DocumentBlock fileDocument = builder.Build(source, Graph(source.ID, Graph(uploaded.Id)), Objects(sourcePage, uploaded), output);
+		VisualPage fileDocument = builder.Build(source, Graph(source.ID, Graph(uploaded.Id)), Objects(sourcePage, uploaded), output);
 		Assert.That(
-			((MediaBlock)fileDocument.Children.Single()).FileName,
+			((Media)fileDocument.Children.Single()).FileName,
 			Is.EqualTo("cover.png"),
 			"uploaded file display name comes from resolved URL rather than resource handle"
 		);
 		Assert.That(builder.ResolveUrl(source, "resource://malformed", output), Is.EqualTo(string.Empty), "malformed internal handle never leaves projection");
-		Assert.That(builder.ResolveReference(source, ID(), output).IsAvailable, Is.False, "missing target is explicitly unavailable");
+		Assert.That(builder.ResolveReference(source, ID(), output).Available, Is.False, "missing target is explicitly unavailable");
 		Assert.That(
 			builder.ResolveUrl(source, LocalNotionRenderLink.GenerateUrl(ID(), RenderType.File), output),
 			Is.EqualTo(string.Empty),
@@ -494,9 +498,9 @@ public class NotionRenderModelBuilderTests {
 			Is.EqualTo(string.Empty),
 			"self link resolves actual stored source identity"
 		);
-		DocumentBlock document = builder.Build(source, Graph(Guid.Parse(source.ID).ToString("N"), Graph(blockN)), repositoryValue.ObjectMap, output);
-		Assert.That(document.Children.Single(), Is.TypeOf<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>());
-		Assert.That(document.Metadata.Anchor, Is.EqualTo(Guid.Parse(source.ID).ToString("N")), "graph lookup accepts compact ids while DOM anchors remain compact");
+		VisualPage document = builder.Build(source, Graph(Guid.Parse(source.ID).ToString("N"), Graph(blockN)), repositoryValue.ObjectMap, output);
+		Assert.That(document.Children.Single(), Is.TypeOf<Paragraph>());
+		Assert.That(document.Id, Is.EqualTo(Guid.Parse(source.ID).ToString("N")), "graph lookup accepts compact ids while DOM anchors remain compact");
 		Assert.That(builder.Build(targetN, output).Title, Is.EqualTo("Dashed target"), "resource-id Build accepts both stored and URL id representations");
 	}
 
@@ -536,25 +540,25 @@ public class NotionRenderModelBuilderTests {
 			rowResource.Renders[RenderType.HTML] = new() { LocalPath = $"pages/{row.Id}/row.html", Slug = "row-" + row.Id };
 			repositoryValue.ResourceMap[row.Id] = rowResource;
 		}
-		DocumentBlock document = new NotionRenderModelBuilder(repositoryValue).Build(resourceValue, graphValue, repositoryValue.ObjectMap, _fixtureRoot);
-		DatabaseBlock projected = (DatabaseBlock)document.Children.Single();
+		VisualPage document = new NotionRenderModelBuilder(repositoryValue).Build(resourceValue, graphValue, repositoryValue.ObjectMap, _fixtureRoot);
+		VisualDatabase projected = (VisualDatabase)document.Children.Single();
 		Assert.That(
-			projected.Columns.Select(item => item.Key),
+			projected.Properties.Select(item => item.Key),
 			Is.EqualTo(new[] { "Name", "Count", "Extra", "Selections", "Related" }),
 			"column order materialized once"
 		);
-		Assert.That(((NumberValue)projected.Rows[0].Cells[1]).Number, Is.EqualTo(1));
-		Assert.That(((NumberValue)projected.Rows[1].Cells[1]).Number, Is.EqualTo(2), "rows align by property key despite source dictionary order");
-		Assert.That(projected.Rows[0].Cells[2], Is.TypeOf<EmptyValue>(), "missing cell represented explicitly");
-		Assert.That(projected.Rows[1].Cells[2] is ComputedValue { Value: BooleanValue { Boolean: true } }, Is.True, "evaluated formula result projected");
-		Assert.That(((ReferenceValue)projected.Rows[1].Cells[0]).References.Single().Label, Is.EqualTo("Second"), "database title resolves reference label");
-		Assert.That(document.PlainTextOverride, Is.EqualTo(string.Empty), "legacy text omission for database preserved");
+		Assert.That(((NumberValue)projected.Records[0].Values[1]).Number, Is.EqualTo(1));
+		Assert.That(((NumberValue)projected.Records[1].Values[1]).Number, Is.EqualTo(2), "rows align by property key despite source dictionary order");
+		Assert.That(projected.Records[0].Values[2], Is.TypeOf<EmptyValue>(), "missing cell represented explicitly");
+		Assert.That(projected.Records[1].Values[2] is ComputedValue { Value: BooleanValue { Value: true } }, Is.True, "evaluated formula result projected");
+		Assert.That(((ReferenceValue)projected.Records[1].Values[0]).References.Single().Label, Is.EqualTo("Second"), "database title resolves reference label");
+		Assert.That(document.PlainText, Is.EqualTo(string.Empty), "legacy text omission for database preserved");
 		Assert.That(
-			((ChoiceValue)projected.Rows[1].Cells[3]).Choices.Single().Label,
+			((ChoiceValue)projected.Records[1].Values[3]).Choices.Single().Label,
 			Is.EqualTo("Valid"),
 			"null option members are ignored without discarding valid choices"
 		);
-		Assert.That(((ReferenceValue)projected.Rows[1].Cells[4]).References.Length, Is.EqualTo(0), "null relation entries remain harmless");
+		Assert.That(((ReferenceValue)projected.Records[1].Values[4]).References.Length, Is.EqualTo(0), "null relation entries remain harmless");
 	}
 
 	/// <summary>
@@ -587,8 +591,8 @@ public class NotionRenderModelBuilderTests {
 			Graph(source.ID, Graph(page.Id), Graph(child.Id), Graph(link.Id), Graph(paragraph.Id)), Objects(sourcePage, page, child, link, paragraph), _fixtureRoot);
 		Assert.That(document.HideEmbeddedPages, Is.EqualTo(hideEmbeddedPages));
 		Assert.That(document.Themes, Is.EqualTo(new[] { "default" }), "Control Tags must not be injected into the presentation Theme selection.");
-		Assert.That(document.Children.OfType<ReferenceBlock>().Select(reference => reference.IsEmbeddedPage), Is.EqualTo(new[] { true, true, false }));
-		var html = new HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
+		Assert.That(document.Children.OfType<ReferenceBlock>().Select(reference => reference.Embedded), Is.EqualTo(new[] { true, true, false }));
+		var html = new HtmlRenderer().Render(document with { Frame = false, ShowTitle = false }).Html;
 		var parsed = new AngleSharp.Html.Parser.HtmlParser().ParseDocument(html);
 		Assert.That(parsed.QuerySelectorAll("a[href]"), Has.Length.EqualTo(hideEmbeddedPages ? 2 : 4));
 		Assert.That(html, Does.Contain("Authored heading menu").And.Contain("First destination"));
@@ -610,7 +614,7 @@ public class NotionRenderModelBuilderTests {
 		};
 		var objectsValue = Objects(pageValue, paragraphValue, child);
 		repositoryValue.ResourceMap[resourceValue.ID] = resourceValue;
-		DocumentBlock document = new NotionRenderModelBuilder(repositoryValue).Build(
+		VisualPage document = new NotionRenderModelBuilder(repositoryValue).Build(
 			resourceValue, Graph(pageValue.Id, Graph(paragraphValue.Id), Graph(child.Id)), objectsValue, _fixtureRoot
 		);
 		objectsValue.Clear();

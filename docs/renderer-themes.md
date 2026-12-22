@@ -216,6 +216,12 @@ navigation swaps in shows the list at once, and only the article and its rail fa
 
 A gallery or board view of a database renders each page through `database_card.html`, and its cover through `database_card_cover.html`. Both come from the `default` theme, whose stylesheet draws the views of a database as Notion does: a strip of small tabs with the sign of each layout, tables with grey column names and thin lines, Notion's tag colours, and white cards with a faint shadow. The `cms` theme has no cards of its own. The tokens are the renderer's: `size` (`small`, `medium` or `large`), `density` (`compact` or `comfortable`), `cover`, `icon`, `title` (the linked title) and `properties` (the values of the view's columns). The cover template receives `url`, `fit` (`contain` or `cover`) and `image_attributes`, which holds the part of a page's cover that its author chose to show on a card. A site theme can override either file. The other view templates (`database_views.html`, `database_board.html`, `database_calendar.html` and the rest) come from the `default` theme. An override of a drawn view keeps its `data-ln-*` attributes and its JSON script element, which `ln.js` reads.
 
+### Header slides and typed headings
+
+The website model builder turns two Notion conventions into the renderer's blocks before rendering. The Toggle blocks of a Header become the `Slide`s of a `Carousel`, each run of toggles one carousel, with the first image captioned `{BACKGROUND}` as the slide's `Background`; a toggleable heading counts as a toggle. A heading of level 1 to 3 that does not fold blocks, under a part or page whose themes include `h1_typed`, `h2_typed` or `h3_typed` of its level, becomes `TypedText`, with a `Phrase` for each piece of its text between `|`; a bold or link that spans a bar is closed and opened again, so each phrase keeps its styles, and an empty piece is no phrase.
+
+`cms_header` draws the whole header as the carousel in `page_content.html` (`carousel.inc`), so its `carousel.html` is `{children}`. Its `slide.html` draws `slide_background.html` (the picture, cover-fitted) before the caption. A website whose extracted `cms_header/page_content.html` is older still works: the new templates are extracted beside it. The typed themes' `typed_text_N.html` are copies of their `heading_N.html`, so typed headings render as before.
+
 ### Site navigation
 
 Online pages of the `cms` theme and `page_minimalist` move between the pages of a site with [Swup](https://swup.js.org) 4 and its Preload,

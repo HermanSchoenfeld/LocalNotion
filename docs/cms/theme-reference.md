@@ -309,7 +309,7 @@ First enable the shadow on the intended image, callout, button or heading; then 
 
 ## Headers and slideshows
 
-Select these on a Header row resolved by the content page. Closed Notion toggles supply slides; their children contain the heading, copy and image. An image captioned exactly `{BACKGROUND}` becomes a cover-style slide background. The inspected open-toggle path has a missing template, so begin with closed toggles. Percentage heights depend on the containing layout.
+Select these on a Header row resolved by the content page. Notion toggles supply slides, whether open or closed in the editor; their children contain the heading, copy and image. The first image captioned exactly `{BACKGROUND}` becomes a cover-style slide background and leaves the slide's content. Percentage heights depend on the containing layout.
 
 | Option | What changes and what it needs | Try example |
 | --- | --- | --- |

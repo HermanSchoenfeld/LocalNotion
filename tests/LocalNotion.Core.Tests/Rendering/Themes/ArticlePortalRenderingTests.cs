@@ -21,9 +21,11 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
-// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
-using ParagraphBlock = Sphere10.Framework.Web.VisualRenderer.ParagraphBlock;
-using TemplateBlock = Sphere10.Framework.Web.VisualRenderer.TemplateBlock;
+// Local Notion's Notion page is nearer than the renderer's, so the renderer's is named here; its raw HTML block is named apart from the HTML
+// namespaces, and its group apart from the group of a regular expression.
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
+using RawHtml = Sphere10.Framework.Web.VisualRenderer.Html;
+using Group = Sphere10.Framework.Web.VisualRenderer.Group;
 
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
@@ -43,9 +45,9 @@ public class ArticlePortalRenderingTests {
 	public void TopicHierarchyUsesOneNativeDisclosureAndKeepsNestedActiveDestination() {
 		const string collection = "/fixed/fixed2/field-notes";
 		const string activeCategory = collection + "/devices/installation";
-		var body = Portal(new GroupBlock {
+		var body = Portal(new Group {
 			Children = [Category("Devices", collection + "/devices", 1,
-				Category("Installation", activeCategory, 2, new GroupBlock(), active: true))]
+				Category("Installation", activeCategory, 2, new Group(), active: true))]
 		});
 		var html = new HtmlRenderer().RenderSnippet(body, new RenderOptions { Themes = ["cms_articles"] }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
@@ -74,9 +76,9 @@ public class ArticlePortalRenderingTests {
 			["title"] = "Installing sensors", ["url"] = articleUrl,
 			["summary"] = "Configure the sensor and verify its first reading.",
 			["created_on"] = "2026-11-04", ["created_on_formatted"] = "4 November 2026"
-		}, new Dictionary<string, VisualNode> {
+		}, new Dictionary<string, Block> {
 			["feature"] = Widget("articles_summary_feature", new Dictionary<string, string> { ["url"] = "/images/sensor-cover.png" },
-				new Dictionary<string, VisualNode> { ["thumbnail"] = new RawHtmlBlock { Html = "<img data-fixture-cover src='/images/sensor.png' alt='A sensor'>" } })
+				new Dictionary<string, Block> { ["thumbnail"] = new RawHtml { Markup = "<img data-fixture-cover src='/images/sensor.png' alt='A sensor'>" } })
 		});
 		var result = new HtmlRenderer().RenderSnippet(summary, new RenderOptions { Themes = ["cms_articles"] });
 		var parsed = new HtmlParser().ParseDocument(result.Html);
@@ -121,7 +123,7 @@ public class ArticlePortalRenderingTests {
 
 	[Test]
 	public void ArticlePresentationStylesStayInsideTheArticleSection() {
-		var result = new HtmlRenderer().RenderSnippet(Portal(new GroupBlock()), new RenderOptions { Themes = ["cms_articles"] });
+		var result = new HtmlRenderer().RenderSnippet(Portal(new Group()), new RenderOptions { Themes = ["cms_articles"] });
 		var stylesheet = Encoding.UTF8.GetString(result.Assets.Single(asset => asset.RelativePath.EndsWith("/resources/css/articles.css", StringComparison.Ordinal)).Content.Span);
 		var selectors = Regex.Matches(Regex.Replace(stylesheet, @"/\*.*?\*/", "", RegexOptions.Singleline), @"(?<selector>[^{}]+)\{")
 			.Select(match => match.Groups["selector"].Value.Trim()).Where(selector => !selector.StartsWith('@')).ToArray();
@@ -139,10 +141,10 @@ public class ArticlePortalRenderingTests {
 	[TestCase("default")]
 	[TestCase("blue-background")]
 	public void ArticleStylesKeepLiteralDeclarationBlocksWhenPageColorTokenIsSet(string color) {
-		var document = new DocumentBlock {
+		var document = new VisualPage {
 			Themes = ["cms_articles"],
-			Tokens = new Dictionary<string, string> { ["color"] = color },
-			Children = [Portal(new GroupBlock())]
+			Tokens = [new Token { Name = "color", Value = color }],
+			Children = [Portal(new Group())]
 		};
 		var result = new HtmlRenderer().RenderSnippet(document);
 		var styles = Encoding.UTF8.GetString(result.Assets.Single(asset => asset.RelativePath.EndsWith("/resources/css/articles.css", StringComparison.Ordinal)).Content.Span);
@@ -163,7 +165,7 @@ public class ArticlePortalRenderingTests {
 	[Test]
 	public void OnlinePortalUsesArticleResourcesFromTheirOwningThemeCdn() {
 		const string cdn = "https://cdn.jsdelivr.net/gh/sphere10/cdn/local-notion/themes/cms_articles/";
-		var result = new HtmlRenderer().RenderSnippet(Portal(new GroupBlock()), new RenderOptions {
+		var result = new HtmlRenderer().RenderSnippet(Portal(new Group()), new RenderOptions {
 			Themes = ["cms_articles"], Environment = RenderEnvironment.Online, AssetBaseUrl = "../render-assets"
 		});
 		var portal = new HtmlParser().ParseDocument(result.Html).QuerySelector(".ln-articles-portal");
@@ -184,7 +186,7 @@ public class ArticlePortalRenderingTests {
 
 	[Test]
 	public void OfflinePortalReturnsCompleteArticleResourceBytesAtConfiguredAssetBase() {
-		var result = new HtmlRenderer().RenderSnippet(Portal(new GroupBlock()), new RenderOptions {
+		var result = new HtmlRenderer().RenderSnippet(Portal(new Group()), new RenderOptions {
 			Themes = ["cms_articles"], Environment = RenderEnvironment.Offline, AssetBaseUrl = "../render-assets"
 		});
 		var portal = new HtmlParser().ParseDocument(result.Html).QuerySelector(".ln-articles-portal");
@@ -213,25 +215,25 @@ public class ArticlePortalRenderingTests {
 		}
 	}
 
-	private static TemplateBlock Portal(VisualNode categories) {
-		return Widget("articles", slots: new Dictionary<string, VisualNode> {
-			["category_root"] = Category("Field notes", "/fixed/fixed2/field-notes", 1, new GroupBlock()),
+	private static Template Portal(Block categories) {
+		return Widget("articles", slots: new Dictionary<string, Block> {
+			["category_root"] = Category("Field notes", "/fixed/fixed2/field-notes", 1, new Group()),
 			["categories"] = categories,
-			["summaries"] = new ParagraphBlock { Text = [new TextInline { Text = "Current page entries" }] }
+			["summaries"] = new Paragraph { Content = ["Current page entries"] }
 		});
 	}
 
-	private static TemplateBlock Category(string title, string url, int indent, VisualNode children, bool active = false) {
+	private static Template Category(string title, string url, int indent, Block children, bool active = false) {
 		return Widget(active ? "articles_category_active" : "articles_category", new Dictionary<string, string> {
 			["title"] = title, ["url"] = url, ["indent_level"] = indent.ToString()
-		}, new Dictionary<string, VisualNode> { ["children"] = children });
+		}, new Dictionary<string, Block> { ["children"] = children });
 	}
 
-	private static TemplateBlock Widget(string template, Dictionary<string, string> tokens = null, Dictionary<string, VisualNode> slots = null) {
-		return new TemplateBlock {
-			Template = template,
-			Tokens = (tokens ?? new()).ToDictionary(token => token.Key, token => WebUtility.HtmlEncode(token.Value)),
-			Slots = slots ?? new()
+	private static Template Widget(string template, Dictionary<string, string> tokens = null, Dictionary<string, Block> slots = null) {
+		return new Template {
+			Name = template,
+			Tokens = (tokens ?? new()).Select(token => new Token { Name = token.Key, Value = WebUtility.HtmlEncode(token.Value) }).ToArray(),
+			Slots = (slots ?? new()).Select(slot => new Slot { Name = slot.Key, Children = [slot.Value] }).ToArray()
 		};
 	}
 

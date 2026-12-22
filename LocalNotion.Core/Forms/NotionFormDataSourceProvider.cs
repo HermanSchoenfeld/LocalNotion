@@ -10,7 +10,9 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sphere10.Framework;
-using Sphere10.Framework.Application;
+using Sphere10.Framework.Forms;
+using Sphere10.Framework.Web.VisualRenderer.Forms;
+using FormDataSource = Sphere10.Framework.Web.VisualRenderer.Forms.DataSource;
 using Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core;
@@ -39,12 +41,12 @@ public class NotionFormDataSourceProvider : IFormDataSourceProvider {
 	}
 
 	/// <inheritdoc />
-	public IDataSource<FormOption> CreateDataSource(FormDataSource declaration, FormValues values) => new ListDataSource<FormOption>(ReadRows(declaration));
+	public IDataSource<Option> CreateDataSource(FormDataSource declaration, FormValues values) => new ListDataSource<Option>(ReadRows(declaration));
 
 	/// <summary>The rows of the database a declaration names, in the order the repository keeps them.</summary>
 	/// <param name="declaration">The declaration, whose source names the database.</param>
 	/// <exception cref="InvalidOperationException">The repository holds no database of that title or identifier.</exception>
-	public FormOption[] ReadRows(FormDataSource declaration) {
+	public Option[] ReadRows(FormDataSource declaration) {
 		Guard.ArgumentNotNull(declaration, nameof(declaration));
 
 		// A linked database has no rows of its own, so they come from the database that holds them.
@@ -64,7 +66,7 @@ public class NotionFormDataSourceProvider : IFormDataSourceProvider {
 				var columns = (page.Properties ?? new Dictionary<string, PropertyValue>())
 					.ToDictionary(pair => pair.Key, pair => pair.Value?.ToPlainText() ?? string.Empty);
 				var title = page.GetTextTitle();
-				return new FormOption(ReadColumn(columns, declaration.ValueField, title), ReadColumn(columns, declaration.TextField, title)) { Data = columns };
+				return new Option(ReadColumn(columns, declaration.ValueField, title), ReadColumn(columns, declaration.TextField, title)) { Data = columns };
 			})
 			.ToArray();
 	}

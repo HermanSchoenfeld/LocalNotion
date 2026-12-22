@@ -17,6 +17,8 @@ using NUnit.Framework;
 using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
+using File = System.IO.File;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
 
 namespace LocalNotion.Core.Tests;
 
@@ -57,17 +59,18 @@ public class CmsArticlePaginationTests {
 	public async Task ProjectionMaterializesOnlyTheRequestedSlice(int count, int number, int expectedCount, int start, int end) {
 		await CreateRepository(count);
 		var document = Builder().Build(_listing, number);
-		var body = Templates(document).Single(template => template.Template == "articles");
+		var body = Listing(document);
 		var summaries = Summaries(document);
 		Assert.That(summaries, Has.Length.EqualTo(expectedCount));
-		Assert.That(summaries.Select(summary => summary.Template), Is.EqualTo(Enumerable.Range(0, expectedCount)
-			.Select(index => index % 2 == 0 ? "articles_summary" : "articles_summary_alt")));
-		Assert.That(body.Tokens["range_start"], Is.EqualTo(start.ToString()));
-		Assert.That(body.Tokens["range_end"], Is.EqualTo(end.ToString()));
-		Assert.That(body.Tokens["total_count"], Is.EqualTo(count.ToString()));
-		Assert.That(summaries.Select(summary => summary.Tokens["slug"]), Is.EqualTo(_articles.Skip((number - 1) * 20).Take(20)
+		Assert.That(summaries.Select(summary => summary.Alternate), Is.EqualTo(Enumerable.Range(0, expectedCount)
+			.Select(index => index % 2 != 0)));
+		Assert.That(body.PageNumber, Is.EqualTo(number));
+		Assert.That(body.TotalCount == 0 ? 0 : (body.PageNumber - 1) * body.PageSize + 1, Is.EqualTo(start));
+		Assert.That(Math.Min(body.PageNumber * body.PageSize, body.TotalCount), Is.EqualTo(end));
+		Assert.That(body.TotalCount, Is.EqualTo(count));
+		Assert.That(summaries.Select(summary => summary.Slug), Is.EqualTo(_articles.Skip((number - 1) * 20).Take(20)
 			.Select(page => page.CMSProperties.CustomSlug)));
-		Assert.That(summaries.Select(summary => summary.Tokens["url"]), Is.EqualTo(_articles.Skip((number - 1) * 20).Take(20)
+		Assert.That(summaries.Select(summary => summary.Url), Is.EqualTo(_articles.Skip((number - 1) * 20).Take(20)
 			.Select(page => "https://example.test/content/" + page.CMSProperties.CustomSlug)));
 	}
 
@@ -77,10 +80,10 @@ public class CmsArticlePaginationTests {
 		var category = new CMSItem { ItemType = CMSItemType.CategoryPage, Slug = "articles/topic", Title = "Topic", Parts = _listing.Parts };
 		_repository.AddOrUpdateCMSItem(category);
 		var document = Builder().Build(category, 2);
-		var links = Templates(document).Where(template => template.Template == "articles_page_link").ToArray();
+		var links = Listing(document).PageUrls;
 		Assert.That(Summaries(document), Has.Length.EqualTo(20));
-		Assert.That(links.Select(link => link.Tokens["url"]), Does.Contain("https://example.test/content/articles/topic"));
-		Assert.That(links.Select(link => link.Tokens["url"]), Does.Contain("https://example.test/content/articles/topic?page=3"));
+		Assert.That(links, Does.Contain("https://example.test/content/articles/topic"));
+		Assert.That(links, Does.Contain("https://example.test/content/articles/topic?page=3"));
 		Assert.That(_articles.Select(page => page.CMSProperties.CustomSlug), Is.All.Not.Contains("?page="));
 	}
 
@@ -93,7 +96,7 @@ public class CmsArticlePaginationTests {
 			_articles[index].Sequence = sequences[index];
 			_articles[index].CreatedOn = new DateTime(2026, 1, days[index]);
 		}
-		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Tokens["slug"]),
+		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Slug),
 			Is.EqualTo(new[] { 2, 4, 1, 0, 3 }.Select(index => _articles[index].CMSProperties.CustomSlug)));
 	}
 
@@ -105,7 +108,7 @@ public class CmsArticlePaginationTests {
 			_articles[index].Sequence = null;
 			_articles[index].CreatedOn = new DateTime(2026, 1, days[index]);
 		}
-		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Tokens["slug"]),
+		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Slug),
 			Is.EqualTo(new[] { 1, 2, 0 }.Select(index => _articles[index].CMSProperties.CustomSlug)));
 	}
 
@@ -115,11 +118,11 @@ public class CmsArticlePaginationTests {
 		foreach (var article in _articles)
 			article.Sequence = null;
 		var expected = _articles.Select(article => article.CMSProperties.CustomSlug).OrderBy(slug => slug, StringComparer.Ordinal).ToArray();
-		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Tokens["slug"]), Is.EqualTo(expected));
+		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Slug), Is.EqualTo(expected));
 		_articles[1].LastEditedOn = new DateTime(2026, 11, 12);
 		_articles[0].LastEditedOn = new DateTime(2026, 10, 1);
 		_listing.Parts = _listing.Parts.Reverse().ToArray();
-		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Tokens["slug"]), Is.EqualTo(expected));
+		Assert.That(Summaries(Builder().Build(_listing, 1)).Select(summary => summary.Slug), Is.EqualTo(expected));
 	}
 
 	[TestCase(LocalNotionMode.Online)]
@@ -142,18 +145,19 @@ public class CmsArticlePaginationTests {
 		}
 		foreach (var listing in new[] { _listing, category }) {
 			var document = Builder().Build(listing, 2);
-			var links = Templates(document).Where(template => template.Template == "articles_page_link").ToArray();
+			var links = Listing(document).PageUrls;
 			Assert.That(document.Title, Is.EqualTo(listing.Title));
 			Assert.That(Summaries(document), Has.Length.EqualTo(20));
 			Assert.That(listing.ListingRenderPaths, Has.Length.EqualTo(3));
 			var expectedNext = mode == LocalNotionMode.Online
 				? "https://example.test/content/" + listing.Slug + "?page=3"
 				: Path.GetFileName(listing.ListingRenderPaths[2]);
-			Assert.That(links.Single(link => link.Tokens["label"] == "Next").Tokens["url"], Is.EqualTo(expectedNext));
+			// The Next link of a file leads to the file after it, whose address is the next in the listing's page addresses.
+			Assert.That(links[Listing(document).PageNumber], Is.EqualTo(expectedNext));
 			var expectedArticleUrls = _articles.Skip(20).Take(20).Select(page => mode == LocalNotionMode.Online
 				? "https://example.test/content/" + page.CMSProperties.CustomSlug
 				: Path.GetFileName(_repository.CMSItems.Single(item => item.Slug == page.CMSProperties.CustomSlug).RenderPath));
-			Assert.That(Summaries(document).Select(summary => summary.Tokens["url"]), Is.EqualTo(expectedArticleUrls));
+			Assert.That(Summaries(document).Select(summary => summary.Url), Is.EqualTo(expectedArticleUrls));
 		}
 		Assert.That(_listing.Slug, Is.EqualTo("fixed/fixed2/field-notes"));
 		Assert.That(_articles.Select(page => page.CMSProperties.CustomSlug), Is.EqualTo(articleSlugs));
@@ -167,13 +171,14 @@ public class CmsArticlePaginationTests {
 	public async Task PagerRemainsBoundedForLargePublications(int count) {
 		// The sixth page lies between both ends of the listing, so the pager leaves a gap on each side of it.
 		await CreateRepository(count);
-		var links = Templates(Builder().Build(_listing, 6)).Where(template => template.Template.StartsWith("articles_page_", StringComparison.Ordinal)).ToArray();
-		Assert.That(links, Has.Length.LessThanOrEqualTo(11));
-		Assert.That(links.Count(template => template.Template == "articles_page_gap"), Is.EqualTo(2));
-		Assert.That(links.Count(template => template.Template == "articles_page_active"), Is.EqualTo(1));
-		Assert.That(links.Where(template => template.Template == "articles_page_link").Select(template => template.Tokens["label"]),
-			Does.Contain("Previous").And.Contain("Next").And.Contain("1").And.Contain(((count + 19) / 20).ToString()));
+		// The renderer composes the pager from the listing's position and page addresses, so it is read from the rendered page.
 		var html = new HtmlRenderer().Render(Builder().Build(_listing, 6)).Html;
+		var links = new HtmlParser().ParseDocument(html).QuerySelectorAll(".pagination .page-item").ToArray();
+		Assert.That(links, Has.Length.LessThanOrEqualTo(11));
+		Assert.That(links.Count(link => link.ClassList.Contains("disabled")), Is.EqualTo(2));
+		Assert.That(links.Count(link => link.ClassList.Contains("active")), Is.EqualTo(1));
+		Assert.That(links.SelectMany(link => link.QuerySelectorAll("a.page-link")).Select(link => link.TextContent),
+			Does.Contain("Previous").And.Contain("Next").And.Contain("1").And.Contain(((count + 19) / 20).ToString()));
 		Assert.That(new HtmlParser().ParseDocument(html).QuerySelectorAll(".article-summary"), Has.Length.EqualTo(20));
 		Assert.That(html.Length, Is.LessThan(100000), "The output contains one summary slice and a bounded pager, not the complete publication.");
 	}
@@ -326,18 +331,18 @@ public class CmsArticlePaginationTests {
 			.Concat(headings).ToArray();
 		SetContent(_articles[0], blocks);
 		var item = _repository.CMSItems.Single(candidate => candidate.Slug == _articles[0].CMSProperties.CustomSlug);
-		var document = Builder().Build(item);
-		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Count(), Is.EqualTo(1));
-		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>().Count(), Is.EqualTo(1));
-		Assert.That(document.Children.OfType<HeadingBlock>().Select(heading => heading.Level), Is.EqualTo(new[] { 1, 2, 3 }));
+		var document = (VisualPage)Builder().Build(item);
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.Breadcrumb>().Count(), Is.EqualTo(1));
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContents>().Count(), Is.EqualTo(1));
+		Assert.That(document.Children.OfType<Heading>().Select(heading => heading.Level), Is.EqualTo(new[] { 1, 2, 3 }));
 		var html = new HtmlRenderer().Render(document).Html;
 		var navigation = new HtmlParser().ParseDocument(html).QuerySelectorAll("nav")
 			.Where(node => node.GetAttribute("aria-label") == "breadcrumb" || node.ClassList.Contains("ln-toc")).ToArray();
 		Assert.That(navigation.Select(node => node.ClassList.Contains("ln-toc") ? "toc" : "breadcrumb"), Is.EqualTo(new[] { "breadcrumb", "toc" }));
 		foreach (var authoredBlock in blocks.Where(block => block is LocalNotion.Core.BreadcrumbBlock or LocalNotion.Core.TableOfContentsBlock))
 			Assert.That(navigation.Select(node => node.Id), Does.Contain(Guid.Parse(authoredBlock.Id).ToString("N")));
-		foreach (var heading in document.Children.OfType<HeadingBlock>())
-			Assert.That(html, Does.Contain("id=\"" + heading.Metadata.Anchor + "\""));
+		foreach (var heading in document.Children.OfType<Heading>())
+			Assert.That(html, Does.Contain("id=\"" + heading.Id + "\""));
 		Assert.That(_repository.Graphs.Get(_articles[0].ID).Children.Select(child => child.ObjectID), Is.EqualTo(blocks.Select(block => block.Id)));
 		Assert.That(item.Slug, Is.EqualTo("articles/topic/article-1"));
 	}
@@ -355,19 +360,19 @@ public class CmsArticlePaginationTests {
 		var heading = new HeadingOneBlock { Id = Guid.NewGuid().ToString("D"), Heading_1 = new() { RichText = [Text("Overview")] } };
 		SetContent(_articles[0], intro, breadcrumb, heading);
 		var item = _repository.CMSItems.Single(candidate => candidate.ItemType == CMSItemType.Page);
-		var document = Builder().Build(item);
+		var document = (VisualPage)Builder().Build(item);
 		Assert.That(document.Children.Select(node => node.GetType()), Is.EqualTo(new[] {
-			typeof(Sphere10.Framework.Web.VisualRenderer.ParagraphBlock),
-			typeof(Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock),
-			typeof(Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock),
-			typeof(HeadingBlock)
+			typeof(Sphere10.Framework.Web.VisualRenderer.Paragraph),
+			typeof(Sphere10.Framework.Web.VisualRenderer.Breadcrumb),
+			typeof(Sphere10.Framework.Web.VisualRenderer.TableOfContents),
+			typeof(Heading)
 		}));
 		Assert.That(
-			document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>().Single().Text.OfType<TextInline>().Single().Text,
+			document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.Paragraph>().Single().Content.OfType<string>().Single(),
 			Is.EqualTo("Authored introduction")
 		);
 		Assert.That(
-			document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Single().Metadata.Anchor,
+			document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.Breadcrumb>().Single().Id,
 			Is.EqualTo(Guid.Parse(breadcrumb.Id).ToString("N"))
 		);
 		Assert.That(_repository.Graphs.Get(_articles[0].ID).Children.Select(child => child.ObjectID), Is.EqualTo(new[] { intro.Id, breadcrumb.Id, heading.Id }));
@@ -380,13 +385,13 @@ public class CmsArticlePaginationTests {
 		await CreateRepository(1);
 		SetContent(_articles[0], new HeadingOneBlock { Id = Guid.NewGuid().ToString("D"), Heading_1 = new() { RichText = [Text("   ")] } });
 		var item = _repository.CMSItems.Single(candidate => candidate.ItemType == CMSItemType.Page);
-		var article = Builder().Build(item);
-		Assert.That(article.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>().Count(), Is.EqualTo(1));
-		Assert.That(article.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>(), Is.Empty);
+		var article = (VisualPage)Builder().Build(item);
+		Assert.That(article.Children.OfType<Sphere10.Framework.Web.VisualRenderer.Breadcrumb>().Count(), Is.EqualTo(1));
+		Assert.That(article.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContents>(), Is.Empty);
 		_listing.Parts = [];
-		var normal = Builder().Build(item);
-		Assert.That(normal.Children.OfType<Sphere10.Framework.Web.VisualRenderer.BreadcrumbBlock>(), Is.Empty);
-		Assert.That(normal.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContentsBlock>(), Is.Empty);
+		var normal = (VisualPage)Builder().Build(item);
+		Assert.That(normal.Children.OfType<Sphere10.Framework.Web.VisualRenderer.Breadcrumb>(), Is.Empty);
+		Assert.That(normal.Children.OfType<Sphere10.Framework.Web.VisualRenderer.TableOfContents>(), Is.Empty);
 	}
 
 	/// <summary>Creates a website with a number of articles inside a chain of categories, and the listing of them at the category above the innermost one.</summary>
@@ -457,23 +462,11 @@ public class CmsArticlePaginationTests {
 	private static RichTextText Text(string text) => new RichTextText { Text = new() { Content = text }, PlainText = text };
 
 	/// <summary>The article summaries of a projected listing, in the order they appear.</summary>
-	private static Sphere10.Framework.Web.VisualRenderer.TemplateBlock[] Summaries(DocumentBlock document)
-		=> Templates(document).Where(template => template.Template is "articles_summary" or "articles_summary_alt").ToArray();
+	private static ArticleSummary[] Summaries(PageBase page) => Listing(page).Articles;
 
-	/// <summary>Lists every template of a node, including those in the slots of a template and those among the children of a document or a group.</summary>
-	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
-		// A template comes before the templates in its slots, and the children of a document or a group follow.
-		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
-			yield return template;
-			foreach (var nested in template.Slots.Values.SelectMany(Templates))
-				yield return nested;
-		}
-		var children = node switch {
-			DocumentBlock document => document.Children,
-			GroupBlock group => group.Children,
-			_ => Array.Empty<VisualNode>()
-		};
-		foreach (var nested in children.SelectMany(Templates))
-			yield return nested;
+	/// <summary>The listing of articles that the builder projects for a listing item.</summary>
+	private static ArticlesPage Listing(PageBase page) {
+		Assert.That(page, Is.InstanceOf<ArticlesPage>());
+		return (ArticlesPage)page;
 	}
 }

@@ -16,6 +16,7 @@
 		<Sphere10Library Include="Sphere10.Framework" />
 		<Sphere10Library Include="Sphere10.Framework.Web.VisualRenderer" />
 		<Sphere10Library Include="Sphere10.Framework.Application" />
+		<Sphere10Library Include="Sphere10.Framework.Forms" />
 		<Sphere10Library Include="Sphere10.Framework.Data" />
 		<Sphere10Library Include="Sphere10.Framework.Web.Notion" />
 		<PackageReference Include="System.Linq.Async" Version="7.0.1" />

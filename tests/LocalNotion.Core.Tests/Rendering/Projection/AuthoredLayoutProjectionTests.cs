@@ -17,6 +17,9 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
+// Local Notion's Page is nearer than the renderer's, so the renderer's is named here.
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
+
 /// <summary>
 /// What an author sized and placed in Notion, and the blocks that had no node before, as the renderer's model holds them. The sizes come from Notion's
 /// own application, since the official API returns none of them, so a page pulled without them keeps the sizes the theme gives.
@@ -33,17 +36,17 @@ public class AuthoredLayoutProjectionTests {
 		var sized = Image(new BlockFormat { Width = 336.4, AspectRatio = 0.5625, Alignment = "center" });
 		var wide = Image(new BlockFormat { FullWidth = true, Height = 480 });
 		var plain = Image(null);
-		var media = Project(sized, wide, plain).Children.Cast<MediaBlock>().ToArray();
+		var media = Project(sized, wide, plain).Children.Cast<Media>().ToArray();
 		Assert.That(media[0].Width, Is.EqualTo(336));
 		Assert.That(media[0].AspectRatio, Is.EqualTo(0.5625));
-		Assert.That(media[0].Alignment, Is.EqualTo(MediaAlignment.Center));
+		Assert.That(media[0].Align, Is.EqualTo(MediaAlignment.Center));
 		Assert.That(media[0].Span, Is.EqualTo(MediaSpan.Natural));
 		Assert.That(media[1].Span, Is.EqualTo(MediaSpan.FullWidth));
 		Assert.That(media[1].Height, Is.EqualTo(480));
-		Assert.That(media[2].Width, Is.Null);
-		Assert.That(media[2].Height, Is.Null);
-		Assert.That(media[2].AspectRatio, Is.Null);
-		Assert.That(media[2].Alignment, Is.EqualTo(MediaAlignment.Default));
+		Assert.That(media[2].Width, Is.EqualTo(0));
+		Assert.That(media[2].Height, Is.EqualTo(0));
+		Assert.That(media[2].AspectRatio, Is.EqualTo(0));
+		Assert.That(media[2].Align, Is.EqualTo(MediaAlignment.Default));
 	}
 
 	/// <summary>The cover of a page keeps the part of the image its author moved into view. Notion counts it from the bottom and the renderer from the top.</summary>
@@ -62,7 +65,7 @@ public class AuthoredLayoutProjectionTests {
 	public void ACoverWithoutAPositionIsLeftToTheTheme() {
 		var resource = Resource();
 		var page = new Page { Id = resource.ID };
-		Assert.That(new NotionRenderModelBuilder(Repository(resource)).Build(resource, Graph(page.Id), Objects(page), Path.GetTempPath()).CoverPosition, Is.Null);
+		Assert.That(new NotionRenderModelBuilder(Repository(resource)).Build(resource, Graph(page.Id), Objects(page), Path.GetTempPath()).CoverPosition, Is.NaN);
 	}
 
 	/// <summary>A page keeps the width, the text size and the font its author gave the whole of it.</summary>
@@ -82,7 +85,7 @@ public class AuthoredLayoutProjectionTests {
 		var document = new NotionRenderModelBuilder(Repository(resource)).Build(resource, Graph(page.Id), Objects(page), Path.GetTempPath());
 
 		// Notion records the width only of a page that is full width, so a page whose record says nothing has the normal width.
-		Assert.That(document.FullWidth, Is.EqualTo(fullWidth == true));
+		Assert.That(document.Width, Is.EqualTo(fullWidth == true ? PageWidth.Full : PageWidth.Normal));
 		Assert.That(document.SmallText, Is.EqualTo(smallText == true));
 		Assert.That(document.Font, Is.EqualTo(expectedFont));
 	}
@@ -93,14 +96,14 @@ public class AuthoredLayoutProjectionTests {
 		var resource = Resource();
 		var page = new Page { Id = resource.ID };
 		var document = new NotionRenderModelBuilder(Repository(resource)).Build(resource, Graph(page.Id), Objects(page), Path.GetTempPath());
-		Assert.That(document.FullWidth, Is.Null);
+		Assert.That(document.Width, Is.EqualTo(PageWidth.Default));
 		Assert.That(document.SmallText, Is.False);
 		Assert.That(document.Font, Is.EqualTo(PageFont.Default));
 
 		// The same page read through the private API, whose record holds no format, is known to have the normal width.
 		page.SpaceId = "a-workspace";
 		document = new NotionRenderModelBuilder(Repository(resource)).Build(resource, Graph(page.Id), Objects(page), Path.GetTempPath());
-		Assert.That(document.FullWidth, Is.False);
+		Assert.That(document.Width, Is.EqualTo(PageWidth.Normal));
 	}
 
 	/// <summary>Columns keep the share of the width their author gave each, and a column without one shares what is left.</summary>
@@ -115,8 +118,8 @@ public class AuthoredLayoutProjectionTests {
 		var document = new NotionRenderModelBuilder(Repository(resource)).Build(
 			resource, Graph(page.Id, Graph(list.Id, Graph(first.Id), Graph(second.Id))), Objects(page, list, first, second), Path.GetTempPath()
 		);
-		var columns = ((Sphere10.Framework.Web.VisualRenderer.ColumnListBlock)document.Children.Single()).Columns;
-		Assert.That(columns.Select(column => column.Width), Is.EqualTo(new double?[] { 0.625, null }));
+		var columns = ((Sphere10.Framework.Web.VisualRenderer.Columns)document.Children.Single()).Children.Cast<Sphere10.Framework.Web.VisualRenderer.Column>();
+		Assert.That(columns.Select(column => column.Width), Is.EqualTo(new double[] { 0.625, 0 }));
 	}
 
 	/// <summary>
@@ -135,9 +138,9 @@ public class AuthoredLayoutProjectionTests {
 		var document = new NotionRenderModelBuilder(Repository(resource)).Build(
 			resource, Graph(page.Id, Graph(table.Id, Graph(row.Id))), Objects(page, table, row), Path.GetTempPath()
 		);
-		var projected = (Sphere10.Framework.Web.VisualRenderer.TableBlock)document.Children.Single();
-		Assert.That(projected.ColumnWidths, Is.EqualTo(new int?[] { 120, 240, 120 }));
-		Assert.That(new HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html, Does.Contain("240"));
+		var projected = (Sphere10.Framework.Web.VisualRenderer.Table)document.Children.Single();
+		Assert.That(projected.Columns.Select(column => column.Width), Is.EqualTo(new[] { 120, 240, 120 }));
+		Assert.That(new HtmlRenderer().Render(document with { Frame = false, ShowTitle = false }).Html, Does.Contain("240"));
 	}
 
 	/// <summary>A table pulled without widths has none, and is drawn as before.</summary>
@@ -150,16 +153,16 @@ public class AuthoredLayoutProjectionTests {
 		var document = new NotionRenderModelBuilder(Repository(resource)).Build(
 			resource, Graph(page.Id, Graph(table.Id, Graph(row.Id))), Objects(page, table, row), Path.GetTempPath()
 		);
-		Assert.That(((Sphere10.Framework.Web.VisualRenderer.TableBlock)document.Children.Single()).ColumnWidths, Is.Empty);
+		Assert.That(((Sphere10.Framework.Web.VisualRenderer.Table)document.Children.Single()).Columns, Is.Empty);
 	}
 
 	/// <summary>A fourth-level heading is a heading of level four.</summary>
 	[Test]
 	public void AFourthLevelHeadingIsAHeading() {
 		var heading = new HeadingFourBlock { Id = ID(), Heading_4 = new() { RichText = [Run("Details")] } };
-		var projected = (HeadingBlock)Project(heading).Children.Single();
+		var projected = (Heading)Project(heading).Children.Single();
 		Assert.That(projected.Level, Is.EqualTo(4));
-		Assert.That(((TextInline)projected.Text.Single()).Text, Is.EqualTo("Details"));
+		Assert.That(projected.Content.Single(), Is.EqualTo("Details"));
 	}
 
 	/// <summary>Synced content shows its blocks, a template button what it would add, and meeting notes their parts under the title of the meeting.</summary>
@@ -181,14 +184,14 @@ public class AuthoredLayoutProjectionTests {
 			Objects([page, synced, template, meeting, untitled, .. paragraphs]),
 			Path.GetTempPath()
 		);
-		Assert.That(document.Children[0], Is.TypeOf<GroupBlock>());
-		Assert.That(((ContainerVisual)document.Children[0]).Children, Has.Length.EqualTo(1));
-		var toggles = document.Children.Skip(1).Cast<Sphere10.Framework.Web.VisualRenderer.ToggleBlock>().ToArray();
-		Assert.That(toggles.Select(toggle => ((TextInline)toggle.Text.Single()).Text), Is.EqualTo(new[] { "Add a task", "Weekly sync", "Meeting notes" }));
+		Assert.That(document.Children[0], Is.TypeOf<Group>());
+		Assert.That(((Container)document.Children[0]).Children, Has.Length.EqualTo(1));
+		var toggles = document.Children.Skip(1).Cast<Toggle>().ToArray();
+		Assert.That(toggles.Select(toggle => toggle.Summary.Content.Single()), Is.EqualTo(new[] { "Add a task", "Weekly sync", "Meeting notes" }));
 		Assert.That(toggles.Select(toggle => toggle.Children.Length), Is.All.EqualTo(1));
-		var html = new HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
+		var html = new HtmlRenderer().Render(document with { Frame = false, ShowTitle = false }).Html;
 		Assert.That(html, Does.Contain("Content 0").And.Contain("Content 1").And.Contain("Content 2").And.Contain("Content 3").And.Contain("Weekly sync"));
-		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.UnsupportedBlock>(), Is.Empty);
+		Assert.That(document.Children.OfType<Unsupported>(), Is.Empty);
 	}
 
 	/// <summary>A link preview is a bookmark of its address, and an embed of an address the renderer has no player for is a frame of that address.</summary>
@@ -202,16 +205,16 @@ public class AuthoredLayoutProjectionTests {
 		};
 		var plain = new EmbedBlock { Id = ID(), Embed = new() { Url = "https://forms.example.com/1" } };
 		var document = Project(preview, embed, plain);
-		Assert.That(((Sphere10.Framework.Web.VisualRenderer.BookmarkBlock)document.Children[0]).Url, Is.EqualTo("https://github.com/example/repository/pull/1"));
-		var frame = (MediaBlock)document.Children[1];
-		Assert.That(frame.Type, Is.EqualTo(MediaType.Embed));
+		Assert.That(((Bookmark)document.Children[0]).Url, Is.EqualTo("https://github.com/example/repository/pull/1"));
+		var frame = (Media)document.Children[1];
+		Assert.That(frame, Is.TypeOf<Embed>());
 		Assert.That(frame.Provider, Is.EqualTo(EmbedProvider.None));
 		Assert.That(frame.Url, Is.EqualTo("https://maps.example.com/embed/place"));
 		Assert.That(frame.Width, Is.EqualTo(600));
 		Assert.That(frame.Height, Is.EqualTo(400));
-		Assert.That(((TextInline)frame.Caption.Single()).Text, Is.EqualTo("Where we are"));
-		Assert.That(((MediaBlock)document.Children[2]).Url, Is.EqualTo("https://forms.example.com/1"));
-		var html = new HtmlRenderer().Render(document with { RenderFrame = false, ShowPageHeader = false }).Html;
+		Assert.That(frame.Caption.Content.Single(), Is.EqualTo("Where we are"));
+		Assert.That(((Media)document.Children[2]).Url, Is.EqualTo("https://forms.example.com/1"));
+		var html = new HtmlRenderer().Render(document with { Frame = false, ShowTitle = false }).Html;
 		Assert.That(html, Does.Contain("https://maps.example.com/embed/place").And.Contain("https://forms.example.com/1")
 			.And.Contain("https://github.com/example/repository/pull/1"));
 	}
@@ -220,8 +223,8 @@ public class AuthoredLayoutProjectionTests {
 	[Test]
 	public void ADatabaseThatWasNotPulledIsNamed() {
 		var database = new ChildDatabaseBlock { Id = ID(), ChildDatabase = new() { Title = "Roadmap" } };
-		var projected = (Sphere10.Framework.Web.VisualRenderer.ParagraphBlock)Project(database).Children.Single();
-		Assert.That(((TextInline)projected.Text.Single()).Text, Is.EqualTo("Roadmap"));
+		var projected = (Paragraph)Project(database).Children.Single();
+		Assert.That(projected.Content.Single(), Is.EqualTo("Roadmap"));
 	}
 
 	/// <summary>The values that had no cell before are shown: an ID with its prefix, a verification by its state, and a button as nothing.</summary>
@@ -244,17 +247,17 @@ public class AuthoredLayoutProjectionTests {
 		repository.GraphMap[resource.ID] = graph;
 		repository.ObjectMap[database.Id] = database;
 		repository.ObjectMap[row.Id] = row;
-		var projected = (DatabaseBlock)new NotionRenderModelBuilder(repository).Build(resource, graph, repository.ObjectMap, Path.GetTempPath()).Children.Single();
-		Assert.That(projected.Rows.Single().Cells[1], Is.Not.TypeOf<UnsupportedValue>().And.Not.TypeOf<EmptyValue>());
-		Assert.That(projected.Rows.Single().Cells[2], Is.TypeOf<EmptyValue>());
-		Assert.That(new HtmlRenderer().Render(new DocumentBlock { Children = [projected], RenderFrame = false, ShowPageHeader = false }).Html, Does.Contain("TASK-42"));
+		var projected = (Sphere10.Framework.Web.VisualRenderer.Database)new NotionRenderModelBuilder(repository).Build(resource, graph, repository.ObjectMap, Path.GetTempPath()).Children.Single();
+		Assert.That(projected.Records.Single().Values[1], Is.Not.TypeOf<UnsupportedValue>().And.Not.TypeOf<EmptyValue>());
+		Assert.That(projected.Records.Single().Values[2], Is.TypeOf<EmptyValue>());
+		Assert.That(new HtmlRenderer().Render(new VisualPage { Children = [projected], Frame = false, ShowTitle = false }).Html, Does.Contain("TASK-42"));
 	}
 
 	private static ImageBlock Image(BlockFormat format)
 		=> new() { Id = ID(), Format = format, Image = new ExternalFile { External = new() { Url = "https://example.com/picture.png" } } };
 
 	// The page that holds the given blocks, in their order, as the renderer's model.
-	private static DocumentBlock Project(params IBlock[] blocks) {
+	private static VisualPage Project(params IBlock[] blocks) {
 		var resource = Resource();
 		var page = new Page { Id = resource.ID };
 		return new NotionRenderModelBuilder(Repository(resource)).Build(

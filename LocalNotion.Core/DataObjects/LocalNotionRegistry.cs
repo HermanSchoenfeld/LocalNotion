@@ -8,6 +8,7 @@
 
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
+using File = System.IO.File;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;

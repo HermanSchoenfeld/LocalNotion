@@ -22,6 +22,12 @@ using Sphere10.Framework.Web.VisualRenderer;
 
 namespace LocalNotion.Core.Tests;
 
+// The Notion client and the renderer both name these types, and System.IO names a File, so the ones meant here are named.
+using Block = Sphere10.Framework.Web.Notion.V1.Block;
+using File = System.IO.File;
+using Link = Sphere10.Framework.Web.Notion.V1.Link;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
+
 [TestFixture]
 [Category("Characterization")]
 [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
@@ -29,8 +35,8 @@ namespace LocalNotion.Core.Tests;
 public class LegacyRenderingTests {
 	private string _fixtureRoot = null;
 	private LocalNotionRepository _repository;
-	private DocumentBlock _htmlModel = null;
-	private DocumentBlock _textModel = null;
+	private VisualPage _htmlModel = null;
+	private VisualPage _textModel = null;
 
 	/// <summary>
 	/// Creates a repository with one page that holds a block of every kind in the characterization, and projects the page for HTML and for plain text.

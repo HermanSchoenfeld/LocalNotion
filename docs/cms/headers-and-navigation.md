@@ -10,7 +10,7 @@ A header gives a page a visual introduction. Navigation helps visitors reach oth
 
 Start with a local header so you can experiment without changing unrelated pages. In the simple Studio example, create a **Header** row with **Root = Studio**, and leave the categories and Custom Slug blank. It belongs at `/studio`; the row's Item is an editor label rather than another address component.
 
-The installed header template treats **Toggle blocks as slides**. Put each slide's content inside its toggle. One slide makes a static-looking hero; two or more let you compare slideshow behavior. The renderer calls its default template `toggle_closed`; opening or collapsing the block in Notion's editor does not choose a different website template.
+The header treats **Toggle blocks as slides**. Put each slide's content inside its toggle. One slide makes a static-looking hero; two or more let you compare slideshow behavior. Local Notion turns the header's toggles into the slides of a carousel, which the header theme draws with its `slide` template; opening or collapsing the block in Notion's editor does not choose a different website template. The toggle's own text names the slide in Notion and is not shown.
 
 ## In Notion: build a simple hero
 
@@ -21,9 +21,7 @@ The installed header template treats **Toggle blocks as slides**. Put each slide
 5. Pull and preview the content page at that location.
 6. Check the image crop and text readability at desktop and narrow widths.
 
-The special background marker changes the image's role. The header script moves that image behind the caption and uses a cover-style fit, which can crop its edges. Keep important subjects away from the extreme edges, and use an ordinary body image when the whole picture must remain visible.
-
-An alternative `toggle_open` theme template has a missing include in the inspected installation. Ordinary Notion Toggle blocks use `toggle_closed`; changing their editor state does not activate that alternative. Start with the ordinary Toggle recipe and preview the result.
+The special background marker changes the image's role. The first image in the toggle captioned `{BACKGROUND}` becomes the slide's picture: the page draws it behind the slide's content with a cover-style fit, which can crop its edges, and the image no longer appears among the content. Keep important subjects away from the extreme edges, and use an ordinary body image when the whole picture must remain visible.
 
 ## Choose the header's scale and movement
 

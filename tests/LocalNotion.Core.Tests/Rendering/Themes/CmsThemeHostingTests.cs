@@ -21,6 +21,12 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
+// Local Notion's Notion page is nearer than the renderer's, so the renderer's is named here.
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
+
+// The renderer's file block shares the name of the file system's class.
+using File = System.IO.File;
+
 /// <summary>Covers where the pages of the website themes load their theme files from, and that none depends on a CDN when a site hosts them itself.</summary>
 [TestFixture]
 [Parallelizable(ParallelScope.Children)]
@@ -92,7 +98,7 @@ public class CmsThemeHostingTests {
 	[Test]
 	public void LocallyHostedPageLoadsOnlyEmittedThemeFiles([Values("cms", "cms_articles", "cms_gallery", "cms_library")] string theme, [Values] RenderMode mode) {
 		// Render an online page that hosts its own theme files.
-		var result = Render(new DocumentBlock { Title = "Hosted", Themes = [theme] }, mode);
+		var result = Render(new VisualPage { Title = "Hosted", Themes = [theme] }, mode);
 		var urls = ThemeUrls(result.Html);
 
 		// Each address is one of the emitted files.
@@ -226,7 +232,7 @@ public class CmsThemeHostingTests {
 		=> _catalog.CreateSession(themes, RenderEnvironment.Online, RenderMode.ReadOnly, BaseUrl, ThemeHosting.Local);
 
 	// Renders an online page that hosts its own theme files.
-	private HtmlRenderResult Render(DocumentBlock document, RenderMode mode = RenderMode.ReadOnly)
+	private HtmlRenderResult Render(VisualPage document, RenderMode mode = RenderMode.ReadOnly)
 		=> new HtmlRenderer(_catalog).Render(
 			document,
 			new RenderOptions { Environment = RenderEnvironment.Online, Mode = mode, AssetBaseUrl = BaseUrl, ThemeHosting = ThemeHosting.Local }

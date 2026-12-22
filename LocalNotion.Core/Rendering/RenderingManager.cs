@@ -17,6 +17,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Sphere10.Framework.Web.VisualRenderer;
+using File = System.IO.File;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
 using Sphere10.Framework;
 
 namespace LocalNotion.Core;
@@ -138,7 +140,7 @@ public class RenderingManager {
 		var directoryValue = Path.GetDirectoryName(destination);
 		var temporary = Path.GetTempFileName();
 		try {
-			DocumentBlock model = new NotionRenderModelBuilder(_sources, Logger).Build(resource.ID, directoryValue);
+			VisualPage model = new NotionRenderModelBuilder(_sources, Logger).Build(resource.ID, directoryValue);
 			var result = _html.Render(model, PageOptions(directoryValue, renderModeValue, model, resource.ID));
 			PublishAssets(result.Assets);
 			File.WriteAllText(temporary, ResolveOfflineAddresses(result.Html, directoryValue));
@@ -179,13 +181,13 @@ public class RenderingManager {
 			for (var index = 0; index < destinations.Length; index++) {
 				var directoryValue = Path.GetDirectoryName(destinations[index]);
 				Logger.Info($"Rendering CMS item '{Path.GetRelativePath(Repository.Paths.GetRepositoryPath(FileSystemPathType.Absolute), destinations[index])}'");
-				DocumentBlock document = new CmsRenderModelBuilder(cmsRepository, directoryValue, Logger, _sources)
+				PageBase document = new CmsRenderModelBuilder(cmsRepository, directoryValue, Logger, _sources)
 					.Build(item, index + 1, item.IsListing ? _cmsArticleListings[item.Slug] : null);
 				var result = _html.Render(document, PageOptions(directoryValue, RenderMode.ReadOnly, document, item.Slug));
 				PublishAssets(result.Assets);
 				var html = ResolveOfflineAddresses(result.Html, directoryValue);
 #if CleanHTML
-				if (document.RenderFrame && !result.SuppressFormatting)
+				if (document.Frame && !result.SuppressFormatting)
 					html = HtmlFormatting.Format(html);
 #endif
 				outputs.Add(new CmsOutput(destinations[index], html));
@@ -309,7 +311,7 @@ public class RenderingManager {
 	private string RenderLibraryIndex(CMSLocalNotionRepository cmsRepository, CMSItem item, string destination) {
 		// Render the hierarchy with the links that a page beside the file would have.
 		var directoryValue = Path.GetDirectoryName(destination);
-		DocumentBlock navigation = new CmsRenderModelBuilder(cmsRepository, directoryValue, Logger, _sources).BuildLibraryNavigation(item);
+		VisualPage navigation = new CmsRenderModelBuilder(cmsRepository, directoryValue, Logger, _sources).BuildLibraryNavigation(item);
 		var result = _html.Render(navigation, Options(directoryValue, RenderMode.ReadOnly));
 		PublishAssets(result.Assets);
 
@@ -371,7 +373,7 @@ public class RenderingManager {
 
 	// The options of a page, which begins with the comment that names what wrote it and ends with one that identifies the document it shows. The
 	// renderer leaves both out of a fragment.
-	private RenderOptions PageOptions(string directoryValue, RenderMode mode, DocumentBlock document, string fallbackID) {
+	private RenderOptions PageOptions(string directoryValue, RenderMode mode, PageBase document, string fallbackID) {
 		var options = Options(directoryValue, mode);
 		return options with {
 			DocumentHeader = Tools.Text.FormatEx(GeneratorComment),
@@ -380,15 +382,15 @@ public class RenderingManager {
 	}
 
 	// The Notion document of a page and when it was created and last edited, to the second when the page is for editing.
-	private static string DocumentComment(DocumentBlock document, string fallbackID, bool editable) {
+	private static string DocumentComment(PageBase document, string fallbackID, bool editable) {
 		var created = editable ? "yyyy-MM-dd HH:mm:ss.fff" : "yyyy-MM-dd HH:mm";
 		var edited = editable ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm";
 		return string.Join("\n",
 			"<!--",
 			"Document:",
-			"    ID: " + (document.Metadata.SourceId ?? fallbackID),
-			"    Created: " + document.CreatedTime?.ToString(created, CultureInfo.InvariantCulture),
-			"    Last Edited: " + document.UpdatedTime?.ToString(edited, CultureInfo.InvariantCulture),
+			"    ID: " + (document.SourceId ?? fallbackID),
+			"    Created: " + (document.Created == DateTimeOffset.MinValue ? "" : document.Created.ToString(created, CultureInfo.InvariantCulture)),
+			"    Last Edited: " + (document.Updated == DateTimeOffset.MinValue ? "" : document.Updated.ToString(edited, CultureInfo.InvariantCulture)),
 			"-->");
 	}
 

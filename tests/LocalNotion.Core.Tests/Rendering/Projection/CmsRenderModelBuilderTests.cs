@@ -17,6 +17,10 @@ using NUnit.Framework;
 using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
+using Sphere10.Framework.Forms;
+using Sphere10.Framework.Web.VisualRenderer.Forms;
+using File = System.IO.File;
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
 
 namespace LocalNotion.Core.Tests;
 
@@ -58,12 +62,9 @@ public class CmsRenderModelBuilderTests {
 		first.CMSProperties.Themes = selected ? ["header_small", "header_cover_contain", "table_scroll"] : ["header_small", "table_scroll"];
 		second.CMSProperties.Themes = ["header_small"];
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
-		var summaries = Templates(document).Where(block => block.Template is "articles_summary" or "articles_summary_alt").ToArray();
-		var firstFeature = (Sphere10.Framework.Web.VisualRenderer.TemplateBlock)summaries[0].Slots["feature"];
-		var secondFeature = (Sphere10.Framework.Web.VisualRenderer.TemplateBlock)summaries[1].Slots["feature"];
-		Assert.That(firstFeature.Themes, Is.EqualTo(selected ? new[] { "cms_articles", "header_cover_contain" } : Array.Empty<string>()));
-		Assert.That(secondFeature.Themes, Is.Empty, "Another article must retain its existing feature crop.");
-		Assert.That(summaries.SelectMany(summary => summary.Themes), Is.Empty, "The modifier is scoped to the feature widget.");
+		var summaries = Listing(document).Articles;
+		Assert.That(summaries[0].Themes, Is.EqualTo(selected ? new[] { "cms_articles", "header_cover_contain" } : Array.Empty<string>()));
+		Assert.That(summaries[1].Themes, Is.Empty, "Another article must retain its existing feature crop.");
 		Assert.That(document.Themes, Is.EqualTo(new[] { "cms_articles" }), "Collection framing remains independent of article page Themes.");
 		Assert.That(first.CMSProperties.Themes, Is.EqualTo(selected
 			? new[] { "header_small", "header_cover_contain", "table_scroll" }
@@ -81,6 +82,10 @@ public class CmsRenderModelBuilderTests {
 		var renderer = new HtmlRenderer(new ThemeCatalog(new ThemeOptions { ThemesDirectory = themesDirectory }));
 		var html = renderer.Render(document, new RenderOptions { Environment = RenderEnvironment.Online }).Html;
 		var parsed = new HtmlParser().ParseDocument(html);
+		// The renderer composes the summaries of the listing, so the scope of the modifier is read from the templates that it draws.
+		Assert.That(Composed(document, catalog: new ThemeCatalog(new ThemeOptions { ThemesDirectory = themesDirectory }))
+			.Where(block => block.Name is "articles_summary" or "articles_summary_alt").SelectMany(summary => summary.Themes), Is.Empty,
+			"The modifier is scoped to the feature widget.");
 		Assert.That(parsed.QuerySelectorAll("[data-test-feature-fit=contain]"), Has.Length.EqualTo(selected ? 1 : 0));
 		Assert.That(parsed.QuerySelectorAll(".article-summary"), Has.Length.EqualTo(2));
 		if (!selected)
@@ -120,14 +125,14 @@ public class CmsRenderModelBuilderTests {
 		_repository.Objects.Create(setting);
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = internalId, Children = [new() { ObjectID = setting.Id }] });
 		item.InternalID = internalId;
-		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
+		var document = (VisualPage)new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
 		Assert.That(document.Themes, Is.EqualTo(nativeChild
 			? new[] { "cms", "h3_typed", "h3_color_aux" }
 			: new[] { "cms" }));
 		Assert.That(document.HideEmbeddedPages, Is.True);
-		Assert.That(document.RenderFrame, Is.True, "A hidden reference must not hide the independently rendered child document.");
-		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.ParagraphBlock>().Count(), Is.EqualTo(1));
-		Assert.That(document.Tokens["embedded_page_themes"], Is.EqualTo("h3_typed, h3_color_aux, h3_typed,,"), "Source settings remain intact.");
+		Assert.That(document.Frame, Is.True, "A hidden reference must not hide the independently rendered child document.");
+		Assert.That(document.Children.OfType<Sphere10.Framework.Web.VisualRenderer.Paragraph>().Count(), Is.EqualTo(1));
+		Assert.That(Token(document, "embedded_page_themes"), Is.EqualTo("h3_typed, h3_color_aux, h3_typed,,"), "Source settings remain intact.");
 	}
 
 	/// <summary>
@@ -157,7 +162,7 @@ public class CmsRenderModelBuilderTests {
 		var secondDocument = builder.Build(secondItem);
 		Assert.That(firstDocument.Themes, Is.EqualTo(nativeChild ? new[] { "cms", "link_button" } : new[] { "cms" }));
 		Assert.That(secondDocument.Themes, Is.EqualTo(new[] { "cms" }), "Sharing an Internal source must not share another child's scoped Theme selection.");
-		Assert.That(firstDocument.Tokens[caption], Is.EqualTo("link_button, link_button,,"), "The authored setting remains intact.");
+		Assert.That(Token(firstDocument, caption), Is.EqualTo("link_button, link_button,,"), "The authored setting remains intact.");
 	}
 
 	[Test]
@@ -174,7 +179,7 @@ public class CmsRenderModelBuilderTests {
 		SetInternal(item, ("embedded_page_themes", "h3_typed,h3_color_aux,h3_typed"), (caption, "h3_color_aux, link_button, h3_typed,,link_button"));
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
 		Assert.That(document.Themes, Is.EqualTo(new[] { "cms", "h2_color_primary", "h3_typed", "h3_color_aux", "link_button" }));
-		Assert.That(document.Tokens[caption], Is.EqualTo("h3_color_aux, link_button, h3_typed,,link_button"));
+		Assert.That(Token(document, caption), Is.EqualTo("h3_color_aux, link_button, h3_typed,,link_button"));
 	}
 
 	/// <summary>The forms of a page post to the forms service that the website's Internal page names, with its captcha site key.</summary>
@@ -199,7 +204,7 @@ public class CmsRenderModelBuilderTests {
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
 
 		// The form posts to the service, and the page carries the key for the captcha.
-		var block = Descendants(document).OfType<FormBlock>().Single();
+		var block = Descendants(document).OfType<FormView>().Single();
 		Assert.That(block.Action, Is.EqualTo("https://forms.example.test/api/forms/v1/contact/submissions"));
 		Assert.That(block.CaptchaSiteKey, Is.EqualTo("site-key"));
 	}
@@ -223,12 +228,12 @@ public class CmsRenderModelBuilderTests {
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = source.Id });
 		item.ItemType = CMSItemType.SectionedPage;
 		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
-		var section = (DocumentBlock)document.Children.Single();
+		var section = ((SectionedPage)document).Sections.Single();
 		Assert.That(section.HideEmbeddedPages, Is.EqualTo(hidesEmbeddedPages));
 		Assert.That(section.Themes, Does.Not.Contain(Constants.TagHideEmbeddedPages));
 		Assert.That(section.Themes, Does.Contain("cms_section"));
-		Assert.That(section.RenderFrame, Is.False);
-		Assert.That(document.RenderFrame, Is.True);
+		Assert.That(section, Is.InstanceOf<PagePart>(), "A section is a part of its page, which has no frame of its own.");
+		Assert.That(document.Frame, Is.True);
 	}
 
 	/// <summary>A theme that is named like the tag that hides embedded pages stays a theme of the page and hides nothing.</summary>
@@ -244,7 +249,7 @@ public class CmsRenderModelBuilderTests {
 		page.CMSProperties.Tags = [];
 		_repository.Objects.Create(new Page { Id = page.ID });
 		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID });
-		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
+		var document = (VisualPage)new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
 		Assert.That(document.HideEmbeddedPages, Is.False, "A Theme name must not be interpreted as a behavior Tag; old selections need explicit CMS migration.");
 		Assert.That(document.Themes, Does.Contain(themeName), "Projection preserves authored Theme names without silently moving them between fields.");
 	}
@@ -255,10 +260,10 @@ public class CmsRenderModelBuilderTests {
 		[Values("/", "https://example.test/content/")] string baseUrl
 	) {
 		var document = await CreateDocument(LocalNotionMode.Online, baseUrl);
-		var template = Templates(document).Single(block => block.Template == templateName);
+		var (slug, url) = Destination(document, templateName);
 		var expectedSlug = ExpectedSlug(templateName);
-		Assert.That(template.Tokens["slug"], Is.EqualTo(expectedSlug), "Legacy themes prepend '/' to this slug.");
-		Assert.That(template.Tokens["url"], Is.EqualTo(baseUrl.TrimEnd('/') + "/" + expectedSlug), "Resolved URLs retain the configured hosting prefix.");
+		Assert.That(slug, Is.EqualTo(expectedSlug), "Legacy themes prepend '/' to this slug.");
+		Assert.That(url, Is.EqualTo(baseUrl.TrimEnd('/') + "/" + expectedSlug), "Resolved URLs retain the configured hosting prefix.");
 	}
 
 	/// <summary>
@@ -272,7 +277,7 @@ public class CmsRenderModelBuilderTests {
 	) {
 		// One article template of the listing is rendered alone, with an override from a themes folder of the test.
 		var document = await CreateDocument(LocalNotionMode.Online, baseUrl);
-		var template = Templates(document).Single(block => block.Template == templateName);
+		var template = Composed(document).Single(block => block.Name == templateName);
 		var themesDirectory = Path.Combine(_fixtureRoot, "overrides");
 		var themeDirectory = Path.Combine(themesDirectory, "cms_articles");
 		Directory.CreateDirectory(themeDirectory);
@@ -310,10 +315,10 @@ public class CmsRenderModelBuilderTests {
 	public async Task EmbeddedArticleTemplatesUseResolvedUrls(string templateName, LocalNotionMode mode, string baseUrl, string expectedUrl) {
 		// The template is rendered alone, for the environment that matches the mode of the repository.
 		var document = await CreateDocument(mode, baseUrl);
-		var template = Templates(document).Single(block => block.Template == templateName);
 		var options = new RenderOptions {
 			Environment = mode == LocalNotionMode.Online ? RenderEnvironment.Online : RenderEnvironment.Offline
 		};
+		var template = Composed(document, options).Single(block => block.Name == templateName);
 		var html = new HtmlRenderer().Render(Fragment(template), options).Html;
 		var links = new HtmlParser().ParseDocument(html).QuerySelectorAll("a[href]");
 		Assert.That(links, Has.Length.EqualTo(1));
@@ -321,7 +326,7 @@ public class CmsRenderModelBuilderTests {
 	}
 
 	/// <summary>Creates a website of two articles with its listing pages, and projects the listing at "docs", which gets the author given.</summary>
-	private async Task<DocumentBlock> CreateDocument(LocalNotionMode mode, string baseUrl, string author = null) {
+	private async Task<PageBase> CreateDocument(LocalNotionMode mode, string baseUrl, string author = null) {
 		// The database of the website comes first, then the articles and the pages that the website publishes.
 		var databaseId = Guid.NewGuid().ToString();
 		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.CreateNew(
@@ -386,40 +391,65 @@ public class CmsRenderModelBuilderTests {
 	}
 
 	/// <summary>Wraps a template in a document of the articles theme without a frame or a page header, so that the template can be rendered alone.</summary>
-	private static DocumentBlock Fragment(Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) => new() {
-		RenderFrame = false, ShowPageHeader = false, Themes = ["cms_articles"], Children = [template]
+	private static VisualPage Fragment(Template template) => new() {
+		Frame = false, ShowTitle = false, Themes = ["cms_articles"], Children = [template]
 	};
 
 	private static RichTextText Run(string text) => new() { Text = new() { Content = text }, PlainText = text };
 
-	/// <summary>Lists a node and every node beneath it, in documents, containers and columns.</summary>
-	private static IEnumerable<VisualNode> Descendants(VisualNode node) {
+	/// <summary>The value of a token of a page.</summary>
+	private static string Token(PageBase page, string name) => page.Tokens.Single(token => token.Name == name).Value;
+
+	/// <summary>The listing of articles that the builder projects for a listing item.</summary>
+	private static ArticlesPage Listing(PageBase page) {
+		Assert.That(page, Is.InstanceOf<ArticlesPage>());
+		return (ArticlesPage)page;
+	}
+
+	/// <summary>The slug and the address of the category or the summary of a listing that an article template draws.</summary>
+	private static (string Slug, string Url) Destination(PageBase page, string templateName) {
+		// Each of the listing's categories, from its root down, and each of its summaries is drawn by one of the templates.
+		var listing = Listing(page);
+		var categories = Categories(new[] { listing.Root }.Concat(listing.Categories)).ToArray();
+		return templateName switch {
+			"articles_category" => categories.Where(category => !category.Current).Select(category => (category.Slug, category.Url)).Single(),
+			"articles_category_active" => categories.Where(category => category.Current).Select(category => (category.Slug, category.Url)).Single(),
+			"articles_summary" => listing.Articles.Where(summary => !summary.Alternate).Select(summary => (summary.Slug, summary.Url)).Single(),
+			"articles_summary_alt" => listing.Articles.Where(summary => summary.Alternate).Select(summary => (summary.Slug, summary.Url)).Single(),
+			_ => throw new ArgumentOutOfRangeException(nameof(templateName))
+		};
+
+		static IEnumerable<Category> Categories(IEnumerable<Category> categories)
+			=> categories.SelectMany(category => Categories(category.Children).Prepend(category));
+	}
+
+	/// <summary>Lists a node and every node beneath it, in pages and containers.</summary>
+	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.Node> Descendants(Sphere10.Framework.Web.VisualRenderer.Node node) {
 		yield return node;
 		var children = node switch {
-			DocumentBlock document => document.Children,
-			ContainerVisual container => container.Children,
-			Sphere10.Framework.Web.VisualRenderer.ColumnListBlock columns => columns.Columns,
+			VisualPage page => page.Children,
+			Container container => container.Children,
 			_ => []
 		};
 		foreach (var descendant in children.SelectMany(Descendants))
 			yield return descendant;
 	}
 
-	/// <summary>Lists every template of a node, including those in the slots of a template and those among the children of a document or a group.</summary>
-	private static IEnumerable<Sphere10.Framework.Web.VisualRenderer.TemplateBlock> Templates(VisualNode node) {
-		// A template comes before the templates in its slots, and the children of a document or a group follow.
-		if (node is Sphere10.Framework.Web.VisualRenderer.TemplateBlock template) {
-			yield return template;
-			foreach (var nested in template.Slots.Values.SelectMany(Templates))
-				yield return nested;
+	/// <summary>Every template that the renderer composes and draws for a page, in the order in which it draws them.</summary>
+	private static Template[] Composed(PageBase page, RenderOptions options = null, ThemeCatalog catalog = null) {
+		var renderer = new TemplateRecorder(catalog);
+		renderer.Render(page, options ?? new RenderOptions { Environment = RenderEnvironment.Online });
+		return renderer.Templates.ToArray();
+	}
+
+	/// <summary>A renderer that records the templates that it draws.</summary>
+	private sealed class TemplateRecorder(ThemeCatalog catalog) : HtmlRenderer(catalog) {
+		public List<Template> Templates { get; } = [];
+
+		protected override string Render(Template template) {
+			Templates.Add(template);
+			return base.Render(template);
 		}
-		var children = node switch {
-			DocumentBlock document => document.Children,
-			GroupBlock group => group.Children,
-			_ => Array.Empty<VisualNode>()
-		};
-		foreach (var nested in children.SelectMany(Templates))
-			yield return nested;
 	}
 
 	private static string ExpectedSlug(string templateName) => templateName switch {

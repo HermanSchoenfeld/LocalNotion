@@ -10,6 +10,8 @@ using System;
 using Microsoft.Extensions.DependencyInjection;
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
+using Sphere10.Framework.Forms;
+using Sphere10.Framework.Web.VisualRenderer.Forms;
 
 namespace LocalNotion.Core;
 

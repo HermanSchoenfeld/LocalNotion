@@ -21,8 +21,11 @@ namespace LocalNotion.Core.Tests;
 // Local Notion's own RenderMode is nearer than the renderer's, so the renderer's is named here.
 using RenderMode = Sphere10.Framework.Web.VisualRenderer.RenderMode;
 
-// Local Notion's Notion blocks of these names are nearer than the renderer's, so the renderer's are named here.
-using TemplateBlock = Sphere10.Framework.Web.VisualRenderer.TemplateBlock;
+// Local Notion's Notion page and node are nearer than the renderer's, so the renderer's are named here, and its raw HTML block is named apart
+// from the HTML namespaces.
+using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
+using VisualNode = Sphere10.Framework.Web.VisualRenderer.Node;
+using RawHtml = Sphere10.Framework.Web.VisualRenderer.Html;
 
 /// <summary>The stock <c>cms_library</c> theme, which frames a page or a listing with the hierarchy of its library.</summary>
 [TestFixture]
@@ -48,12 +51,12 @@ public class LibraryRenderingTests {
 	[Test]
 	public void ArticleSummariesStandInsideAListingWithTheirOwnStylesheet() {
 		// The host themes the component with the article theme inside a frame of the library theme.
-		var summaries = Widget("articles_summaries", new Dictionary<string, string> { ["total_count"] = "1" }, new Dictionary<string, VisualNode> {
-			["summaries"] = new RawHtmlBlock { Html = "<article data-fixture-summary></article>" },
-			["pagination"] = new RawHtmlBlock { Html = "<nav data-fixture-pages></nav>" }
+		var summaries = Widget("articles_summaries", new Dictionary<string, string> { ["total_count"] = "1" }, new Dictionary<string, Block> {
+			["summaries"] = new RawHtml { Markup = "<article data-fixture-summary></article>" },
+			["pagination"] = new RawHtml { Markup = "<nav data-fixture-pages></nav>" }
 		}) with { Themes = ["cms_articles"] };
-		var frame = Widget("library_listing", FrameTokens(Library), new Dictionary<string, VisualNode> {
-			["navigation"] = Navigation(), ["header"] = new GroupBlock(), ["summaries"] = summaries, ["index"] = new GroupBlock()
+		var frame = Widget("library_listing", FrameTokens(Library), new Dictionary<string, Block> {
+			["navigation"] = Navigation(), ["header"] = new Group(), ["summaries"] = summaries, ["index"] = new Group()
 		});
 		var result = new HtmlRenderer().RenderSnippet(frame, new RenderOptions { Themes = ["cms_library"], Environment = RenderEnvironment.Offline });
 		var page = new HtmlParser().ParseDocument(result.Html).QuerySelector(".ln-library-page");
@@ -69,17 +72,19 @@ public class LibraryRenderingTests {
 	/// <summary>A page stands in the middle of the frame, between the topic list and an empty "On this page" that the script fills.</summary>
 	[Test]
 	public void ArticleFrameHoldsThePageBetweenTheTopicListAndTheRail() {
-		// Render a page of the topic Setup with the way to it.
-		var frame = Widget("library_article", FrameTokens(Library + "/setup/install"), new Dictionary<string, VisualNode> {
+		// Render a page of the topic Setup with the way to it. A page is not a block, so its slot holds a place that the renderer fills with it.
+		var article = new Group();
+		var frame = Widget("library_article", FrameTokens(Library + "/setup/install"), new Dictionary<string, Block> {
 			["navigation"] = Navigation(Topic("Setup", Library + "/setup", "", " ln-library-open ln-library-on-path",
 				Entry("Install", Library + "/setup/install", current: true))),
-			["article"] = new DocumentBlock {
-				Title = "Install", RenderFrame = false, Themes = ["cms"],
-				Children = [new HeadingBlock { Level = 1, Text = [new TextInline { Text = "Before you start" }] }]
-			},
+			["article"] = article,
 			["index"] = Widget("library_index", new Dictionary<string, string> { ["url"] = "/cms/manual_library.js" })
 		});
-		var result = new HtmlRenderer().RenderSnippet(frame, new RenderOptions { Themes = ["cms_library"] });
+		var page = new VisualPage {
+			Title = "Install", Frame = false, Themes = ["cms"],
+			Children = [new Heading { Level = 1, Content = ["Before you start"] }]
+		};
+		var result = new ArticleFrameRenderer(article, page).RenderSnippet(frame, new RenderOptions { Themes = ["cms_library"] });
 		var library = new HtmlParser().ParseDocument(result.Html).QuerySelector("section.ln-library.ln-library-article");
 
 		// The frame names its library and the place it shows, for the script.
@@ -119,13 +124,13 @@ public class LibraryRenderingTests {
 	[Test]
 	public void ListingFrameShowsTheHeaderAndSummariesWithoutARail() {
 		// Render the listing of a topic that names its own topics with their counts.
-		var frame = Widget("library_listing", FrameTokens(Library + "/setup"), new Dictionary<string, VisualNode> {
+		var frame = Widget("library_listing", FrameTokens(Library + "/setup"), new Dictionary<string, Block> {
 			["navigation"] = Navigation(Topic("Setup", Library + "/setup", "2", " ln-library-open ln-library-on-path ln-library-current",
-				Topic("Windows & Linux", Library + "/setup/windows-linux", "1", "", new GroupBlock()))),
+				Topic("Windows & Linux", Library + "/setup/windows-linux", "1", "", new Group()))),
 			["header"] = Widget("library_header", new Dictionary<string, string> { ["library_heading"] = "Setup", ["library_lead"] = "2 articles in 1 topic" },
-				new Dictionary<string, VisualNode> { ["breadcrumb"] = new RawHtmlBlock { Html = "<nav data-fixture-way></nav>" } }),
-			["summaries"] = new RawHtmlBlock { Html = "<div data-fixture-summaries></div>" },
-			["index"] = new GroupBlock()
+				new Dictionary<string, Block> { ["breadcrumb"] = new RawHtml { Markup = "<nav data-fixture-way></nav>" } }),
+			["summaries"] = new RawHtml { Markup = "<div data-fixture-summaries></div>" },
+			["index"] = new Group()
 		});
 		var result = new HtmlRenderer().RenderSnippet(frame, new RenderOptions { Themes = ["cms_library"] });
 		var library = new HtmlParser().ParseDocument(result.Html).QuerySelector("section.ln-library.ln-library-listing");
@@ -161,7 +166,7 @@ public class LibraryRenderingTests {
 		var book = Widget("library_book", new Dictionary<string, string> {
 			["slug"] = (Library + "/setup/install").TrimStart('/'), ["url"] = Library + "/setup/install", ["title"] = "Install & Update",
 			["state"] = " ln-library-open ln-library-on-path", ["expanded"] = "true", ["current"] = "false"
-		}, new Dictionary<string, VisualNode> { ["children"] = Entry("On Windows", Library + "/setup/install/on-windows", current: true) });
+		}, new Dictionary<string, Block> { ["children"] = Entry("On Windows", Library + "/setup/install/on-windows", current: true) });
 		var result = new HtmlRenderer().RenderSnippet(Navigation(Topic("Setup", Library + "/setup", "", " ln-library-open ln-library-on-path", book)),
 			new RenderOptions { Themes = ["cms_library"] });
 		var tree = new HtmlParser().ParseDocument(result.Html);
@@ -225,24 +230,29 @@ public class LibraryRenderingTests {
 		["library_title"] = "Manual"
 	};
 
-	private static TemplateBlock Navigation(params VisualNode[] entries) => Widget("library_navigation", new Dictionary<string, string> {
+	private static Template Navigation(params Block[] entries) => Widget("library_navigation", new Dictionary<string, string> {
 		["slug"] = Library.TrimStart('/'), ["url"] = Library, ["title"] = "Manual", ["current"] = "false"
-	}, new Dictionary<string, VisualNode> { ["entries"] = new GroupBlock { Children = entries } });
+	}, new Dictionary<string, Block> { ["entries"] = new Group { Children = entries } });
 
-	private static TemplateBlock Topic(string title, string url, string count, string state, VisualNode children)
+	private static Template Topic(string title, string url, string count, string state, Block children)
 		=> Widget("library_topic", new Dictionary<string, string> {
 		["slug"] = url.TrimStart('/'), ["url"] = url, ["title"] = title, ["count"] = count, ["state"] = state, ["expanded"] = "false",
 		["current"] = state.Contains("ln-library-current", StringComparison.Ordinal) ? "page" : "false"
-	}, new Dictionary<string, VisualNode> { ["children"] = children });
+	}, new Dictionary<string, Block> { ["children"] = children });
 
-	private static TemplateBlock Entry(string title, string url, bool current = false) => Widget("library_entry", new Dictionary<string, string> {
+	private static Template Entry(string title, string url, bool current = false) => Widget("library_entry", new Dictionary<string, string> {
 		["slug"] = url.TrimStart('/'), ["url"] = url, ["title"] = title, ["current"] = current ? "page" : "false"
 	});
 
 	// A template with encoded scalar values, as a host supplies them.
-	private static TemplateBlock Widget(string template, Dictionary<string, string> tokens = null, Dictionary<string, VisualNode> slots = null) => new() {
-		Template = template,
-		Tokens = (tokens ?? new()).ToDictionary(token => token.Key, token => WebUtility.HtmlEncode(token.Value)),
-		Slots = slots ?? new()
+	private static Template Widget(string template, Dictionary<string, string> tokens = null, Dictionary<string, Block> slots = null) => new() {
+		Name = template,
+		Tokens = (tokens ?? new()).Select(token => new Token { Name = token.Key, Value = WebUtility.HtmlEncode(token.Value) }).ToArray(),
+		Slots = (slots ?? new()).Select(slot => new Slot { Name = slot.Key, Children = [slot.Value] }).ToArray()
 	};
+
+	// A renderer that draws a page where a frame holds its place, as the renderer draws the page of a library inside the library's frame.
+	private sealed class ArticleFrameRenderer(Group place, VisualPage article) : HtmlRenderer {
+		protected override string Render(Group group) => ReferenceEquals(group, place) ? Render((VisualNode)article) : base.Render(group);
+	}
 }

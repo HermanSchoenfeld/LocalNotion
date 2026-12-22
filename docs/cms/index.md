@@ -331,7 +331,7 @@ Use `image_framed` or `image_shadow` when that treatment suits the picture. Choo
 
 A Header is separate framing. In the compatible carousel template, each native Toggle supplies a slide containing its heading, copy, action and images. Add several genuinely different slides when a rotating banner is intended.
 
-An Image captioned exactly `{BACKGROUND}` is treated as the slide background. Use it when cropping is appropriate. Foreground artwork is a separate image and can retain its natural dimensions. Keep any intended overlay or contrast layer as part of the theme's design rather than removing it while replacing artwork.
+The first Image in a slide captioned exactly `{BACKGROUND}` is the slide background. Use it when cropping is appropriate. Foreground artwork is a separate image and can retain its natural dimensions. Keep any intended overlay or contrast layer as part of the theme's design rather than removing it while replacing artwork.
 
 Header size, fade, controls and particle treatments depend on their actual templates and scripts. Check the active slide, Next/Previous controls, readable overlay and narrow layout. A still picture does not prove a carousel cycles. The Toggle's expanded state in Notion is not a reliable way to choose a different renderer template.
 
@@ -361,7 +361,7 @@ Match the containing Section to the form's surface. A theme outside a third-part
 
 ### Keep Typed Text Secondary to the Title
 
-Use a short typed Heading 2 or Heading 3 for a capability line when the selected theme supports it. Separate phrases with a vertical bar, for example `Design the System|Build the Product|Operate the Service`. Keep the main title and navigation stable.
+Use a short typed Heading 2 or Heading 3 for a capability line when the selected theme supports it. Separate phrases with a vertical bar, for example `Design the System|Build the Product|Operate the Service`. Local Notion reads each phrase separately with its own formatting, so a bold word that spans a bar is bold on both sides. Keep the main title and navigation stable.
 
 The typing library and compatible template must both be present. Preserve readable text when motion is reduced or the script is unavailable. Check the actual theme definition before combining typing with shadows or other heading replacements.
 
@@ -861,7 +861,7 @@ First enable the shadow on the intended image, callout, button or heading; then 
 | `shadow_none` | **Page or Section.** Chooses no shared shadow strength. Needs a shadow-enabled image, callout, button or heading; fixed Gallery/badge shadows are separate. |
 
 ### B.12 Headers and Slideshows
-Select these on a Header row resolved by the content page. Native Notion Toggles supply slides; their children contain the heading, copy and image. The renderer selects its default slide template regardless of the Toggle's expanded/collapsed state in the editor. An image captioned exactly `{BACKGROUND}` becomes a cover-style slide background. The alternative `toggle_open` template has a missing include in the inspected legacy installation; changing the editor state does not select it. Percentage heights depend on the containing layout.
+Select these on a Header row resolved by the content page. Native Notion Toggles supply slides; their children contain the heading, copy and image. Local Notion makes each Toggle a slide, drawn by the header theme's `slide` template regardless of the Toggle's expanded/collapsed state in the editor. The first image captioned exactly `{BACKGROUND}` becomes a cover-style slide background and leaves the slide's content. Percentage heights depend on the containing layout.
 
 | Theme | Intended result and required content |
 | --- | --- |
