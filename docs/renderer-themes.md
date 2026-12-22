@@ -100,7 +100,7 @@ an `/articles` prefix, a fixed segment depth or a site-specific domain, and must
 not derive article destinations from pagination links.
 
 The optional `pagination` slot on `articles` accepts an `articles_pagination`
-`TemplateBlock`. Its `links` slot contains `articles_page_link` blocks with
+`Template`. Its `links` slot contains `articles_page_link` blocks with
 prepared `url` and `label` tokens, an `articles_page_active` block with `label`
 for the current page, and optional `articles_page_gap` blocks for omitted ranges.
 Page links are native anchors; the active page and gaps are noninteractive
@@ -123,7 +123,7 @@ summary-only output; the stock configuration defaults the optional slot and its
 range tokens to empty. An incomplete wrapper with no total is hidden rather
 than presenting a dangling count.
 
-`TemplateBlock` scalar tokens remain trusted output strings. Encode ordinary
+`Template` scalar tokens remain trusted output strings. Encode ordinary
 labels and URL attributes before supplying them, as with the other article
 templates. Pagination uses native links and the article theme's shared stylesheet
 for its compact, wrapping controls and single-page state. The CMS loading frame and loading-circle assets
@@ -156,30 +156,23 @@ article stylesheet itself, and so needs nothing from the theme around it.
 `library_sidebar.inc` is the part of both frames that holds the search box and the `navigation` slot. `current` is `page` for the place that the
 document shows and `false` for every other, as the value of `aria-current`. `state` is a list of the classes `ln-library-open`,
 `ln-library-on-path` and `ln-library-current`, each with a leading space, and `expanded` is `true` or `false`. `article` takes the page as a
-`DocumentBlock` whose `RenderFrame` is false, with its own Themes.
+`Page` whose `Frame` is false, with its own Themes.
 
 `library_book` is for a page with pages of its own inside it, such as the chapters of an article. Its element has the classes of a topic and of
 an entry. The script therefore opens and closes it like a topic and marks it on the way to a page inside it, and it keeps its place as a page
 in the order of previous and next, before the pages in its `children` slot. It has no count.
 
 ```csharp
-var page = new DocumentBlock {
+var page = new LibraryPage {
 	Title = "Install on Windows",
 	Themes = ["cms_library"],
-	ShowPageHeader = false,
-	Children = [
-		new TemplateBlock {
-			Template = "library_article",
-			Tokens = new Dictionary<string, string> {
-				["library_key"] = "docs", ["library_current"] = "docs/setup/install-on-windows", ["library_url"] = "/docs", ["library_title"] = "Docs"
-			},
-			Slots = new Dictionary<string, VisualNode> {
-				["navigation"] = navigation,
-				["article"] = article with { RenderFrame = false },
-				["index"] = new TemplateBlock { Template = "library_index", Tokens = new Dictionary<string, string> { ["url"] = "/cms/docs_library.js" } }
-			}
-		}
-	]
+	Library = "docs",
+	Current = "docs/setup/install-on-windows",
+	LibraryUrl = "/docs",
+	LibraryTitle = "Docs",
+	Navigation = navigation,
+	IndexUrl = "/cms/docs_library.js",
+	Article = article with { Frame = false }
 };
 ```
 
@@ -265,7 +258,7 @@ Select `@HideEmbeddedPages` in the CMS **Tags** field on the containing document
 
 Child Pages are still synchronized, published and independently addressable. Their heading links, authored paragraph links, inline mentions and explicit Link to Page blocks remain intact. This does not hide a whole Section or replace publication/access controls. Native child Pages inherit their parent's Tags through the existing CMS metadata policy, so a child may receive the behavior through its own projected metadata without suppressing its body.
 
-LocalNotion marks only native Page/ChildPage references as `ReferenceBlock.IsEmbeddedPage` and sets `DocumentBlock.HideEmbeddedPages` from **Tags only**. HTML suppresses those automatic references in the nearest owning document; nested documents have their own flag. Plain-text output is unchanged. Visible embedded references retain the normal `embedded_page.html` presentation hook, which custom Themes may style.
+LocalNotion marks only native Page/ChildPage references as `ReferenceBlock.Embedded` and sets `Page.HideEmbeddedPages` from **Tags only**. HTML suppresses those automatic references in the nearest owning document; nested documents have their own flag. Plain-text output is unchanged. Visible embedded references retain the normal `embedded_page.html` presentation hook, which custom Themes may style.
 
 Earlier development builds used `hide_embedded_pages` as a Tag and also mistakenly offered it as a Theme. Rename the existing Tags option and its selections to `@HideEmbeddedPages`, including any interim unprefixed `HideEmbeddedPages` spelling. Neither older spelling is a runtime alias. Move any old `hide_embedded_pages` Theme selections to that canonical Tag explicitly, preserving other selections, then remove the old option from the Themes schema and retire the obsolete suppression Theme files. The old spelling is not a runtime alias, and Tags are not interpreted as Themes. An extracted old Theme override is not removed by installing a new renderer.
 
