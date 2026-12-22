@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.9.0
 
 - Build on the Framework 3.2.8 packages.
 - Read Notion through `Sphere10.Framework.Web.Notion`, the Notion client of Sphere10 Framework, in place of the client that was vendored in `Notion.Client`. The commands, their options and what they store are unchanged.
