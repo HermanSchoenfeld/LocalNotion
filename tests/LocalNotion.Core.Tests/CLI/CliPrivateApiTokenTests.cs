@@ -18,12 +18,14 @@ using Sphere10.Framework;
 namespace LocalNotion.Core.Tests;
 
 /// <summary>
-/// The token of Notion's private API, the <c>token_v2</c> cookie of a Notion user. A repository keeps it when init is given one, and a pull
-/// takes it from its line, else from the file that <c>NOTION_TOKEN_V2_FILE</c> names, else from the repository. It is never written out.
+/// The token of Notion's private API, the <c>token_v2</c> cookie of a Notion user. The user's secrets keep it when init is given one, and a pull
+/// takes it from its line, else from the file that <c>NOTION_TOKEN_V2_FILE</c> names, else from the user's secrets, else from the registry of
+/// an earlier release. It is never written out.
 /// </summary>
 [TestFixture]
 [Category("Integration")]
 [NonParallelizable]
+[EmptyUserSecrets]
 public class CliPrivateApiTokenTests {
 	private const string TokenFileVariable = "NOTION_TOKEN_V2_FILE";
 	private string _root;
@@ -53,18 +55,29 @@ public class CliPrivateApiTokenTests {
 		Directory.Delete(_root, true);
 	}
 
-	/// <summary>Init keeps the token in the registry beside the API key, and a reopened repository gives it back.</summary>
+	/// <summary>Init keeps the token and the API key in the user's secrets and neither in the registry, which Git may publish.</summary>
 	[Test]
-	public async Task InitKeepsTheTokenInTheRegistry() {
-		// A repository created with both secrets.
+	public async Task InitKeepsTheCredentialsInTheUserSecrets() {
+		// A repository created with both credentials.
 		var (exitCode, output) = await Init("--key", "synthetic-key", "--token-v2", "synthetic-token-v2");
 		Assert.That(exitCode, Is.EqualTo(Constants.ERRORCODE_OK), output);
 
-		// The registry holds the token under its own name, and the command did not write it out.
-		Assert.That((string)ReadRegistry()["notion_token_v2"], Is.EqualTo("synthetic-token-v2"));
-		Assert.That(output, Does.Not.Contain("synthetic-token-v2"));
-		using var repository = await LocalNotionRepository.Open(_repositoryFolder);
-		Assert.That(repository.DefaultNotionTokenV2, Is.EqualTo("synthetic-token-v2"));
+		// The user's secrets hold both under their own names, the registry mentions neither, and the command wrote neither out.
+		Assert.That(Program.UserSecrets.Get("notion_token_v2"), Is.EqualTo("synthetic-token-v2"));
+		Assert.That(Program.UserSecrets.Get("notion_api_key"), Is.EqualTo("synthetic-key"));
+		Assert.That(ReadRegistry().ContainsKey("notion_token_v2"), Is.False);
+		Assert.That(ReadRegistry().ContainsKey("notion_api_key"), Is.False);
+		Assert.That(output, Does.Not.Contain("synthetic-token-v2").And.Not.Contain("synthetic-key"));
+	}
+
+	/// <summary>Init with another API key than the user's secrets hold replaces it, for every repository, and says so.</summary>
+	[Test]
+	public async Task InitWithAnotherKeyReplacesTheOneTheSecretsHold() {
+		Program.UserSecrets.Set("notion_api_key", "earlier-key");
+		var (exitCode, output) = await Init("--key", "synthetic-key", "--token-v2", "synthetic-token-v2");
+		Assert.That(exitCode, Is.EqualTo(Constants.ERRORCODE_OK), output);
+		Assert.That(Program.UserSecrets.Get("notion_api_key"), Is.EqualTo("synthetic-key"));
+		Assert.That(output, Does.Contain("replaces the one your user secrets held").And.Not.Contain("earlier-key"));
 	}
 
 	/// <summary>A repository created without a token, or with a blank one, has none, and its registry does not mention one.</summary>
@@ -75,6 +88,7 @@ public class CliPrivateApiTokenTests {
 		var (exitCode, output) = await Init(blankToken is null ? ["--key", "synthetic-key"] : ["--key", "synthetic-key", "--token-v2", blankToken]);
 		Assert.That(exitCode, Is.EqualTo(Constants.ERRORCODE_OK), output);
 		Assert.That(ReadRegistry().ContainsKey("notion_token_v2"), Is.False);
+		Assert.That(Program.UserSecrets.Contains("notion_token_v2"), Is.False);
 		using var repository = await LocalNotionRepository.Open(_repositoryFolder);
 		Assert.That(repository.DefaultNotionTokenV2, Is.Null);
 	}
@@ -114,12 +128,13 @@ public class CliPrivateApiTokenTests {
 		Assert.That(output, Does.Not.Contain("No token_v2 was supplied"));
 		Assert.That(console.Questions, Is.Zero);
 
-		// A token of the file stays in the file, and one of the line is kept.
-		Assert.That((string)ReadRegistry()["notion_token_v2"], Is.EqualTo(onTheLine ? "line-token" : null));
+		// A token of the file stays in the file, and one of the line is kept in the user's secrets.
+		Assert.That(Program.UserSecrets.TryGet("notion_token_v2", out var kept) ? kept : null, Is.EqualTo(onTheLine ? "line-token" : null));
+		Assert.That(ReadRegistry().ContainsKey("notion_token_v2"), Is.False);
 		Assert.That(output, Does.Not.Contain("line-token").And.Not.Contain("file-token"));
 	}
 
-	/// <summary>A person who sets a repository up without a token is asked for it once, and the repository keeps what they paste.</summary>
+	/// <summary>A person who sets a repository up without a token is asked for it once, and the user's secrets keep what they paste.</summary>
 	[Test]
 	public async Task APersonWhoSetsARepositoryUpIsAskedForTheToken() {
 		var console = new ScriptedConsole(true, " typed-token ");
@@ -129,10 +144,9 @@ public class CliPrivateApiTokenTests {
 		Assert.That(console.Questions, Is.EqualTo(1));
 		Assert.That(output, Does.Not.Contain("typed-token"));
 
-		// The registry on disk holds it, so the first pull has it.
-		Assert.That((string)ReadRegistry()["notion_token_v2"], Is.EqualTo("typed-token"));
-		using var repository = await LocalNotionRepository.Open(_repositoryFolder);
-		Assert.That(repository.DefaultNotionTokenV2, Is.EqualTo("typed-token"));
+		// The user's secrets hold it, so the first pull has it, and the registry does not.
+		Assert.That(Program.UserSecrets.Get("notion_token_v2"), Is.EqualTo("typed-token"));
+		Assert.That(ReadRegistry().ContainsKey("notion_token_v2"), Is.False);
 	}
 
 	/// <summary>The library sets the token of a repository as the command line does: when it creates one, and on one that exists.</summary>
@@ -158,24 +172,31 @@ public class CliPrivateApiTokenTests {
 	}
 
 	/// <summary>
-	/// A pull takes the token from its line first, then from the file that the variable names, then from the repository, and reads the
-	/// official API alone when none of them gives one.
+	/// A pull takes the token from its line first, then from the file that the variable names, then from the user's secrets, then from the
+	/// registry, and reads the official API alone when none of them gives one.
 	/// </summary>
 	/// <param name="ofTheLine">The token on the line, or null.</param>
 	/// <param name="ofTheFile">The content of the token file, or null for no file.</param>
+	/// <param name="ofTheSecrets">The token in the user's secrets, or null.</param>
 	/// <param name="ofTheRepository">The token in the registry, or null.</param>
 	/// <param name="expected">The token that the gateway is created with.</param>
-	[TestCase("line-token", "file-token", "repository-token", "line-token")]
-	[TestCase(null, "file-token", "repository-token", "file-token")]
-	[TestCase(null, "  file-token\r\n", "repository-token", "file-token", TestName = "ATokenFileIsReadWithoutTheSpaceAroundIt")]
-	[TestCase(null, "\r\n", "repository-token", "repository-token", TestName = "AnEmptyTokenFileLeavesTheTokenOfTheRepository")]
-	[TestCase(null, null, "repository-token", "repository-token")]
-	[TestCase(" ", null, "repository-token", "repository-token", TestName = "ABlankTokenOnTheLineIsNone")]
-	[TestCase(null, null, null, null)]
-	public async Task APullTakesTheTokenFromTheLineThenTheFileThenTheRepository(string ofTheLine, string ofTheFile, string ofTheRepository, string expected) {
-		// A repository, a token file and a line, each with its own token or none.
+	[TestCase("line-token", "file-token", "secret-token", "repository-token", "line-token")]
+	[TestCase(null, "file-token", "secret-token", "repository-token", "file-token")]
+	[TestCase(null, "  file-token\r\n", null, "repository-token", "file-token", TestName = "ATokenFileIsReadWithoutTheSpaceAroundIt")]
+	[TestCase(null, "\r\n", null, "repository-token", "repository-token", TestName = "AnEmptyTokenFileLeavesTheTokenOfTheRepository")]
+	[TestCase(null, null, "secret-token", "repository-token", "secret-token")]
+	[TestCase(null, null, "secret-token", null, "secret-token")]
+	[TestCase(null, null, null, "repository-token", "repository-token")]
+	[TestCase(" ", null, null, "repository-token", "repository-token", TestName = "ABlankTokenOnTheLineIsNone")]
+	[TestCase(null, null, null, null, null)]
+	public async Task APullTakesTheTokenFromTheLineThenTheFileThenTheSecretsThenTheRepository(
+		string ofTheLine, string ofTheFile, string ofTheSecrets, string ofTheRepository, string expected
+	) {
+		// A repository, the user's secrets, a token file and a line, each with its own token or none.
 		using (var repository = await LocalNotionRepository.CreateNew(_repositoryFolder, "synthetic-key", gitSettings: new GitSettings { Enabled = false }, notionTokenV2: ofTheRepository))
 			await repository.SaveAsync();
+		if (ofTheSecrets != null)
+			Program.UserSecrets.Set("notion_token_v2", ofTheSecrets);
 		if (ofTheFile != null) {
 			var tokenFile = Path.Combine(_root, "private-api.txt");
 			await File.WriteAllTextAsync(tokenFile, ofTheFile);
@@ -196,7 +217,7 @@ public class CliPrivateApiTokenTests {
 		Assert.That(givenToken, Is.EqualTo(expected));
 
 		// No token is written out, even by a verbose pull.
-		Assert.That(output, Does.Not.Contain("line-token").And.Not.Contain("file-token").And.Not.Contain("repository-token"));
+		Assert.That(output, Does.Not.Contain("line-token").And.Not.Contain("file-token").And.Not.Contain("secret-token").And.Not.Contain("repository-token"));
 	}
 
 	/// <summary>A pull without a token says so, names every way of giving one, and goes on with the official API when nobody can be asked.</summary>
@@ -229,9 +250,9 @@ public class CliPrivateApiTokenTests {
 		Assert.That(givenToken, Is.EqualTo("repository-token"));
 	}
 
-	/// <summary>A person at the console is asked for the missing token. The pull reads with it, and the repository keeps it for the pulls that follow.</summary>
+	/// <summary>A person at the console is asked for the missing token. The pull reads with it, and the user's secrets keep it for the pulls that follow.</summary>
 	[Test]
-	public async Task APersonIsAskedForAMissingTokenWhichTheRepositoryKeeps() {
+	public async Task APersonIsAskedForAMissingTokenWhichTheSecretsKeep() {
 		// A repository without a token, and a person who pastes one with the space and quotes that a copy can carry.
 		await CreateRepository(null);
 		var console = new ScriptedConsole(true, " \"typed-token\" ");
@@ -244,8 +265,9 @@ public class CliPrivateApiTokenTests {
 		Assert.That(givenToken, Is.EqualTo("typed-token"));
 		Assert.That(output, Does.Not.Contain("typed-token"));
 
-		// The registry holds it, so the next pull has it and asks nobody.
-		Assert.That((string)ReadRegistry()["notion_token_v2"], Is.EqualTo("typed-token"));
+		// The user's secrets hold it, so the next pull has it and asks nobody.
+		Assert.That(Program.UserSecrets.Get("notion_token_v2"), Is.EqualTo("typed-token"));
+		Assert.That(ReadRegistry().ContainsKey("notion_token_v2"), Is.False);
 		(exitCode, output, givenToken) = await Pull();
 		Assert.That(exitCode, Is.EqualTo(Constants.ERRORCODE_OK), output);
 		Assert.That(console.Questions, Is.EqualTo(1));

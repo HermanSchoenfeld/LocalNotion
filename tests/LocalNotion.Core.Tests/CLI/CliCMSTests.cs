@@ -23,6 +23,7 @@ namespace LocalNotion.Core.Tests;
 [TestFixture]
 [Category("Integration")]
 [NonParallelizable]
+[EmptyUserSecrets]
 public class CliCMSTests {
 
 	private const string DatabaseID = "c2c3fd36-bc08-4355-a0db-fb746b88d4a1";

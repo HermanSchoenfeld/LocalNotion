@@ -80,6 +80,11 @@ public static partial class Program {
 		[CommandLineArg("prune", HelpText = "Removes objects from a Local Notion that no longer exist in Notion", Group = "command")]
 		public PruneCommandArguments Prune { get; set; }
 
+		/// <summary>The secrets command.</summary>
+		[CommandLineArg("secrets", HelpText = "Sets, removes or lists the Notion API key and token_v2 kept in your user secrets, for every repository you use",
+			Group = "command")]
+		public SecretsCommandArguments Secrets { get; set; }
+
 		/// <summary>The help names of every release, including the Windows forms.</summary>
 		protected override string[] HelpOptionNames => ["--help", "-h", "/h", "-?", "/?"];
 	}
@@ -129,13 +134,15 @@ public static partial class Program {
 		[CommandLineArg("--path", "-p", HelpText = "Path to Local Notion repository")]
 		public string Path { get; set; } = GetDefaultRepoFolder();
 
-		/// <summary>The API key for Notion.</summary>
-		[CommandLineArg("--key", "-k", HelpText = "Notion API key to use when contacting notion (do not pass in low security environment)")]
+		/// <summary>The API key for Notion, which the user's secrets keep for every repository of the user.</summary>
+		[CommandLineArg("--key", "-k", HelpText =
+			"Notion API key, kept in your user secrets for every repository you use (prefer 'localnotion secrets set notion_api_key', which " +
+			"keeps it out of shell history)")]
 		public string APIKey { get; set; } = null;
 
-		/// <summary>The token_v2 cookie of a Notion user, which the repository keeps so that its pulls read Notion's private API as well.</summary>
+		/// <summary>The token_v2 cookie of a Notion user, which the user's secrets keep so that pulls read Notion's private API as well.</summary>
 		[CommandLineArg("--token-v2", HelpText =
-			"Notion token_v2 cookie of a signed-in user (browser F12 > Application > Cookies > https://www.notion.so), kept in the repository so pulls " +
+			"Notion token_v2 cookie of a signed-in user (browser F12 > Application > Cookies > https://www.notion.so), kept in your user secrets so pulls " +
 			"also read Notion's private API; without one, page width, fonts, dragged sizes and view arrangement cannot be read (it grants that " +
 			"user's whole account)")]
 		public string TokenV2 { get; set; } = null;
@@ -412,14 +419,17 @@ public static partial class Program {
 		[CommandLineArg("--all", "-a", HelpText = "Pull all objects into repository (in CMS mode, all CMS items only)", Group = "target")]
 		public bool PullAll { get; set; }
 
-		/// <summary>The API key for Notion, over the repository's.</summary>
-		[CommandLineArg("--key", "-k", HelpText = "Notion API key to use (overrides repository key if any)")]
+		/// <summary>The API key for Notion, over the one the user's secrets or the repository keep.</summary>
+		[CommandLineArg("--key", "-k", HelpText = "Notion API key to use (overrides NOTION_API_KEY_FILE and your user secrets)")]
 		public string APIKey { get; set; } = null;
 
-		/// <summary>The token_v2 cookie of a Notion user, over the repository's. With one, a pull reads Notion's private API as well.</summary>
+		/// <summary>
+		/// The token_v2 cookie of a Notion user, over the one the user's secrets or the repository keep. With one, a pull reads Notion's private
+		/// API as well.
+		/// </summary>
 		[CommandLineArg("--token-v2", HelpText =
 			"Notion token_v2 cookie (browser F12 > Application > Cookies > https://www.notion.so) that lets the pull also read Notion's private API " +
-			"(overrides repository token if any; prefer NOTION_TOKEN_V2_FILE)")]
+			"(overrides NOTION_TOKEN_V2_FILE and your user secrets; prefer 'localnotion secrets set notion_token_v2')")]
 		public string TokenV2 { get; set; } = null;
 
 		/// <summary>The folder of the repository.</summary>
@@ -515,6 +525,47 @@ public static partial class Program {
 		[CommandLineArg("--verbose", "-v", HelpText = "Display debug information in console output")]
 		public bool Verbose { get; set; } = false;
 
+	}
+
+	/// <summary>The secrets command, which names one action. A line returns the action, which is a <see cref="SecretsActionArgumentsBase"/>.</summary>
+	[CommandLineArgGroup("action", CommandLineArgGroupPolicy.ExactlyOne)]
+	public class SecretsCommandArguments : CommandArgumentsBase {
+
+		/// <summary>Stores a secret.</summary>
+		[CommandLineArg("set", HelpText = "Store a secret, read from a hidden prompt or, when input is redirected, from standard input", Group = "action")]
+		public SetSecretCommandArguments Set { get; set; }
+
+		/// <summary>Removes a secret.</summary>
+		[CommandLineArg("remove", HelpText = "Remove a secret", Group = "action")]
+		public RemoveSecretCommandArguments Remove { get; set; }
+
+		/// <summary>Lists the names of the secrets.</summary>
+		[CommandLineArg("list", HelpText = "List the names of the stored secrets, never their values", Group = "action")]
+		public ListSecretsCommandArguments List { get; set; }
+	}
+
+	/// <summary>An action of the secrets command, which is what a secrets line returns.</summary>
+	public abstract class SecretsActionArgumentsBase : CommandArgumentsBase {
+	}
+
+	/// <summary>The options of secrets set.</summary>
+	public class SetSecretCommandArguments : SecretsActionArgumentsBase {
+
+		/// <summary>The secret to store.</summary>
+		[CommandLineValue(0, "name", Required = true, HelpText = "The secret: notion_api_key or notion_token_v2")]
+		public LocalNotionSecret? Name { get; set; }
+	}
+
+	/// <summary>The options of secrets remove.</summary>
+	public class RemoveSecretCommandArguments : SecretsActionArgumentsBase {
+
+		/// <summary>The secret to remove.</summary>
+		[CommandLineValue(0, "name", Required = true, HelpText = "The secret: notion_api_key or notion_token_v2")]
+		public LocalNotionSecret? Name { get; set; }
+	}
+
+	/// <summary>The options of secrets list, which has none.</summary>
+	public class ListSecretsCommandArguments : SecretsActionArgumentsBase {
 	}
 
 	/// <summary>The options of the prune command, which has always named its path with -r.</summary>

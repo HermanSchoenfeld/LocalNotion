@@ -118,6 +118,9 @@ public class MonitoredRepository : DisposableResource,  ICmsLocalNotionRepositor
 	public virtual void UpdateGitSettings(bool? enabled = null, bool? push = null) => throw new NotSupportedException();
 
 	/// <inheritdoc />
+	public virtual void UpdateNotionApiKey(string apiKey) => throw new NotSupportedException();
+
+	/// <inheritdoc />
 	public virtual void UpdateNotionTokenV2(string tokenV2) => throw new NotSupportedException();
 
 	/// <inheritdoc />

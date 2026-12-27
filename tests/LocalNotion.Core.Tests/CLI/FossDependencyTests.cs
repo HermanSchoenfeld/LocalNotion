@@ -60,11 +60,15 @@ public class FossDependencyTests {
 		}
 	}
 
+	/// <summary>
+	/// The application embeds no product licence or product API, and only the application secret that encrypts the key record of the user
+	/// secrets. That secret is public in the source and hides the key from a casual look only; it licenses nothing.
+	/// </summary>
 	[Test]
-	public void ApplicationHasNoEmbeddedProductLicenseOrSharedSecret() {
+	public void ApplicationHasNoEmbeddedProductLicenseAndOnlyTheSecretOfTheUserSecretsKey() {
 		var attributes = typeof(Program).Assembly.GetCustomAttributesData().Select(x => x.AttributeType.Name).ToArray();
 		Assert.That(attributes, Does.Not.Contain("AssemblyProductApiAttribute"));
 		Assert.That(attributes, Does.Not.Contain("AssemblyProductLicenseAttribute"));
-		Assert.That(attributes, Does.Not.Contain("AssemblyApplicationSecretAttribute"));
+		Assert.That(attributes, Has.Exactly(1).EqualTo("AssemblyApplicationSecretAttribute"));
 	}
 }

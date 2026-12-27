@@ -82,6 +82,9 @@ public abstract class LocalNotionRepositoryDecorator : ILocalNotionRepository {
 	public virtual void UpdateGitSettings(bool? enabled = null, bool? push = null) => InternalRepository.UpdateGitSettings(enabled, push);
 
 	/// <inheritdoc />
+	public virtual void UpdateNotionApiKey(string apiKey) => InternalRepository.UpdateNotionApiKey(apiKey);
+
+	/// <inheritdoc />
 	public virtual void UpdateNotionTokenV2(string tokenV2) => InternalRepository.UpdateNotionTokenV2(tokenV2);
 
 	/// <inheritdoc />

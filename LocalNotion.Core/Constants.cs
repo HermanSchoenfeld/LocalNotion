@@ -38,6 +38,12 @@ public static class Constants {
 	public const string DefaultTheme = "default";
 	public const string DefaultRegistryFolderName = ".localnotion";
 	public const string DefaultRegistryFileName = "registry.json";
+
+	/// <summary>The name that the user's secrets keep the Notion API key under, as the registry did.</summary>
+	public const string NotionApiKeySecretName = "notion_api_key";
+
+	/// <summary>The name that the user's secrets keep the <c>token_v2</c> cookie under, as the registry did.</summary>
+	public const string NotionTokenV2SecretName = "notion_token_v2";
 	public const string LastSyncFileName = "LASTSYNC";
 	public const string ThemeInfoFileName = ".config.json";
 	public const string DefaultObjectsFolderName = "objects";

@@ -46,7 +46,7 @@ No Parent, Menu, Header, Footer or URL relation columns are needed. Local Notion
 
 | Area | Purpose |
 | --- | --- |
-| `.localnotion/registry.json` | Configuration and resource index; may contain the integration key |
+| `.localnotion/registry.json` | Configuration and resource index; a registry of an earlier release holds the integration key and `token_v2` until the next pull moves them into the user secrets |
 | `.localnotion/objects/` | Persisted Notion objects |
 | `.localnotion/graphs/` | Downloaded object relationships |
 | `.localnotion/themes/` | Theme files and local overrides |

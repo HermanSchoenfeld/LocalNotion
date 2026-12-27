@@ -57,7 +57,10 @@ public static partial class Program {
 				apiKey = ResolveNotionApiKey(null, (string)registry["notion_api_key"]);
 			}
 			if (string.IsNullOrWhiteSpace(apiKey)) {
-				consoleLogger.Error("Provide an API key through --key, NOTION_API_KEY_FILE, or --path to an existing repository.");
+				consoleLogger.Error(
+					"Provide an API key through --key, NOTION_API_KEY_FILE, the user secrets (localnotion secrets set notion_api_key), or --path to an " +
+					"existing repository."
+				);
 				return Constants.ERRORCODE_COMMANDLINE_ERROR;
 			}
 
@@ -269,7 +272,10 @@ public static partial class Program {
 			}
 			var apiKey = ResolveNotionApiKey(arguments.APIKey, (string)registry?["notion_api_key"]);
 			if (string.IsNullOrWhiteSpace(apiKey)) {
-				consoleLogger.Error("Provide an API key through --key, NOTION_API_KEY_FILE, or --path to an existing repository.");
+				consoleLogger.Error(
+					"Provide an API key through --key, NOTION_API_KEY_FILE, the user secrets (localnotion secrets set notion_api_key), or --path to an " +
+					"existing repository."
+				);
 				return Constants.ERRORCODE_COMMANDLINE_ERROR;
 			}
 

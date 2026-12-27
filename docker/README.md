@@ -28,14 +28,16 @@ The [unified release workflow](../.github/workflows/release.yml) publishes the o
 
 ```powershell
 docker pull ghcr.io/sphere10/local-notion:latest
-docker run --rm ghcr.io/sphere10/local-notion:latest --version
+docker run --rm --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:latest --version
 ```
+
+Every `docker run` here names the `local-notion-state` volume, which holds the [user secrets](#user-secrets-in-a-container) and the rest of the image's state. The image declares `/var/lib/localnotion` a volume, so a run without the mount gets an unnamed volume, which `--rm` deletes with the container.
 
 To select a particular published version instead of following `latest`, use its version tag. For example, for release 1.7.0:
 
 ```powershell
 docker pull ghcr.io/sphere10/local-notion:1.7.0
-docker run --rm ghcr.io/sphere10/local-notion:1.7.0 --version
+docker run --rm --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:1.7.0 --version
 ```
 
 Use the image digest recorded in the release metadata or workflow summary when an exact immutable image reference is needed. The official image supports anonymous pulls. If a pull is denied, check the image name and tag; maintainers can check [registry access settings](../build/README.md#public-container-registry-access).
@@ -142,7 +144,7 @@ localnotion pull --all
 localnotion render --all
 ```
 
-The launcher mounts the token file read-only. Alternatively, a credential already saved in the repository can be used. If installation finds an imported service repository and its secret, it remembers that token file for that exact repository folder. For other folders, provide their token file with `LOCALNOTION_TOKEN_FILE` or use their saved repository credential. The integration must have access to the Notion content you want to synchronize. `init` can create the repository without a token; `list`, `pull`, and `sync` need one.
+The launcher mounts the token file read-only. Alternatively, the key kept in your [user secrets](#user-secrets-in-a-container), or one that an earlier release saved in the repository, can be used. If installation finds an imported service repository and its secret, it remembers that token file for that exact repository folder. For other folders, provide their token file with `LOCALNOTION_TOKEN_FILE` or use their saved repository credential. The integration must have access to the Notion content you want to synchronize. `init` can create the repository without a token; `list`, `pull`, and `sync` need one.
 
 To use another folder without changing your current directory, pass its Windows path:
 
@@ -152,6 +154,26 @@ localnotion pull --all --path 'C:\Notion\Work'
 ```
 
 These commands operate **directly on that folder**. They do not import a copy. The launcher maps the selected host folder into the container and rewrites the CLI repository path automatically, so use Windows paths with `localnotion`.
+
+### User secrets in a container
+
+Local Notion keeps the integration token and the optional `token_v2` cookie in its user secrets, as the [README](../README.md#notion-credentials) describes. The image sets `SPHERE10_USER_SECRETS_FILE=/var/lib/localnotion/user_secrets.dat`, so the secrets and their key record, `UserSecretsKey.setting`, live in the `local-notion-state` volume. The launcher and the background service both mount that volume, so a secret stored once reaches every command and the service, and survives a newer image. A command that finds its secrets folder on no mount below the container's root warns that they will go with the container.
+
+The launcher passes no console to the container, so `localnotion secrets set` has nothing to read through it. Store a secret with Docker directly, where `-it` gives Local Notion a console with a hidden prompt:
+
+```powershell
+docker run --rm -it --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:latest secrets set notion_api_key
+docker run --rm -it --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:latest secrets set notion_token_v2
+docker run --rm --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:latest secrets list
+```
+
+Without `-t`, `secrets set` reads the value from standard input, so this stores it from a file:
+
+```powershell
+Get-Content C:\private\notion-token -Raw | docker run --rm -i --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:latest secrets set notion_api_key
+```
+
+Use your selected image in place of `ghcr.io/sphere10/local-notion:latest`, and the volume of a custom `stateVolume` setting in place of `local-notion-state`.
 
 ### Existing Windows repositories
 
@@ -338,7 +360,7 @@ The image is also usable independently:
 
 ```powershell
 docker build --platform linux/amd64 -t local-notion .
-docker run --rm local-notion --version
+docker run --rm --mount type=volume,source=local-notion-state,target=/var/lib/localnotion local-notion --version
 ```
 
 ## Background service storage and credentials
@@ -347,11 +369,11 @@ docker run --rm local-notion --version
 | --- | --- | --- |
 | `.docker/data` | `/repo` | Repository registry, downloaded content, rendered HTML, themes, and logs |
 | `.docker/secrets` | `/run/secrets`, read-only | The local `notion-token` file |
-| Compose volume `local-notion-state` | `/var/lib/localnotion` | Application state under the container user's home directory |
+| Compose volume `local-notion-state` | `/var/lib/localnotion` | Application state under the container user's home directory, including the user secrets (`user_secrets.dat`) and their key record |
 
 The default state volume is named `local-notion-state`. The `.docker` directory is excluded from Git and from the Docker build context. Keep the secret file private and include it only in backups you control.
 
-For `list`, `pull`, and `sync`, credential precedence is explicit `--key`, then the file named by `NOTION_API_KEY_FILE`, then a credential already saved in the repository. Compose sets `NOTION_API_KEY_FILE=/run/secrets/notion-token`. File contents are trimmed and reread for each operation, allowing token changes to take effect on a later synchronization pass. Missing or empty secret files allow fallback to an existing repository credential. `init` does not copy the environment secret into the repository registry.
+For `list`, `pull`, and `sync`, credential precedence is explicit `--key`, then the file named by `NOTION_API_KEY_FILE`, then the [user secrets](#user-secrets-in-a-container), then a credential an earlier release saved in the repository, which the next pull moves into the user secrets. Compose sets `NOTION_API_KEY_FILE=/run/secrets/notion-token`. File contents are trimmed and reread for each operation, allowing token changes to take effect on a later synchronization pass. Missing or empty secret files allow fallback to the user secrets and then to an existing repository credential. `init` does not copy the environment secret anywhere, and keeps a `--key` or `--token-v2` it is given in the user secrets, never in the repository registry.
 
 The container runs as the non-root `app` user, UID `1654`. The image pre-creates its writable home state directory, and Docker initializes the named volume from that directory. For Linux bind mounts, give UID `1654` write access to the repository directory and read access to the token file; host ownership and permissions still apply. Docker Desktop handles Windows bind mounts through its Linux environment.
 
@@ -359,7 +381,7 @@ To inspect generated output on Windows, open `.docker/data` in File Explorer. Th
 
 ## Backups and updates
 
-Stop synchronization before taking a consistent backup. In command mode, back up the repository folders you selected and their private token files. For the background service, back up `.docker/data`, the private `.docker/secrets` directory, and the named application-state volume. Keep an image version or image digest you can return to if an update fails.
+Stop synchronization before taking a consistent backup. In command mode, back up the repository folders you selected and their private token files. For the background service, back up `.docker/data`, the private `.docker/secrets` directory, and the named application-state volume. The volume holds the user secrets with their key record: keep them together, because the secrets cannot be read without that record, and keep the backup private, because the two together reveal them. Keep an image version or image digest you can return to if an update fails.
 
 To update from release bundles, download and extract the desired [Windows Docker bundle](https://github.com/Sphere10/LocalNotion/releases/latest/download/localnotion-docker-windows.zip), then run its `.\install.bat`. It pulls and selects the image version in that bundle. From an updated source checkout, pull a published version and pass it to the installer; for example:
 
@@ -386,7 +408,7 @@ To remove the installed command and its user `PATH` entry:
 
 Uninstall preserves Docker images, repository data, volumes, and the separately managed sync service. If you installed with a custom `-InstallDirectory`, pass the same directory when uninstalling.
 
-For the background service, run `.\docker\localnotion.ps1 -Action Install` to build and recreate the service, then inspect its status and logs. The persistent mounts survive container replacement. `Stop` preserves the data and state. `docker compose down -v` removes the named application-state volume; it does not delete the Windows bind-mounted data or secrets.
+For the background service, run `.\docker\localnotion.ps1 -Action Install` to build and recreate the service, then inspect its status and logs. The persistent mounts survive container replacement. `Stop` preserves the data and state. `docker compose down -v` removes the named application-state volume, with the user secrets in it; it does not delete the Windows bind-mounted data or the `.docker/secrets` token file.
 
 The stop signal is `SIGINT`, with a 60-second grace period, so Local Notion can cancel its current operation and close the repository. Wait for the container to stop before working on the same data elsewhere. The CLI reports cancellation as `-1`, which Docker on Linux displays as exit code `255`; a stopped container with `Cancelled successfully` in its logs is an expected graceful stop.
 

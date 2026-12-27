@@ -36,7 +36,7 @@ Without a record, with `--force`, or when the database itself changed, a fast pu
 
 ### Notion's private API
 
-The official API, which the integration token signs, reads all content. A pull can also read the private API that Notion's own web application uses, signed with the `token_v2` cookie that a browser holds for `www.notion.so` once a user has signed in. The token is taken from `--token-v2` on the `pull` or `sync` line, then from a non-empty readable file named by `NOTION_TOKEN_V2_FILE`, then from the repository, where `init --token-v2` stores it in the registry as `notion_token_v2`.
+The official API, which the integration token signs, reads all content. A pull can also read the private API that Notion's own web application uses, signed with the `token_v2` cookie that a browser holds for `www.notion.so` once a user has signed in. The token is taken from `--token-v2` on the `pull` or `sync` line, then from a non-empty readable file named by `NOTION_TOKEN_V2_FILE`, then from your [user secrets](../../README.md#notion-credentials), where `init --token-v2` and `localnotion secrets set notion_token_v2` keep it as `notion_token_v2`, and last from the registry of a repository that an earlier release set up.
 
 To get the token:
 
@@ -45,22 +45,22 @@ To get the token:
 3. In Chrome or Edge open **Application**, then **Cookies**, then `https://www.notion.so`. In Firefox open **Storage**, then **Cookies**.
 4. Copy the value of the cookie named `token_v2`.
 
-The token stops working when that user signs out of Notion, and a new one is then needed. Give it when you set the repository up, together with the integration token, or name a file that holds it:
+The token stops working when that user signs out of Notion, and a new one is then needed. Keep it in your user secrets, for every repository you use, or name a file that holds it:
 
 ```sh
-localnotion init --key secret_YourIntegrationToken --token-v2 YourTokenV2 --path "./website"
+localnotion secrets set notion_token_v2
 ```
 
-Code that uses `LocalNotion.Core` gives it the same way: `LocalNotionRepository.CreateNew(..., notionTokenV2: token)` stores it with a new repository, and `repository.UpdateNotionTokenV2(token)` followed by `SaveAsync()` sets, replaces or (with an empty value) forgets it on one that exists.
+Code that uses `LocalNotion.Core` can still keep a token in a repository's registry: `LocalNotionRepository.CreateNew(..., notionTokenV2: token)` stores it with a new repository, and `repository.UpdateNotionTokenV2(token)` followed by `SaveAsync()` sets, replaces or (with an empty value) forgets it on one that exists. The next `localnotion pull` of that repository moves it into the user secrets.
 
 ```sh
 export NOTION_TOKEN_V2_FILE="../private/notion-token-v2.txt"
 localnotion pull --all --fast --path "./website"
 ```
 
-In PowerShell, set the variable with `$env:NOTION_TOKEN_V2_FILE = "../private/notion-token-v2.txt"` before the same command. The Docker launcher and the compose file mount only the integration token, so a container reads the private API with a token kept in the repository, or with a file that you mount and name in the container's `NOTION_TOKEN_V2_FILE` yourself.
+In PowerShell, set the variable with `$env:NOTION_TOKEN_V2_FILE = "../private/notion-token-v2.txt"` before the same command. The Docker launcher and the compose file mount only the integration token, so a container reads the private API with a token kept in the user secrets of its state volume (see the [Docker guide](../../docker/README.md#run-commands-against-a-repository)), or with a file that you mount and name in the container's `NOTION_TOKEN_V2_FILE` yourself.
 
-Nothing fails without the token, but a lot of what Notion shows cannot be read. An `init` or a pull that finds no token warns of it: it lists the three ways of giving one, names what will be missed and says where the cookie is found. At a console where a person can answer, it then asks for the token: paste it and press Enter, or press Enter alone to go on without it. What is pasted does not show. The token is kept in the registry as `notion_token_v2`, so the next pull has it. A `sync` asks once and not again at every poll. A command whose input or output is redirected, as in a script, a service or a container, asks nobody and goes on with the official API alone.
+Nothing fails without the token, but a lot of what Notion shows cannot be read. An `init` or a pull that finds no token warns of it: it lists the three ways of giving one, names what will be missed and says where the cookie is found. At a console where a person can answer, it then asks for the token: paste it and press Enter, or press Enter alone to go on without it. What is pasted does not show. The token is kept in your user secrets as `notion_token_v2`, so the next pull of every repository has it. A `sync` asks once and not again at every poll. A command whose input or output is redirected, as in a script, a service or a container, asks nobody and goes on with the official API alone.
 
 A fast pull with a token first asks Notion for the record of every page, database, data source and view that the repository holds, a hundred per request, and compares each record's version with the one that the last pull recorded in `.localnotion/LASTSYNC`. An object whose version changed is pulled although the search has not listed it yet, and a page that went to the trash is removed from the repository. An object without a recorded version is pulled when Notion stamped its last edit in the minute of its last pull or later.
 
@@ -84,7 +84,7 @@ The rendered pages use the sizes, the cover position, the column shares and the 
 
 The private API only tells a pull where to look, and each changed object is read through the official API. When the private API fails, for example because the token expired, the pull warns and goes on with the official API alone. After three failures in a row it leaves the private API alone for the rest of that pull.
 
-The cookie grants the whole account of its user, while an integration token reaches only what was shared with the integration, and it is withdrawn only by signing that user out of every Notion session. Sign in as a user who sees no more than the website needs. A token stored with `init --token-v2`, or by answering a pull that asks for it, sits in the registry beside the integration token and is committed and pushed with the repository, so it reaches whoever can read the repository, its Git remotes and the host that serves it. Keep those private and keep `/.localnotion/` denied by the web server, as the generated `nginx.conf` does (see [Keep private repository files inaccessible](#keep-private-repository-files-inaccessible)). A token named by `NOTION_TOKEN_V2_FILE` stays outside the repository. The private API is not a published contract, so Notion can change it without notice.
+The cookie grants the whole account of its user, while an integration token reaches only what was shared with the integration, and it is withdrawn only by signing that user out of every Notion session. Sign in as a user who sees no more than the website needs. Your user secrets keep the token outside every repository, so a commit or a push never carries it. A token that an earlier release stored in the registry was committed and pushed with the repository, and its history still holds it after a pull moves it into the user secrets, so it reaches whoever can read the repository, its Git remotes and the host that serves it. Keep those private and keep `/.localnotion/` denied by the web server, as the generated `nginx.conf` does (see [Keep private repository files inaccessible](#keep-private-repository-files-inaccessible)). A token named by `NOTION_TOKEN_V2_FILE` stays outside the repository. The private API is not a published contract, so Notion can change it without notice.
 
 To rebuild from stored state without fetching Notion changes:
 

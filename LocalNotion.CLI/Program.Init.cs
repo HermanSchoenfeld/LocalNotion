@@ -88,9 +88,12 @@ public static partial class Program {
 			await GitHelper.InitializeAsync(arguments.Path, pathProfile, consoleLogger, cancellationToken);
 
 		// Create the repository, and commit it when Git tracks it.
+		// The credentials the command was given are the user's, kept in their secrets rather than in the registry, which Git may publish.
+		KeepSecret(LocalNotionSecret.NotionApiKey, arguments.APIKey, consoleLogger);
+		KeepSecret(LocalNotionSecret.NotionTokenV2, arguments.TokenV2, consoleLogger);
 		await using var repo = await LocalNotionRepository.CreateNew(
 			arguments.Path,
-			arguments.APIKey,
+			null,
 			arguments.CMSDatabase,
 			arguments.Themes.ToArray(),
 			arguments.LogLevel,
@@ -99,13 +102,12 @@ public static partial class Program {
 			nginxSettings,
 			apacheSettings,
 			logger: consoleLogger,
-			themeHosting: arguments.ThemeHosting,
-			notionTokenV2: arguments.TokenV2
+			themeHosting: arguments.ThemeHosting
 		);
 
 		// A repository that its pulls have no token_v2 for says what they will miss, and a person at the console can give one now.
-		if (string.IsNullOrWhiteSpace(ResolveNotionTokenV2(arguments.TokenV2)) && RequestNotionTokenV2(repo, consoleLogger, TokenV2Console) != null)
-			await repo.SaveAsync();
+		if (string.IsNullOrWhiteSpace(ResolveNotionTokenV2(arguments.TokenV2)))
+			RequestNotionTokenV2(consoleLogger, TokenV2Console);
 		if (gitSettings.Enabled && !await GitHelper.CommitChangesAsync(repo, consoleLogger, cancellationToken))
 			return Constants.ERRORCODE_FAIL;
 		consoleLogger.Info("Location Notion repository has been created");

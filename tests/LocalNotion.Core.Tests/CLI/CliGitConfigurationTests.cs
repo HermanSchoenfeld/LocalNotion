@@ -22,6 +22,7 @@ namespace LocalNotion.Core.Tests;
 [TestFixture]
 [Category("Integration")]
 [NonParallelizable]
+[EmptyUserSecrets]
 public class CliGitConfigurationTests {
 	private string _suiteRoot;
 	private string _themesPath;

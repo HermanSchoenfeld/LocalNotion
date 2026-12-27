@@ -45,12 +45,17 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
     && rm -rf /var/lib/apt/lists/*
 ENV HOME=/var/lib/localnotion
+# The user secrets (Notion API key and token_v2) live in the state volume, so they survive a rebuild or a newer image.
+ENV SPHERE10_USER_SECRETS_FILE=/var/lib/localnotion/user_secrets.dat
 # Container Git uses OpenSSH even when a Windows repository selects Plink.
 ENV GIT_SSH_COMMAND=ssh GIT_SSH_VARIANT=ssh
 # OpenSSH finds ~/.ssh from the account database, not just the HOME variable.
 RUN usermod --home /var/lib/localnotion app
 RUN mkdir -p /repo "$HOME/.local/share" \
     && chown -R app:app /repo "$HOME"
+# A container started without a mount still keeps its state in a Docker volume rather than its own layer. Declared after the folder is
+# made and owned, because later build steps cannot change a volume's content.
+VOLUME /var/lib/localnotion
 COPY --from=build /out/ /opt/localnotion/
 COPY docker/entrypoint.sh /usr/local/bin/localnotion-entrypoint
 RUN ln -s /opt/localnotion/localnotion /usr/local/bin/localnotion \

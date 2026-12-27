@@ -21,6 +21,7 @@ namespace LocalNotion.Core.Tests;
 [TestFixture]
 [Category("Integration")]
 [NonParallelizable]
+[EmptyUserSecrets]
 public class CliInitGitTests {
 	private string _fixtureRoot;
 	private GitSettings _originalGitSettings;

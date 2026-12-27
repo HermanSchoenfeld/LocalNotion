@@ -8,6 +8,7 @@
 
 using System.Text;
 using LocalNotion.Core;
+using Microsoft.Extensions.DependencyInjection;
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
 using Sphere10.Framework.Web.Notion;
@@ -35,10 +36,16 @@ public static partial class Program {
 		"(Chrome and Edge: Application > Cookies > https://www.notion.so; Firefox: Storage > Cookies). It grants that user's whole account and " +
 		"stops working when the user signs out.";
 
+	/// <summary>Every way of giving the API key, in the order a command looks, as its complaint names them.</summary>
+	private const string ApiKeySources = "--key, NOTION_API_KEY_FILE, the user secrets (localnotion secrets set notion_api_key), or the repository";
+
 	// The console that a missing token is asked for through, and whether the person at it already went on without a token, which a
 	// sync must not ask again at every poll.
 	private static ITokenV2Console _tokenV2Console;
 	private static bool _tokenV2Declined;
+
+	// The secrets that replace those of the started Framework, which only tests set.
+	private static IUserSecrets _userSecrets;
 
 	private static CancellationTokenSource CancelProgram { get; } = new CancellationTokenSource();
 
@@ -109,6 +116,7 @@ public static partial class Program {
 				PullRepositoryCommandArguments pull => await ExecuteCommandAsync(pull, ExecutePullCommandAsync),
 				RenderCommandArguments render => await ExecuteCommandAsync(render, ExecuteRenderCommandAsync),
 				PruneCommandArguments prune => await ExecuteCommandAsync(prune, ExecutePruneCommandAsync),
+				SecretsActionArgumentsBase secrets => await ExecuteCommandAsync(secrets, ExecuteSecretsCommandAsync),
 				_ => throw new NotSupportedException($"No command runs {command.GetType().Name}.")
 			};
 		}
@@ -131,11 +139,88 @@ public static partial class Program {
 		=> System.IO.Path.Combine(Environment.CurrentDirectory);
 
 	private static string ResolveNotionApiKey(string explicitKey, string repositoryKey = null)
-		=> ResolveSecret(explicitKey, "NOTION_API_KEY_FILE", repositoryKey);
+		=> ResolveSecret(explicitKey, "NOTION_API_KEY_FILE", LocalNotionSecret.NotionApiKey, repositoryKey);
 
 	// The token_v2 cookie that opens Notion's private API to a pull. Null leaves a pull to the official API alone.
 	private static string ResolveNotionTokenV2(string explicitToken, string repositoryToken = null)
-		=> ResolveSecret(explicitToken, "NOTION_TOKEN_V2_FILE", repositoryToken);
+		=> ResolveSecret(explicitToken, "NOTION_TOKEN_V2_FILE", LocalNotionSecret.NotionTokenV2, repositoryToken);
+
+	/// <summary>
+	/// The secrets that the commands keep the API key and the <c>token_v2</c> in, which are the user's secrets of the started Framework unless
+	/// another implementation is set. Setting null returns to the Framework's.
+	/// </summary>
+	public static IUserSecrets UserSecrets {
+		get => _userSecrets ?? Sphere10Framework.Instance.ServiceProvider.GetRequiredService<IUserSecrets>();
+		set => _userSecrets = value;
+	}
+
+	/// <summary>The name that the user's secrets keep <paramref name="secret"/> under.</summary>
+	public static string GetSecretName(LocalNotionSecret secret) => secret switch {
+		LocalNotionSecret.NotionApiKey => Constants.NotionApiKeySecretName,
+		LocalNotionSecret.NotionTokenV2 => Constants.NotionTokenV2SecretName,
+		_ => throw new NotSupportedException($"No name is known for the secret {secret}.")
+	};
+
+	/// <summary>
+	/// Moves the API key and the <c>token_v2</c> that the registry of <paramref name="repository"/> still holds into the user's secrets, and
+	/// forgets them in the registry, which the caller saves. A credential that the secrets already hold with another value is forgotten too,
+	/// because the registry keeps no credential, and the secrets keep theirs, which commands already use. The warning names the credential,
+	/// never its value, and says how to keep the registry's instead.
+	/// </summary>
+	/// <returns>Whether the registry changed.</returns>
+	public static bool MoveRepositorySecrets(ILocalNotionRepository repository, ILogger logger) {
+		// Each credential of the registry in turn, by the name the user's secrets keep it under.
+		var changed = false;
+		foreach (var (secret, stored) in new[] {
+			(LocalNotionSecret.NotionApiKey, repository.DefaultNotionApiKey.ToNullWhenWhitespace()?.Trim()),
+			(LocalNotionSecret.NotionTokenV2, repository.DefaultNotionTokenV2.ToNullWhenWhitespace()?.Trim())
+		}) {
+			// A registry without the credential has nothing to move.
+			if (stored is null)
+				continue;
+
+			// The secrets take a credential they lack and keep one they hold with another value, which would otherwise change for every repository
+			var name = GetSecretName(secret);
+			var differs = false;
+			if (!UserSecrets.TryGet(name, out var kept) || string.IsNullOrWhiteSpace(kept))
+				UserSecrets.Set(name, stored);
+			else
+				differs = !string.Equals(kept.Trim(), stored, StringComparison.Ordinal);
+
+			// The registry forgets the credential either way, and a copy the secrets did not take is reported without its value
+			if (secret == LocalNotionSecret.NotionApiKey)
+				repository.UpdateNotionApiKey(null);
+			else
+				repository.UpdateNotionTokenV2(null);
+			if (differs)
+				logger.Warning(
+					$"The repository's registry.json held a {name} that differs from the one in your user secrets, which commands use. It was removed " +
+					$"from registry.json. If the registry's {name} was the right one, keep it with 'localnotion secrets set {name}'."
+				);
+			else
+				logger.Info($"The repository's {name} was moved from registry.json into your user secrets.");
+			changed = true;
+		}
+		return changed;
+	}
+
+	/// <summary>
+	/// Keeps a credential that a command was given in the user's secrets, replacing one of another value, which every repository of the user
+	/// then uses. A blank value keeps nothing.
+	/// </summary>
+	public static void KeepSecret(LocalNotionSecret secret, string value, ILogger logger) {
+		// Nothing, or what the secrets already hold, leaves them as they are.
+		value = value.ToNullWhenWhitespace()?.Trim();
+		var name = GetSecretName(secret);
+		if (value is null || UserSecrets.TryGet(name, out var kept) && string.Equals(kept, value, StringComparison.Ordinal))
+			return;
+
+		// Say that an earlier value is replaced, for every repository.
+		if (UserSecrets.Contains(name))
+			logger.Warning($"The {name} replaces the one your user secrets held, for every repository you use.");
+		UserSecrets.Set(name, value);
+		logger.Info($"The {name} is kept in your user secrets.");
+	}
 
 	/// <summary>
 	/// The console that a pull asks for a missing <c>token_v2</c> through. Null, the default, is the console of the process, which
@@ -152,17 +237,16 @@ public static partial class Program {
 
 	/// <summary>
 	/// Complains that a pull, or the set-up of a repository, has no <c>token_v2</c> and asks for it at the console. A token that is given is
-	/// kept in the repository, which the caller saves. Without an answer the command goes on with the official API alone.
+	/// kept in the user's secrets, for every repository of the user. Without an answer the command goes on with the official API alone.
 	/// </summary>
-	/// <param name="repository">The repository that keeps the token.</param>
 	/// <param name="logger">Receives the complaint.</param>
 	/// <param name="console">The console to ask through, or null for the console of the process.</param>
 	/// <returns>The token, or null when none was given.</returns>
-	public static string RequestNotionTokenV2(ILocalNotionRepository repository, ILogger logger, ITokenV2Console console = null) {
+	public static string RequestNotionTokenV2(ILogger logger, ITokenV2Console console = null) {
 		// Say every way of giving the token, what cannot be read without it and how to get it.
 		logger.Warning(
-			"No token_v2 was supplied by --token-v2, NOTION_TOKEN_V2_FILE, or the repository (notion_token_v2 in registry.json). " +
-			TokenV2MissingFeatures + " " + TokenV2HowToGet
+			"No token_v2 was supplied by --token-v2, NOTION_TOKEN_V2_FILE, the user secrets (localnotion secrets set notion_token_v2), or the " +
+			"repository (notion_token_v2 in registry.json). " + TokenV2MissingFeatures + " " + TokenV2HowToGet
 		);
 
 		// Ask once, and only a person.
@@ -170,7 +254,7 @@ public static partial class Program {
 		if (_tokenV2Declined || !console.CanAsk)
 			return null;
 		var token = console.Ask(
-			"Paste the token_v2 cookie of a signed-in Notion user, then press Enter. It is kept in this repository's registry.json. " +
+			"Paste the token_v2 cookie of a signed-in Notion user, then press Enter. It is kept in your user secrets, for every repository you use. " +
 			"Press Enter alone to go on without it: "
 		).ToNullWhenWhitespace()?.Trim().Trim('"');
 		if (token is null) {
@@ -179,13 +263,13 @@ public static partial class Program {
 			return null;
 		}
 
-		// The pull saves the repository at its end, and the token with it.
-		repository.UpdateNotionTokenV2(token);
-		logger.Info("The token_v2 is kept in the repository.");
+		// The user's secrets keep it for the commands that follow.
+		UserSecrets.Set(Constants.NotionTokenV2SecretName, token);
+		logger.Info("The token_v2 is kept in your user secrets.");
 		return token;
 	}
 
-	private static string ResolveSecret(string explicitSecret, string fileVariable, string repositorySecret) {
+	private static string ResolveSecret(string explicitSecret, string fileVariable, LocalNotionSecret kind, string repositorySecret) {
 		// A secret that the command line gives wins.
 		if (!string.IsNullOrWhiteSpace(explicitSecret))
 			return explicitSecret;
@@ -198,7 +282,9 @@ public static partial class Program {
 				return secret;
 		}
 
-		// Otherwise the repository's secret, which may be absent.
+		// Then the user's secrets, and last the repository's secret of earlier releases, which may be absent.
+		if (UserSecrets.TryGet(GetSecretName(kind), out var kept) && !string.IsNullOrWhiteSpace(kept))
+			return kept.Trim();
 		return repositorySecret;
 	}
 

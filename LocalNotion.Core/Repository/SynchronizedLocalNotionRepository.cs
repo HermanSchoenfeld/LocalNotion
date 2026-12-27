@@ -174,6 +174,12 @@ public class SynchronizedLocalNotionRepository : LocalNotionRepositoryDecorator,
 	}
 
 	/// <inheritdoc />
+	public override void UpdateNotionApiKey(string apiKey) {
+		using (EnterWriteScope())
+			InternalRepository.UpdateNotionApiKey(apiKey);
+	}
+
+	/// <inheritdoc />
 	public override void UpdateNotionTokenV2(string tokenV2) {
 		using (EnterWriteScope())
 			InternalRepository.UpdateNotionTokenV2(tokenV2);

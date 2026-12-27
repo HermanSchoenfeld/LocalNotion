@@ -24,9 +24,9 @@ localnotion cms --add --parent PARENT_PAGE_UUID [--title "My Website"] [--key IN
 | `--path`, `-p` | Optional existing repository from which to read a stored key |
 | `--verbose`, `-v` | More diagnostic output |
 
-Credential lookup uses `--key`, then a non-empty readable file named by `NOTION_API_KEY_FILE`, then the stored key from `--path` if supplied. The optional path is a credential source only: it is not an output directory and its repository is not changed.
+Credential lookup uses `--key`, then a non-empty readable file named by `NOTION_API_KEY_FILE`, then the key kept in your [user secrets](../../README.md#notion-credentials), then the key an earlier release stored in the registry of `--path` if supplied. The optional path is a credential source only: it is not an output directory and its repository is not changed.
 
-For example, put the key in a protected file outside the website repository. Replace the placeholder UUID before running:
+Keep the key in your user secrets once, for every repository you use, with `localnotion secrets set notion_api_key`, which reads it from a hidden prompt. Or put the key in a protected file outside the website repository. Replace the placeholder UUID before running:
 
 ```powershell
 $env:NOTION_API_KEY_FILE = "../private/notion-key.txt"
@@ -90,7 +90,7 @@ localnotion init --cms "NEW_DATABASE_UUID" --profile website --path "./website" 
 Remove-Variable notionKey
 ```
 
-The folder must exist first. This example leaves Git, automatic push and Nginx generation disabled unless you explicitly enable their options. The example reads the private key file into memory and explicitly supplies `init --key`; `init` does not resolve `NOTION_API_KEY_FILE` by itself. Protect the generated registry and do not publish its integration key.
+The folder must exist first. This example leaves Git, automatic push and Nginx generation disabled unless you explicitly enable their options. The example reads the private key file into memory and explicitly supplies `init --key`; `init` does not resolve `NOTION_API_KEY_FILE` by itself. `init` keeps the key in your [user secrets](../../README.md#notion-credentials), not in the generated registry.
 
 Open the database and [add your first pages](first-website.md). Initialization creates local storage, not homepage rows. Creating/opening the local repository also supplies the matching menu templates and their public CSS, JavaScript and license. These assets follow the resolved repository root even when the private Themes path is customized, and existing template/resource overrides are preserved. Choose the desired [menu layout and colours](headers-and-navigation.md#choose-the-menu-layout-and-colours) on the shared NavBar row, then publish its generated output and assets together.
 

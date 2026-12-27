@@ -23,6 +23,7 @@ namespace LocalNotion.Core.Tests;
 [TestFixture]
 [Category("Unit")]
 [NonParallelizable]
+[EmptyUserSecrets]
 public class CliCreateCMSTests {
 	private const string ParentPageID = "33a865d7-7bed-48e8-880c-57aa191c55bf";
 	private string _fixtureRoot;

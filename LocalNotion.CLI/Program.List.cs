@@ -17,7 +17,7 @@ public static partial class Program {
 
 	/// <summary>Lists the objects of the workspace that the integration can see, or the named pages and databases.</summary>
 	public static async Task<int> ExecuteListCommand(ListContentsCommandArguments arguments, CancellationToken cancellationToken) {
-		// The API key comes from the command, from the key file or from the repository.
+		// The API key comes from the command, from the key file, from the user's secrets or from the repository.
 		var consoleLogger = new ConsoleLogger { Options = arguments.Verbose ? LogOptions.VerboseProfile : LogOptions.UserDisplayProfile };
 		var apiKey = ResolveNotionApiKey(arguments.APIKey);
 		if (string.IsNullOrWhiteSpace(apiKey) && LocalNotionRepository.Exists(arguments.Path)) {
@@ -25,7 +25,7 @@ public static partial class Program {
 			apiKey = repo.DefaultNotionApiKey;
 		}
 		if (string.IsNullOrWhiteSpace(apiKey)) {
-			consoleLogger.Info("No API key was supplied by --key, NOTION_API_KEY_FILE, or the repository");
+			consoleLogger.Info($"No API key was supplied by {ApiKeySources}");
 			return Constants.ERRORCODE_COMMANDLINE_ERROR;
 		}
 

@@ -35,17 +35,19 @@ public static partial class Program {
 		// The whole pull is one batch of changes, which the repository saves once at its end.
 		var failures = Array.Empty<PullFailure>();
 		await using (repo.Resources.EnterUpdateScope()) {
+			// A registry of an earlier release gives its credentials to the user's secrets, and the save at the end of the pull forgets them.
+			MoveRepositorySecrets(repo, consoleLogger);
 			var apiKey = ResolveNotionApiKey(arguments.APIKey, repo.DefaultNotionApiKey);
 			if (string.IsNullOrWhiteSpace(apiKey)) {
-				consoleLogger.Info("No API key was supplied by --key, NOTION_API_KEY_FILE, or the repository");
+				consoleLogger.Info($"No API key was supplied by {ApiKeySources}");
 				return -1;
 			}
 
-			// The private API is read as well when the line, the token file or the repository gives its token. A pull without one says what
-			// it will miss and asks for the token when someone is there to answer.
+			// The private API is read as well when the line, the token file, the user's secrets or the repository gives its token. A pull
+			// without one says what it will miss and asks for the token when someone is there to answer.
 			var tokenV2 = ResolveNotionTokenV2(arguments.TokenV2, repo.DefaultNotionTokenV2);
 			if (string.IsNullOrWhiteSpace(tokenV2))
-				tokenV2 = RequestNotionTokenV2(repo, consoleLogger, TokenV2Console);
+				tokenV2 = RequestNotionTokenV2(consoleLogger, TokenV2Console);
 			using var notion = gatewayFactory(apiKey, tokenV2, consoleLogger);
 			if (notion.UsesPrivateApi)
 				consoleLogger.Debug("Reading Notion's private API as well as the official one");

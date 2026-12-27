@@ -7,9 +7,12 @@
 // This notice must not be removed when duplicating this file or its contents, in whole or in part.
 
 using System;
+using System.IO;
 using System.Threading.Tasks;
 using LocalNotion.CLI;
 using NUnit.Framework;
+using Sphere10.Framework;
+using Sphere10.Framework.Application;
 
 namespace LocalNotion.Core.Tests;
 
@@ -21,14 +24,26 @@ namespace LocalNotion.Core.Tests;
 public sealed class LocalNotionFramework {
 
 	private static IDisposable _started;
+	private static string _secretsFolder;
 
-	/// <summary>Starts the Framework for the tests.</summary>
+	/// <summary>
+	/// Starts the Framework for the tests, with user secrets in a temporary folder, so that no test reads or changes the secrets of the person
+	/// who runs them.
+	/// </summary>
 	[OneTimeSetUp]
-	public void Start() => _started = Program.BuildFramework().Start();
+	public void Start() {
+		_secretsFolder = Tools.FileSystem.GetTempEmptyDirectory(true);
+		Program.UserSecrets = new UserSettingsSecrets(new PlainSettingsProvider(_secretsFolder));
+		_started = Program.BuildFramework().Start();
+	}
 
-	/// <summary>Ends the Framework after the tests.</summary>
+	/// <summary>Ends the Framework after the tests and deletes their user secrets.</summary>
 	[OneTimeTearDown]
-	public void End() => _started.Dispose();
+	public void End() {
+		_started.Dispose();
+		Program.UserSecrets = null;
+		Directory.Delete(_secretsFolder, true);
+	}
 
 	/// <summary>Runs the program with a command line, which starts and ends the Framework itself, and then starts it again for the tests.</summary>
 	public static async Task<int> RunProgramAsync(params string[] line) {
@@ -39,5 +54,10 @@ public sealed class LocalNotionFramework {
 		} finally {
 			_started = Program.BuildFramework().Start();
 		}
+	}
+
+	// Keeps settings records as they are, because the test host carries no application secret to encrypt the key of the user secrets with.
+	private sealed class PlainSettingsProvider(string directory) : DirectoryFileSettingsProvider(directory) {
+		public override bool EncryptSettings => false;
 	}
 }

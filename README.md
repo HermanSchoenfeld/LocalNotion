@@ -90,8 +90,11 @@ The official stable image is `ghcr.io/sphere10/local-notion:latest`. Native arch
 
 ```powershell
 docker pull ghcr.io/sphere10/local-notion:latest
-docker run --rm ghcr.io/sphere10/local-notion:latest --version
+docker run --rm --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:latest --version
+docker run --rm -it --mount type=volume,source=local-notion-state,target=/var/lib/localnotion ghcr.io/sphere10/local-notion:latest secrets set notion_api_key
 ```
+
+The image keeps its state, including your [user secrets](#notion-credentials), in `/var/lib/localnotion`, which it declares a volume. Name that volume in every `docker run`, as above: `--rm` deletes an unnamed volume with its container, and the secrets with it.
 
 For repeatable deployments, select an explicit published image version such as `ghcr.io/sphere10/local-notion:1.8.1`, or the immutable image digest recorded in that release's metadata.
 
@@ -141,7 +144,7 @@ Use the [Local Notion product page](https://sphere10.com/products/localnotion) f
 
 ### Create a website CMS
 
-`cms --add` creates one empty Notion database with the canonical website schema and preset Type, Status, Tags, and Themes options. Connect your Notion integration to the intended parent page first. Put its token in a private file and set `NOTION_API_KEY_FILE` to that file's path, then run:
+`cms --add` creates one empty Notion database with the canonical website schema and preset Type, Status, Tags, and Themes options. Connect your Notion integration to the intended parent page first. Keep its token in your [user secrets](#notion-credentials) with `localnotion secrets set notion_api_key`, or put it in a private file and set `NOTION_API_KEY_FILE` to that file's path, then run:
 
 ```bash
 localnotion cms --add --parent <notion-page-id> --title "My Website"
@@ -263,6 +266,23 @@ Local Notion is operated via a command-line interface that works similarly to Gi
 localnotion init -k secret_YourIntegrationToken
 ```
 
+### Notion credentials
+
+The integration token and the optional [`token_v2` cookie](#notions-private-api-optional) are kept in your user secrets: one encrypted file for every repository you use, outside them all. `init --key` and `init --token-v2` keep what they are given there, and the `secrets` command stores, removes and lists them. A person types or pastes the value at a hidden prompt, and a script pipes it in, so it never appears on the command line or in shell history:
+
+```bash
+localnotion secrets set notion_api_key
+cat ../private/notion-token-v2.txt | localnotion secrets set notion_token_v2
+localnotion secrets list
+localnotion secrets remove notion_token_v2
+```
+
+A command uses the first credential it finds: the `--key` or `--token-v2` option, the file that `NOTION_API_KEY_FILE` or `NOTION_TOKEN_V2_FILE` names, your user secrets, and last the repository's `registry.json` of an earlier release.
+
+The secrets file is `user_secrets.dat` in your Local Notion data folder: `%LOCALAPPDATA%\Local Notion` on Windows, `~/.local/share/Local Notion` on Linux and `~/Library/Application Support/Local Notion` on macOS. Its key is the `UserSecretsKey.setting` record beside it, and in the [Docker image](#run-the-image) both are in `/var/lib/localnotion`. On its own, copied, backed up or committed by mistake, the secrets file cannot be read. With its key record it can: that record is encrypted with a secret that ships with Local Notion, which hides it from a casual look only, so keep the folder private. Back the two files up together, because secrets whose key record is lost cannot be recovered and must be stored again.
+
+Earlier releases kept the token and the cookie in `.localnotion/registry.json`, which Git change tracking commits and pushes. A pull moves them into your user secrets and blanks them in the registry, so the next commit drops them from the repository. Its history still holds them: replace an integration token that was pushed, and sign the cookie's user out of Notion. When your user secrets already hold another value, they keep it, and the pull removes the registry's copy with a warning that names it without printing it. If the registry's value was the right one, keep it with `localnotion secrets set notion_api_key` or `localnotion secrets set notion_token_v2`.
+
 ### List Available Content
 
 ```bash
@@ -333,15 +353,15 @@ A pull reads Notion through the official API with the integration token. Given t
 export NOTION_TOKEN_V2_FILE="../private/notion-token-v2.txt"
 localnotion pull --all --fast
 
-# Or keep the token in the repository's registry, when the repository is set up
-localnotion init -k secret_YourIntegrationToken --token-v2 YourTokenV2
+# Or keep it in your user secrets, for every repository you use
+localnotion secrets set notion_token_v2
 ```
 
-To get the token, sign in to <https://www.notion.so> in a browser, open the developer tools (F12) and copy the value of the cookie named `token_v2`: in Chrome and Edge under **Application > Cookies > https://www.notion.so**, in Firefox under **Storage > Cookies**. It stops working when that user signs out. An `init` or a pull without a token warns what cannot be read and, at a console, asks for it once; press Enter alone to go on without it. Code that uses `LocalNotion.Core` passes it to `LocalNotionRepository.CreateNew(..., notionTokenV2: token)` or sets it later with `repository.UpdateNotionTokenV2(token)`.
+To get the token, sign in to <https://www.notion.so> in a browser, open the developer tools (F12) and copy the value of the cookie named `token_v2`: in Chrome and Edge under **Application > Cookies > https://www.notion.so**, in Firefox under **Storage > Cookies**. It stops working when that user signs out. An `init` or a pull without a token warns what cannot be read and, at a console, asks for it once and keeps it in your [user secrets](#notion-credentials); press Enter alone to go on without it. Code that uses `LocalNotion.Core` passes it to `LocalNotionRepository.CreateNew(..., notionTokenV2: token)` or sets it later with `repository.UpdateNotionTokenV2(token)`.
 
 With a token, a fast pull asks Notion for the current version of every page, database, data source and view that the repository holds and pulls those whose version changed, also when Notion's search has not listed the edit yet. Every view also stores how its author arranged it: the tabs of a database in their order, and the groups of a board or grouped table in the order the author dragged them into, without those the author hid. Every pulled page also stores how Notion presents it: whether it is full width, in small text or in another font, the width, height and alignment its author gave each image, video, file and embed, the part of the cover that shows on the page and on a card, the share of each column, table column widths, bookmark previews and code wrapping. The official API returns none of these, so without the token a page is rendered with the sizes of its theme. A backup shows a full-width page as wide as the window and a page of normal width as Notion's narrow column, while a website of the `cms` theme keeps one width for every page. All content still comes through the official API, and a pull goes on without the private API when it fails.
 
-The cookie grants the whole account of its user, while an integration token reaches only what was shared with the integration. A token kept in the registry is committed and pushed beside the integration token, so it reaches whoever can read the repository and the host that serves it: keep those private and `/.localnotion/` denied by the web server. A table with authored column widths draws every column its author did not resize at Notion's 120 pixels. The private API is not a published contract and Notion can change it without notice. See [Pull, render and publish](docs/cms/publishing.md#notions-private-api).
+The cookie grants the whole account of its user, while an integration token reaches only what was shared with the integration. Your user secrets keep it out of the repository, so a commit or a push never carries it. A token that an earlier release kept in the registry was committed and pushed beside the integration token, and the repository's history still holds it after a pull moves it: keep the repository private, `/.localnotion/` denied by the web server, and sign that user out of Notion to withdraw it. A table with authored column widths draws every column its author did not resize at Notion's 120 pixels. The private API is not a published contract and Notion can change it without notice. See [Pull, render and publish](docs/cms/publishing.md#notions-private-api).
 
 ### Git change tracking
 
@@ -411,6 +431,7 @@ sync       Synchronizes a Local Notion repository with Notion (until process man
 pull       Pulls Notion objects into a Local Notion repository
 render     Renders a Local Notion object (using local state only)
 prune      Removes objects from a Local Notion that no longer exist in Notion
+secrets    Sets, removes or lists the Notion API key and token_v2 kept in your user secrets, for every repository you use
 ```
 
 For detailed help on any command, and for the version:

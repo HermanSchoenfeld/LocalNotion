@@ -41,6 +41,9 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
+// Encrypts the key of the user secrets in the settings folder. The source is public, so it only keeps the key from a casual look.
+[assembly: AssemblyApplicationSecret("vISuEM-tb4bR5AfsaMqxjLfjhL1YBEyHkGkiteNNWg0")]
+
 // You can specify all the values or you can default the Build and Revision Numbers 
 // by using the '*' as shown below:
 // [assembly: AssemblyVersion("1.0.*")]

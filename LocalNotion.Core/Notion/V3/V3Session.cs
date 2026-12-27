@@ -62,7 +62,7 @@ internal class V3Session {
 				failures = ++_failures.Value;
 			_logger.Warning($"Notion's private API failed while {purpose}: {error.Message}");
 			if (failures == FailureLimit)
-				_logger.Warning("Notion's private API is left alone for the rest of this run. Check the token_v2 of the repository if this persists.");
+				_logger.Warning("Notion's private API is left alone for the rest of this run. Check the token_v2 in your user secrets if this persists.");
 			return null;
 		}
 	}

@@ -13,7 +13,7 @@ localnotion init --cms "NEW_DATABASE_UUID" --profile website --path "./website" 
 Remove-Variable notionKey
 ```
 
-Set `NOTION_API_KEY_FILE` to a protected key file as described in the creation guide. This PowerShell recipe reads that file and explicitly supplies `init --key`; `init` does not resolve the environment variable itself. Protect the generated registry and key file. This example leaves automatic Git and hosting setup disabled.
+Set `NOTION_API_KEY_FILE` to a protected key file as described in the creation guide. This PowerShell recipe reads that file and explicitly supplies `init --key`; `init` does not resolve the environment variable itself. `init` keeps the key in your [user secrets](../../README.md#notion-credentials), not in the registry, so a key kept there already makes `--key` unnecessary. Protect the key file. This example leaves automatic Git and hosting setup disabled.
 
 ## 2. Add a homepage
 

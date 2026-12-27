@@ -80,6 +80,13 @@ public interface ILocalNotionRepository : IDisposable, IAsyncDisposable {
 
 	void UpdateGitSettings(bool? enabled = null, bool? push = null);
 
+	/// <summary>
+	/// Keeps the API key that pulls read Notion with in the registry, or forgets it when <paramref name="apiKey"/> is null or blank. The
+	/// command line keeps keys in the user's secrets and calls this only to forget one that it moved there.
+	/// </summary>
+	/// <param name="apiKey">The API key of a Notion integration.</param>
+	void UpdateNotionApiKey(string apiKey);
+
 	/// <summary>Keeps the <c>token_v2</c> cookie that pulls read Notion's private API with, or forgets it when <paramref name="tokenV2"/> is null or blank.</summary>
 	/// <param name="tokenV2">The cookie of a signed-in Notion user. It grants that user's whole account.</param>
 	void UpdateNotionTokenV2(string tokenV2);

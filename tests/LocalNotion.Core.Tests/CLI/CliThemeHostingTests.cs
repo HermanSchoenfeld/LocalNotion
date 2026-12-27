@@ -20,6 +20,7 @@ namespace LocalNotion.Core.Tests;
 [TestFixture]
 [Category("Integration")]
 [NonParallelizable]
+[EmptyUserSecrets]
 public class CliThemeHostingTests {
 
 	private string _root;

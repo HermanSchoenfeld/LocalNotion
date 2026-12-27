@@ -422,6 +422,21 @@ public class LocalNotionRepository : SyncDisposable, ILocalNotionRepository {
 	}
 
 	/// <inheritdoc />
+	public void UpdateNotionApiKey(string apiKey) {
+		// An unchanged key leaves the repository as it is.
+		CheckLoaded();
+		apiKey = string.IsNullOrWhiteSpace(apiKey) ? null : apiKey.Trim();
+		if (string.Equals(Registry.NotionApiKey.ToNullWhenWhitespace(), apiKey, StringComparison.Ordinal))
+			return;
+
+		// Use the repository's normal change notifications and save lifecycle.
+		NotifyChanging();
+		Registry.NotionApiKey = apiKey;
+		RequiresSave = true;
+		NotifyChanged();
+	}
+
+	/// <inheritdoc />
 	public void UpdateNotionTokenV2(string tokenV2) {
 		// An unchanged token leaves the repository as it is.
 		CheckLoaded();

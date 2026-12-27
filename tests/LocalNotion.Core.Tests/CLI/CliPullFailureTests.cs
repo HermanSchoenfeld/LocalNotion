@@ -28,6 +28,7 @@ namespace LocalNotion.Core.Tests;
 [TestFixture]
 [Category("Integration")]
 [NonParallelizable]
+[EmptyUserSecrets]
 public class CliPullFailureTests {
 
 	private readonly Guid _good = Guid.Parse("11111111-1111-4111-8111-111111111111");
