@@ -7,6 +7,13 @@ on:
         description: Original completed tagged release workflow run ID
         type: string
         required: true
+      repository:
+        description: Repository of the original run
+        type: choice
+        options:
+          - Sphere10/LocalNotion
+          - HermanSchoenfeld/LocalNotion
+        default: Sphere10/LocalNotion
 permissions:
   contents: read
 defaults:
@@ -27,6 +34,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       ORIGINAL_RUN_ID: ${{ inputs.run_id }}
+      ORIGINAL_REPOSITORY: ${{ inputs.repository }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,14 +48,18 @@ jobs:
         id: original
         run: |
           if ($env:ORIGINAL_RUN_ID -cnotmatch '^[1-9][0-9]{0,19}$') { throw 'Supply a numeric Actions run ID.' }
-          $run = (& gh api "repos/Sphere10/LocalNotion/actions/runs/$env:ORIGINAL_RUN_ID" | ConvertFrom-Json)
+          if ($env:ORIGINAL_REPOSITORY -cnotin @('Sphere10/LocalNotion', 'HermanSchoenfeld/LocalNotion')) { throw 'The original run must belong to Sphere10/LocalNotion or HermanSchoenfeld/LocalNotion.' }
+          $run = (& gh api "repos/$env:ORIGINAL_REPOSITORY/actions/runs/$env:ORIGINAL_RUN_ID" | ConvertFrom-Json)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read the original workflow run.' }
           if ($run.path -cne '.github/workflows/release.yml' -or $run.event -cne 'push' -or $run.status -cne 'completed' -or $run.head_branch -cnotmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' -or $run.head_sha -cnotmatch '^[0-9a-f]{40}$') {
             throw 'Recovery requires a completed tagged run of the official release workflow.'
           }
           & git merge-base --is-ancestor $run.head_sha HEAD
           if ($LASTEXITCODE -ne 0) { throw 'The original release commit must belong to the official default branch history.' }
-          $jobs = (& gh api "repos/Sphere10/LocalNotion/actions/runs/$env:ORIGINAL_RUN_ID/jobs?filter=latest&per_page=100" | ConvertFrom-Json)
+          # The checkout holds every tag of this repository, so a run of the other one publishes only what the official tag names.
+          $taggedCommit = & git rev-parse --verify --quiet "refs/tags/$($run.head_branch)^{commit}"
+          if ($LASTEXITCODE -ne 0 -or $taggedCommit -cne $run.head_sha) { throw "The official tag $($run.head_branch) must point to the original release commit." }
+          $jobs = (& gh api "repos/$env:ORIGINAL_REPOSITORY/actions/runs/$env:ORIGINAL_RUN_ID/jobs?filter=latest&per_page=100" | ConvertFrom-Json)
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read the original job results.' }
           $platforms = Get-Content ./build/platforms.json -Raw | ConvertFrom-Json
           $requiredJobs = @('metadata', 'Build and test Docker') + @($platforms.include | ForEach-Object { "Package $($_.rid)" })
@@ -60,23 +72,24 @@ jobs:
           Write-Host "Recovering $version build $($run.run_number), commit $($run.head_sha), from run $env:ORIGINAL_RUN_ID."
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          github-token: ${{ github.token }}
-          repository: Sphere10/LocalNotion
+          # The workflow's own token downloads artifacts of this repository only, so the other one needs a token of its own.
+          github-token: ${{ inputs.repository != github.repository && secrets.PERSONAL_COPY_READ_TOKEN || github.token }}
+          repository: ${{ inputs.repository }}
           run-id: ${{ inputs.run_id }}
           pattern: native-*
           merge-multiple: true
           path: publish/artifacts
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          github-token: ${{ github.token }}
-          repository: Sphere10/LocalNotion
+          github-token: ${{ inputs.repository != github.repository && secrets.PERSONAL_COPY_READ_TOKEN || github.token }}
+          repository: ${{ inputs.repository }}
           run-id: ${{ inputs.run_id }}
           name: docker-launcher
           path: publish/artifacts
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          github-token: ${{ github.token }}
-          repository: Sphere10/LocalNotion
+          github-token: ${{ inputs.repository != github.repository && secrets.PERSONAL_COPY_READ_TOKEN || github.token }}
+          repository: ${{ inputs.repository }}
           run-id: ${{ inputs.run_id }}
           name: tested-docker-image
           path: publish
