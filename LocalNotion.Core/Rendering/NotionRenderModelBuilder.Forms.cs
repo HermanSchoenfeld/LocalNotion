@@ -8,7 +8,7 @@
 
 using System;
 using Sphere10.Framework;
-using Sphere10.Framework.Forms;
+using Sphere10.Framework.Data.Forms;
 using Sphere10.Framework.Web.VisualRenderer.Forms;
 using Sphere10.Framework.Web.VisualRenderer;
 
@@ -29,7 +29,10 @@ public sealed partial class NotionRenderModelBuilder {
 	/// </summary>
 	public string FormEndpoint { get; set; }
 
-	/// <summary>The captcha site key of the forms service, which a website sets in the <c>forms_site_key</c> code block of its Internal page.</summary>
+	/// <summary>
+	/// The captcha site key of the forms service, which a website sets in the <c>forms_site_key</c> code block of its Internal page. With
+	/// one, every form shows a captcha: one written without <c>&lt;Captcha&gt;</c> gets it beside its submit button.
+	/// </summary>
 	public string FormSiteKey { get; set; }
 
 	private FormPreparer FormPreparer => _formPreparer ??= new FormPreparer(new LocalNotionFormBinder(_repository));
@@ -41,15 +44,21 @@ public sealed partial class NotionRenderModelBuilder {
 	// The form a code block declares, or null when its definition cannot be read or bound, which is reported and leaves the block as code.
 	private FormView MapForm(ProjectionContext context, string definitionText) {
 		try {
-			// A form posts to the service only when the website names one and the form names itself.
-			var definition = FormMarkup.Read(definitionText);
-			var options = new FormViewOptions { CaptchaSiteKey = FormSiteKey?.Trim().ToNullWhenWhitespace() };
+			// A form posts to the service only when the website names one and the form names itself. A website with a captcha key asks every
+			// form for the captcha, so a form written without one gets it beside its submit button
+			var siteKey = FormSiteKey?.Trim().ToNullWhenWhitespace();
+			var written = FormMarkup.Read(definitionText);
+			var definition = siteKey != null ? written.WithCaptcha() : written;
+			var options = new FormViewOptions { CaptchaSiteKey = siteKey };
 			if (!string.IsNullOrWhiteSpace(FormEndpoint) && !string.IsNullOrWhiteSpace(definition.Name)) {
 				var address = $"{FormEndpoint.Trim().TrimEnd('/')}/api/forms/v1/{Uri.EscapeDataString(definition.Name)}";
 				options = options with { Action = address + "/submissions", SourceUrl = address + "/sources/{Name}" };
 			} else if (!string.IsNullOrWhiteSpace(FormEndpoint))
 				_logger?.Warning($"A form on '{context.Resource.Title}' has no name, so it is drawn as a preview that cannot be sent");
-			return FormPreparer.Prepare(definition, new FormBindContext { Mode = FormMode.New }, options);
+
+			// The page posts the hash of the definition as it was written, which the service holds under the form's name, not the hash of the
+			// form with the captcha that the website adds
+			return FormPreparer.Prepare(definition, new FormBindContext { Mode = FormMode.New }, options) with { Hash = written.GetHash() };
 		} catch (Exception error) {
 			_logger?.Warning($"The form on '{context.Resource.Title}' is shown as code because its definition cannot be used: {error.Message}");
 			return null;

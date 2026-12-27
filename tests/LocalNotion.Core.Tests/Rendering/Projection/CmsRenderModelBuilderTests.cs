@@ -17,7 +17,7 @@ using NUnit.Framework;
 using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework;
 using Sphere10.Framework.Web.VisualRenderer;
-using Sphere10.Framework.Forms;
+using Sphere10.Framework.Data.Forms;
 using Sphere10.Framework.Web.VisualRenderer.Forms;
 using File = System.IO.File;
 using VisualPage = Sphere10.Framework.Web.VisualRenderer.Page;
@@ -182,31 +182,48 @@ public class CmsRenderModelBuilderTests {
 		Assert.That(Token(document, caption), Is.EqualTo("h3_color_aux, link_button, h3_typed,,link_button"));
 	}
 
-	/// <summary>The forms of a page post to the forms service that the website's Internal page names, with its captcha site key.</summary>
+	/// <summary>
+	/// The forms of a page post to the forms service that the website's Internal page names, with its captcha site key. A form written without
+	/// a captcha shows one beside its submit button, since the service checks a captcha for every form of a website that has a key.
+	/// </summary>
 	[Test]
 	public async Task FormsPostToTheServiceThatTheInternalPageNames() {
-		// The article holds a form, and the Internal page names the service and its key.
-		await CreateDocument(LocalNotionMode.Online, "/");
-		var item = _repository.GetCMSItem("docs/first");
-		var page = _repository.Resources.GetPage(item.Parts[0]);
-		var form = new LocalNotion.Core.CodeBlock {
-			Id = Guid.NewGuid().ToString("D"),
-			Code = new() {
-				Language = "json",
-				Caption = [Run(NotionRenderModelBuilder.FormCaption)],
-				RichText = [Run("""{ "name": "contact", "sections": [ { "fields": [ { "type": "textBox", "id": "Name", "label": "Name" } ] } ] }""")]
-			}
-		};
-		_repository.Objects.Create(new Page { Id = page.ID });
-		_repository.Objects.Create(form);
-		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID, Children = [new NotionObjectGraph { ObjectID = form.Id }] });
-		SetInternal(item, ("forms_endpoint", "https://forms.example.test/\n"), ("forms_site_key", " site-key "));
-		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
+		// The article holds a form without a captcha, and the Internal page names the service and its key.
+		var block = await BuildFormAsync(ContactForm, ("forms_endpoint", "https://forms.example.test/\n"), ("forms_site_key", " site-key "));
 
-		// The form posts to the service, and the page carries the key for the captcha.
-		var block = Descendants(document).OfType<FormView>().Single();
+		// The form posts to the service, and the captcha beside its button carries the key.
 		Assert.That(block.Action, Is.EqualTo("https://forms.example.test/api/forms/v1/contact/submissions"));
-		Assert.That(block.CaptchaSiteKey, Is.EqualTo("site-key"));
+		Assert.That(block.SubmitCaptcha?.SiteKey, Is.EqualTo("site-key"));
+		Assert.That(Descendants(block).OfType<CaptchaView>(), Is.Empty, "The captcha stands beside the button, not among the fields");
+	}
+
+	/// <summary>A captcha that the author wrote among the fields stays where it is written, and the form shows no other.</summary>
+	[Test]
+	public async Task ACaptchaTheAuthorWroteStandsWhereItIsWritten() {
+		// The form has its own captcha after its field, and the website has a key.
+		var block = await BuildFormAsync(
+			"""{ "name": "contact", "sections": [ { "fields": [ { "type": "textBox", "id": "Name", "label": "Name" }, { "type": "captcha", "id": "Robot" } ] } ] }""",
+			("forms_endpoint", "https://forms.example.test/"),
+			("forms_site_key", "site-key")
+		);
+
+		// The one captcha is the author's, among the fields, with the key.
+		Assert.That(block.SubmitCaptcha, Is.Null);
+		Assert.That(Descendants(block).OfType<CaptchaView>().Select(captcha => (captcha.Id, captcha.SiteKey)), Is.EqualTo(new[] { ("Robot", "site-key") }));
+	}
+
+	/// <summary>A website without a captcha site key adds no captcha to its forms.</summary>
+	[TestCase(null)]
+	[TestCase("  ")]
+	public async Task AWebsiteWithoutASiteKeyAddsNoCaptcha(string siteKey) {
+		// The website names the service, and its key is missing or blank.
+		var block = siteKey == null
+			? await BuildFormAsync(ContactForm, ("forms_endpoint", "https://forms.example.test/"))
+			: await BuildFormAsync(ContactForm, ("forms_endpoint", "https://forms.example.test/"), ("forms_site_key", siteKey));
+
+		// The form shows no captcha.
+		Assert.That(block.SubmitCaptcha, Is.Null);
+		Assert.That(Descendants(block).OfType<CaptchaView>(), Is.Empty);
 	}
 
 	/// <summary>
@@ -396,6 +413,26 @@ public class CmsRenderModelBuilderTests {
 	};
 
 	private static RichTextText Run(string text) => new() { Text = new() { Content = text }, PlainText = text };
+
+	// A form of one field, with no captcha and no submit button.
+	private const string ContactForm = """{ "name": "contact", "sections": [ { "fields": [ { "type": "textBox", "id": "Name", "label": "Name" } ] } ] }""";
+
+	/// <summary>Builds the first article with a form in a JSON code block, and the Internal page's settings, and returns the drawn form.</summary>
+	private async Task<FormView> BuildFormAsync(string json, params (string Caption, string Text)[] settings) {
+		await CreateDocument(LocalNotionMode.Online, "/");
+		var item = _repository.GetCMSItem("docs/first");
+		var page = _repository.Resources.GetPage(item.Parts[0]);
+		var form = new LocalNotion.Core.CodeBlock {
+			Id = Guid.NewGuid().ToString("D"),
+			Code = new() { Language = "json", Caption = [Run(NotionRenderModelBuilder.FormCaption)], RichText = [Run(json)] }
+		};
+		_repository.Objects.Create(new Page { Id = page.ID });
+		_repository.Objects.Create(form);
+		_repository.Graphs.Create(new NotionObjectGraph { ObjectID = page.ID, Children = [new NotionObjectGraph { ObjectID = form.Id }] });
+		SetInternal(item, settings);
+		var document = new CmsRenderModelBuilder(_repository, Path.Combine(_fixtureRoot, "cms", "export")).Build(item);
+		return Descendants(document).OfType<FormView>().Single();
+	}
 
 	/// <summary>The value of a token of a page.</summary>
 	private static string Token(PageBase page, string name) => page.Tokens.Single(token => token.Name == name).Value;

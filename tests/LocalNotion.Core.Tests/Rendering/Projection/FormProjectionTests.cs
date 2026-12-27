@@ -60,6 +60,55 @@ public class FormProjectionTests {
 		Assert.That(result.Assets.Select(asset => asset.RelativePath), Has.Some.EndsWith("forms.js"));
 	}
 
+	/// <summary>
+	/// A website with a captcha site key shows a captcha on a form written without one, and its page still posts the hash of the definition as
+	/// it was written, which the service holds under the form's name.
+	/// </summary>
+	[TestCase("json", Enquiry)]
+	[TestCase("xml", """<Form name="enquiry" title="Enquiry"><Section><Fields><TextBox id="Name" label="Name" required="true" /><EmailBox id="Email" label="Email" required="true" /></Fields></Section></Form>""")]
+	public void ACaptchaTheWebsiteAddsKeepsTheHashOfTheDefinition(string language, string definition) {
+		// The website names the service and its captcha key, and the form has no captcha of its own.
+		var page = Project(Code(language, definition, "{FORM}"), "https://forms.example.test", "site-key");
+		var form = (FormView)page.Children.Single();
+		Assert.That(form.SubmitCaptcha?.SiteKey, Is.EqualTo("site-key"));
+
+		// The captcha changes the hash of the form, so a page that posted the hash of the form it drew would not match the service's.
+		var written = FormMarkup.Read(definition);
+		Assert.That(written.WithCaptcha().GetHash(), Is.Not.EqualTo(written.GetHash()));
+
+		// The drawn page shows the captcha and posts, with the answers, the hash of the definition as it was written.
+		var document = new HtmlParser().ParseDocument(new HtmlRenderer().Render(page, new RenderOptions { AssetBaseUrl = "assets" }).Html);
+		var body = document.QuerySelector("form.ln-form-body");
+		Assert.That(body.GetAttribute("action"), Is.EqualTo("https://forms.example.test/api/forms/v1/enquiry/submissions"));
+		Assert.That(body.GetAttribute("data-ln-form-hash"), Is.EqualTo(written.GetHash()));
+		Assert.That(document.QuerySelector("[data-sitekey='site-key']"), Is.Not.Null);
+	}
+
+	/// <summary>
+	/// A form that asks for a signature draws a box to sign in, posts as multipart, and its page loads the signature script and stylesheet
+	/// beside the forms runtime, which the website writes with its other files.
+	/// </summary>
+	[TestCase("json", """
+		{ "name": "job", "title": "Job sheet", "sections": [ { "fields": [
+		  { "type": "textBox", "id": "Name", "label": "Name" },
+		  { "type": "signatureBox", "id": "Signature", "label": "Customer signature", "required": true } ] } ] }
+		""")]
+	[TestCase("xml", """<Form name="job" title="Job sheet"><Section><Fields><TextBox id="Name" label="Name" /><SignatureBox id="Signature" label="Customer signature" required="true" /></Fields></Section></Form>""")]
+	public void ASignatureIsABoxToSignInWithItsScript(string language, string definition) {
+		var result = new HtmlRenderer()
+			.Render(Project(Code(language, definition, "{FORM}"), "https://forms.example.test"), new RenderOptions { AssetBaseUrl = "assets" });
+		var document = new HtmlParser().ParseDocument(result.Html);
+		var body = document.QuerySelector("form.ln-form-body");
+		Assert.That(body.GetAttribute("enctype"), Is.EqualTo("multipart/form-data"));
+		var box = body.QuerySelector("[data-ln-form-field='Signature'] [data-ln-form-pad]");
+		Assert.That(box, Is.Not.Null);
+		Assert.That(box.QuerySelector("canvas"), Is.Not.Null);
+		Assert.That(box.QuerySelector("input[type=file]").GetAttribute("name"), Is.EqualTo("Signature"));
+		Assert.That(document.QuerySelectorAll("script[src$='/resources/forms/signature.js']").Length, Is.EqualTo(1));
+		Assert.That(document.QuerySelectorAll("link[href$='/resources/forms/signature.css']").Length, Is.EqualTo(1));
+		Assert.That(result.Assets.Select(asset => asset.RelativePath), Has.Some.EndsWith("signature.js").And.Some.EndsWith("signature.css").And.Some.EndsWith("forms.js"));
+	}
+
 	/// <summary>A website that names no forms service draws its forms as previews that cannot be sent.</summary>
 	[Test]
 	public void WithoutAServiceAFormIsAPreview() {
@@ -175,14 +224,14 @@ public class FormProjectionTests {
 			repository.ObjectMap[row.Id] = row;
 	}
 
-	// The page that holds one block, in a repository of its own, projected for a website with the given forms service.
-	private static VisualPage Project(LocalNotion.Core.CodeBlock block, string endpoint) {
+	// The page that holds one block, in a repository of its own, projected for a website with the given forms service and captcha key.
+	private static VisualPage Project(LocalNotion.Core.CodeBlock block, string endpoint, string siteKey = null) {
 		var repository = Repository(out var resource);
 		return Project(repository, resource, block, endpoint);
 	}
 
-	// The page that holds one block, projected for a website with the given forms service.
-	private static VisualPage Project(FixtureRepository repository, LocalNotionPage resource, LocalNotion.Core.CodeBlock block, string endpoint) {
+	// The page that holds one block, projected for a website with the given forms service and captcha key.
+	private static VisualPage Project(FixtureRepository repository, LocalNotionPage resource, LocalNotion.Core.CodeBlock block, string endpoint, string siteKey = null) {
 		var page = new Page { Id = resource.ID };
 		var builder = new NotionRenderModelBuilder(repository) { FormEndpoint = endpoint };
 		return builder.Build(resource, Graph(page.Id, Graph(block.Id)), Objects(page, block), Path.GetTempPath());
