@@ -23,6 +23,11 @@ html {
     scroll-padding-top: 5em;
 }
 
+/* A long word without a break, such as a file path, wraps instead of widening the page. */
+body {
+    overflow-wrap: break-word;
+}
+
 /* Loading */
 #preloader {
     position: fixed;
