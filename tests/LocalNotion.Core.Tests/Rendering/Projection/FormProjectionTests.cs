@@ -16,7 +16,7 @@ using NUnit.Framework;
 using Sphere10.Framework.Application;
 using Sphere10.Framework.Web.Notion.V1;
 using Sphere10.Framework.Web.VisualRenderer;
-using Sphere10.Framework.Forms;
+using Sphere10.Framework.Data.Forms;
 using Sphere10.Framework.Web.VisualRenderer.Forms;
 
 namespace LocalNotion.Core.Tests;
@@ -227,13 +227,13 @@ public class FormProjectionTests {
 	// The page that holds one block, in a repository of its own, projected for a website with the given forms service and captcha key.
 	private static VisualPage Project(LocalNotion.Core.CodeBlock block, string endpoint, string siteKey = null) {
 		var repository = Repository(out var resource);
-		return Project(repository, resource, block, endpoint);
+		return Project(repository, resource, block, endpoint, siteKey);
 	}
 
 	// The page that holds one block, projected for a website with the given forms service and captcha key.
 	private static VisualPage Project(FixtureRepository repository, LocalNotionPage resource, LocalNotion.Core.CodeBlock block, string endpoint, string siteKey = null) {
 		var page = new Page { Id = resource.ID };
-		var builder = new NotionRenderModelBuilder(repository) { FormEndpoint = endpoint };
+		var builder = new NotionRenderModelBuilder(repository) { FormEndpoint = endpoint, FormSiteKey = siteKey };
 		return builder.Build(resource, Graph(page.Id, Graph(block.Id)), Objects(page, block), Path.GetTempPath());
 	}
 

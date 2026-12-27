@@ -10,8 +10,7 @@ using System;
 using Microsoft.Extensions.DependencyInjection;
 using Sphere10.Framework;
 using Sphere10.Framework.Application;
-using Sphere10.Framework.Forms;
-using Sphere10.Framework.Web.VisualRenderer.Forms;
+using Sphere10.Framework.Data.Forms;
 
 namespace LocalNotion.Core;
 
@@ -22,7 +21,7 @@ namespace LocalNotion.Core;
 /// </summary>
 public class LocalNotionFormBinder : FormBinder {
 
-	private static readonly Lazy<IServiceProvider> OwnServices = new(() => new ServiceCollection().AddFormServices().BuildServiceProvider());
+	private static readonly Lazy<IServiceProvider> OwnServices = new(() => new ServiceCollection().AddFormDataServices().BuildServiceProvider());
 
 	private readonly NotionFormDataSourceProvider _notion;
 

@@ -10,9 +10,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Sphere10.Framework;
-using Sphere10.Framework.Forms;
-using Sphere10.Framework.Web.VisualRenderer.Forms;
-using FormDataSource = Sphere10.Framework.Web.VisualRenderer.Forms.DataSource;
+using Sphere10.Framework.Data.Forms;
+using FormDataSource = Sphere10.Framework.Data.Forms.DataSource;
 using Sphere10.Framework.Web.Notion.V1;
 
 namespace LocalNotion.Core;
