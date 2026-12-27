@@ -293,10 +293,10 @@ The bundle contains only the launcher source/scripts, installer entry points, RE
 | `linux-x64` | `ubuntu-24.04` | `localnotion-linux-x64.tar.gz` | Linux x64 |
 | `linux-arm64` | `ubuntu-24.04-arm` | `localnotion-linux-arm64.tar.gz` | Linux ARM64 |
 | `linux-arm` | `ubuntu-24.04` | `localnotion-linux-arm.tar.gz` | ARM32 under QEMU |
-| `osx-x64` | `macos-15-intel` | `localnotion-osx-x64.tar.gz` | macOS Intel |
-| `osx-arm64` | `macos-15-intel` | `localnotion-osx-arm64.tar.gz` | Archive and arm64 Mach-O check, not executed |
+| `osx-x64` | `macos-15` | `localnotion-osx-x64.tar.gz` | macOS x64 under Rosetta 2 |
+| `osx-arm64` | `macos-15` | `localnotion-osx-arm64.tar.gz` | macOS Apple Silicon |
 
-The ARM32 job first checks the archive without executing it, then runs the extracted executable in a `linux/arm/v7` .NET runtime-dependencies container under QEMU and verifies its full version identity. The macOS Apple Silicon archive is cross-built on the macOS Intel runner, because GitHub could not supply a macOS arm64 runner for the 1.9.0 release; its job checks the archive without executing it and confirms with `file` that the executable is an arm64 Mach-O program. Other matrix jobs run their packaged executables directly. Windows x64 and Linux x64 also run the repository-path regression. Docker is built for `linux/amd64` and checked for version, help, and Git ownership behavior before its exact tested image is saved for publication.
+The ARM32 job first checks the archive without executing it, then runs the extracted executable in a `linux/arm/v7` .NET runtime-dependencies container under QEMU and verifies its full version identity. Both macOS archives are built on the Apple Silicon runner, because GitHub's macOS Intel runners were too scarce to finish the 1.9.1 and 1.9.2 releases. The x64 archive is cross-built there, and its job installs Rosetta 2 when the image lacks it before running the packaged executable. The smoke mode `archive`, which no entry uses at present, checks an `osx-arm64` archive without executing it and confirms with `file` that the executable is an arm64 Mach-O program. Other matrix jobs run their packaged executables directly. Windows x64 and Linux x64 also run the repository-path regression. Docker is built for `linux/amd64` and checked for version, help, and Git ownership behavior before its exact tested image is saved for publication.
 
 Each published release contains these eight native archives plus:
 

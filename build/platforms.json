@@ -38,15 +38,15 @@
     },
     {
       "rid": "osx-x64",
-      "runner": "macos-15-intel",
+      "runner": "macos-15",
       "archiveExtension": "tar.gz",
-      "smoke": "native"
+      "smoke": "rosetta"
     },
     {
       "rid": "osx-arm64",
-      "runner": "macos-15-intel",
+      "runner": "macos-15",
       "archiveExtension": "tar.gz",
-      "smoke": "archive"
+      "smoke": "native"
     }
   ]
 }

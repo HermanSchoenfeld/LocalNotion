@@ -94,8 +94,17 @@ jobs:
       - name: Build complete self-contained package
         run: |
           ./build/package.ps1 -Runtime $env:TARGET_RUNTIME -Version $env:RELEASE_VERSION -BuildNumber $env:BUILD_NUMBER -SourceRevisionId $env:SOURCE_REVISION -OutputDirectory ./publish/artifacts
+      - name: Make Rosetta available for the x64 package
+        if: matrix.smoke == 'rosetta'
+        shell: bash
+        run: |
+          # An Apple silicon runner starts an x64 executable only through Rosetta 2, which its image may lack.
+          if ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+            sudo /usr/sbin/softwareupdate --install-rosetta --agree-to-license
+          fi
+          /usr/bin/arch -x86_64 /usr/bin/true
       - name: Smoke-test extracted native package
-        if: matrix.smoke == 'native'
+        if: matrix.smoke == 'native' || matrix.smoke == 'rosetta'
         run: |
           $archive = "./publish/artifacts/localnotion-$env:TARGET_RUNTIME.$env:ARCHIVE_EXTENSION"
           ./build/test-package.ps1 -ArchivePath $archive -Runtime $env:TARGET_RUNTIME -Version $env:RELEASE_VERSION -BuildNumber $env:BUILD_NUMBER -SourceRevisionId $env:SOURCE_REVISION

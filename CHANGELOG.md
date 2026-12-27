@@ -1,10 +1,10 @@
 # Changelog
 
-## 1.9.2
+## 1.9.3
 
 - Build on the Framework 3.3.0 packages.
-- Publish the changes of 1.9.0 and 1.9.1, which were tagged but never released: GitHub could not supply the macOS runners that build their Apple archives.
-- Build the macOS Apple Silicon archive on the macOS Intel runner. Its release job checks the archive and confirms that the executable is an arm64 program, but no longer runs it before publication.
+- Publish the changes of 1.9.0, 1.9.1 and 1.9.2, which were tagged but never released: GitHub could not supply the macOS runners that build their Apple archives.
+- Build both macOS archives on GitHub's Apple Silicon runner. The release job runs the Apple Silicon executable directly and the x64 executable through Rosetta 2 before publication.
 - Keep the Notion integration token and the `token_v2` cookie in the user's secrets: one encrypted file, `user_secrets.dat` in the Local Notion data folder, for every repository of the user and outside them all, so Git change tracking never commits or pushes them. Its key is the encrypted `UserSecretsKey` settings record beside it. Builds on the user secrets of Framework 3.3.0.
 - The new `secrets` command stores (`secrets set notion_api_key` or `notion_token_v2`), removes and lists them. `set` reads the value from a hidden prompt at a console and from standard input otherwise, so it never appears on the command line.
 - A command takes a credential from `--key` or `--token-v2`, then the file that `NOTION_API_KEY_FILE` or `NOTION_TOKEN_V2_FILE` names, then the user secrets, and last the repository's `registry.json`.
