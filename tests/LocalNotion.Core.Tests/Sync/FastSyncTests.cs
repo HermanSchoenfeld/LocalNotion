@@ -29,6 +29,9 @@ namespace LocalNotion.Core.Tests;
 [FixtureLifeCycle(LifeCycle.InstancePerTestCase)]
 [Parallelizable(ParallelScope.Children)]
 public partial class FastSyncTests {
+	// The members of the record of a page that its author made full width and whose cover the author moved, as Notion writes them.
+	private const string FullWidthRecord =
+		"""{ "space_id": "5b1d2c3e-0000-4000-8000-000000000001", "format": { "page_full_width": true, "page_cover_position": 0.4 } }""";
 	private static readonly DateTime Old = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 	private readonly string _databaseID = Id();
 	private readonly string _sourceID = Id();
@@ -563,6 +566,60 @@ public partial class FastSyncTests {
 		Assert.That(block.SpaceId, Is.EqualTo("5b1d2c3e-0000-4000-8000-000000000001"));
 		Assert.That(block.Format.Width, Is.EqualTo(480));
 		Assert.That(block.Format.Alignment, Is.EqualTo("center"));
+	}
+
+	/// <summary>
+	/// An author who changes the width of a page or moves its cover may change nothing that the official API tells. The version of the page's
+	/// record tells of it, and the pull stores the page as Notion presents it now, also when the author took a setting back.
+	/// </summary>
+	[Test]
+	public async Task FormatThatChangedAloneIsFoundByItsVersion() {
+		// The versions are recorded, then the author makes a row full width and moves its cover. Its edit time stays.
+		var records = Records();
+		await Pull(records);
+		records.SetBlock(_row2, 4, Old, json: FullWidthRecord);
+		await Pull(records);
+
+		// The row has both settings.
+		var stored = (Page)_repository.Objects.Get(_row2);
+		Assert.That(stored.Format.FullWidth, Is.True);
+		Assert.That(stored.Format.CoverPosition, Is.EqualTo(0.4));
+
+		// The author takes both back, after which the row has neither.
+		records.SetBlock(_row2, 5, Old, json: """{ "space_id": "5b1d2c3e-0000-4000-8000-000000000001" }""");
+		await Pull(records);
+		stored = (Page)_repository.Objects.Get(_row2);
+		Assert.That(stored.Format, Is.Null);
+		Assert.That(stored.SpaceId, Is.EqualTo("5b1d2c3e-0000-4000-8000-000000000001"));
+	}
+
+	/// <summary>
+	/// A column that joins or leaves the database changes every row and stamps none of them, and the change of the database has a fast pull go
+	/// through everything. Each row takes its new properties and keeps how Notion presents it, whether or not the private API can be asked.
+	/// </summary>
+	[Test]
+	public async Task RowKeepsItsFormatWhenTheColumnsOfTheDatabaseChange([Values] bool withPrivateApi) {
+		// The row is full width with its cover moved.
+		var records = Records();
+		await Pull(records);
+		records.SetBlock(_row2, 4, Old, json: FullWidthRecord);
+		await Pull(records);
+
+		// The database gets a column, which stamps the database alone.
+		var row = Row(_row2, "Row two");
+		row.Properties["Budget"] = Rich("");
+		_workspace.AddPage(row);
+		_workspace.EditDatabase(_databaseID, _now);
+		_workspace.ClearRequests();
+		await Pull(withPrivateApi ? records : null);
+
+		// The row has the column without its body being read, and is presented as before.
+		var stored = (Page)_repository.Objects.Get(_row2);
+		Assert.That(stored.Properties.Keys, Does.Contain("Budget"));
+		Assert.That(_workspace.BodyReads, Is.Empty);
+		Assert.That(stored.SpaceId, Is.EqualTo("5b1d2c3e-0000-4000-8000-000000000001"));
+		Assert.That(stored.Format?.FullWidth, Is.True);
+		Assert.That(stored.Format?.CoverPosition, Is.EqualTo(0.4));
 	}
 
 	/// <summary>The versions are kept in the LASTSYNC file beside the sync times, not in the registry, and a reopened repository reads them from there.</summary>

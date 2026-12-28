@@ -31,7 +31,7 @@ Find the first boundary missing expected evidence: Notion save, pull, render, tr
 | Breadcrumb keeps an old parent title | Regenerate descendants after renaming the parent. A fresh full render corrected the inspected unchanged article in the isolated 1.5.0.12 preview. |
 | Copy belongs to another record | Trace the owning Section/framing row, not just the visible URL. |
 | Order wrong or unstable | Arrange the rows in the CMS database's first view, its leftmost tab. Check that the view does not filter the row out, then pull the whole database. A fast pull reads the order too. A pull of single pages with `--objects` does not. |
-| Small text, the font or the cover position is gone after a pull, or a backup lost its full width | Local Notion 1.9.3 loses the format that came from Notion's private API when a pull refreshes only the properties of a page. Pull with `--force` and a `token_v2` cookie, which reads the page and its format again. |
+| Small text, the font or the cover position is gone after a pull, or a backup lost its full width | Local Notion 1.9.3 lost the format that came from Notion's private API when a pull refreshed only the properties of a page, for example after a column was added to its database or removed from it. This is fixed in 1.9.4, which keeps the format. A page that already lost it gets it back when its body is read again: edit the page in Notion, or pull with `--force` and a `token_v2` cookie. |
 | Theme differs after upgrade | Existing extracted overrides can mask embedded defaults. |
 | Theme preset fails | A choice name does not install a theme; inspect catalog/configuration errors. |
 

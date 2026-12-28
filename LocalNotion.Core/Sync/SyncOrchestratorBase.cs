@@ -875,8 +875,15 @@ public abstract class SyncOrchestratorBase {
 					// Keep the cached body, localized file links, render paths and media resources intact.
 					pageGraph = Repository.Graphs.Get(pageID);
 					pageObjects = Repository.Objects.Load(pageGraph);
-					pageObjects[notionPage.Id] = notionPage;
 					localPage.Renders = previousPage.Renders;
+
+					// Only the private API tells the workspace and the format of a page, and it is read together with the body. The page keeps what
+					// the repository holds of them, as it keeps its body.
+					if (pageObjects.TryGetValue(notionPage.Id, out var held) && held is Page heldPage) {
+						notionPage.SpaceId = heldPage.SpaceId;
+						notionPage.Format = heldPage.Format;
+					}
+					pageObjects[notionPage.Id] = notionPage;
 				} else {
 					Logger.Info($"Fetching page graph for '{notionPage.GetTextTitle()}' ({notionPage.Id})");
 					var content = await Notion.Pages.FetchContentAsync(notionPage, cancellationToken);

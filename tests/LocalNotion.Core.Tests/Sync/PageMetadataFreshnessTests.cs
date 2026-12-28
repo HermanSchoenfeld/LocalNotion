@@ -185,6 +185,67 @@ public class PageMetadataFreshnessTests {
 		AssertFilesUnchanged(body, BodyFiles());
 	}
 
+	/// <summary>
+	/// A page whose properties alone changed keeps its width, text size and font and the positions of its cover. Only the private API tells
+	/// them, and a pull asks it when it reads the body, which such a change does not fetch again. An ordinary pull and a fast pull of the page
+	/// do the same.
+	/// </summary>
+	[Test]
+	public async Task PropertyChangeKeepsHowNotionPresentsThePage([Values] bool fast) {
+		// The repository holds the page as a pull with the private API left it. The official API returns it without one of its properties.
+		await AddCachedPage();
+		_cachedPage.SpaceId = "5b1d2c3e-0000-4000-8000-000000000001";
+		_cachedPage.Format = new PageFormat { FullWidth = true, SmallText = true, Font = "serif", CoverPosition = 0.4, CardCoverPosition = 0.7 };
+		_repository.Objects.Update(_cachedPage);
+		var transport = new PageOnlyTransport(Page(new DatasourceParent { DataSourceId = _dataSourceID, DatabaseId = _databaseID }));
+
+		// The page is pulled with the edit time that it had, and the repository is opened again.
+		SyncOrchestratorBase orchestrator = fast
+			? new FastSyncOrchestrator(transport.CreateGateway(), _repository)
+			: new StandardSyncOrchestrator(transport.CreateGateway(), _repository);
+		await orchestrator.DownloadPageAsync(_pageID, _edited, new DownloadOptions { Render = false, FaultTolerant = false });
+		await _repository.SaveAsync();
+		_repository.Dispose();
+		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.Open(_root);
+
+		// The property is gone and only the page itself was read. What the private API had told of the page is as it was.
+		var stored = (Page)_repository.Objects.Get(_pageID);
+		Assert.That(stored.Properties.Keys, Is.EqualTo(new[] { "title" }));
+		Assert.That(transport.OtherRequests, Is.Zero);
+		Assert.That(stored.SpaceId, Is.EqualTo(_cachedPage.SpaceId));
+		Assert.That(JsonConvert.SerializeObject(stored.Format), Is.EqualTo(JsonConvert.SerializeObject(_cachedPage.Format)));
+	}
+
+	/// <summary>
+	/// A page that its author left as Notion presents every page has a workspace and no format. A change of its properties alone keeps the
+	/// workspace and gives it no format.
+	/// </summary>
+	[Test]
+	public async Task PropertyChangeKeepsTheWorkspaceOfAPageWithoutAFormat([Values] bool fast) {
+		// The repository holds the page with its workspace and without a format. The official API returns it without one of its properties.
+		await AddCachedPage();
+		_cachedPage.SpaceId = "5b1d2c3e-0000-4000-8000-000000000001";
+		_cachedPage.Format = null;
+		_repository.Objects.Update(_cachedPage);
+		var transport = new PageOnlyTransport(Page(new DatasourceParent { DataSourceId = _dataSourceID, DatabaseId = _databaseID }));
+
+		// The page is pulled with the edit time that it had, and the repository is opened again.
+		SyncOrchestratorBase orchestrator = fast
+			? new FastSyncOrchestrator(transport.CreateGateway(), _repository)
+			: new StandardSyncOrchestrator(transport.CreateGateway(), _repository);
+		await orchestrator.DownloadPageAsync(_pageID, _edited, new DownloadOptions { Render = false, FaultTolerant = false });
+		await _repository.SaveAsync();
+		_repository.Dispose();
+		_repository = (CMSLocalNotionRepository)await LocalNotionRepository.Open(_root);
+
+		// The property is gone, the workspace is as it was and the page still has no format.
+		var stored = (Page)_repository.Objects.Get(_pageID);
+		Assert.That(stored.Properties.Keys, Is.EqualTo(new[] { "title" }));
+		Assert.That(transport.OtherRequests, Is.Zero);
+		Assert.That(stored.SpaceId, Is.EqualTo("5b1d2c3e-0000-4000-8000-000000000001"));
+		Assert.That(stored.Format, Is.Null);
+	}
+
 	/// <summary>An update with a page that has no name is refused before any update is announced, and the stored page stays as it was.</summary>
 	[Test]
 	public async Task InvalidReplacementIsRejectedBeforeAnyUpdateNotification() {

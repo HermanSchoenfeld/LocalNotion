@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.4
+
+- Keep the width, text size, font and cover position of a page when a pull finds other properties, another icon or cover, or another parent at an unchanged edit time. Notion's private API alone tells them, and a pull reads its record of a page together with the body, which is not fetched again for such a change. 1.9.3 stored the page without them, so a column that was added to a database or removed from it took them from every row that was not edited since its last pull. A page that lost them gets them back when its body is read again, after an edit of the page or with `pull --force`.
+
 ## 1.9.3
 
 - Build on the Framework 3.3.0 packages.
