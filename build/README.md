@@ -57,7 +57,7 @@ The native Windows archive installer is a separate end-user script compatible wi
 
 ## Version and build number
 
-[Version.props](../Version.props) is the shared source for the CLI and Core release version, currently `1.8.2`. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value.
+[Version.props](../Version.props) is the shared source for the CLI and Core release version. The renderer package is versioned independently. [Directory.Build.props](../Directory.Build.props) and [Directory.Build.targets](../Directory.Build.targets) derive the application version fields from that value.
 
 For version `1.7.0`, build number `17`, and commit `<commit>`:
 
@@ -345,6 +345,8 @@ If the GHCR package already exists, its settings must allow this repository's wo
 Open [Actions → Build and release Local Notion](https://github.com/Sphere10/LocalNotion/actions/workflows/release.yml). The run title includes its build number. Open a failed job and step to see validation output; native jobs are named `Package <rid>`. Successful preview outputs appear in the run's **Artifacts** list, including `native-<rid>`, `docker-launcher`. Published downloads and notes appear on [GitHub Releases](https://github.com/Sphere10/LocalNotion/releases).
 
 Native and launcher workflow artifacts are retained for seven days; the saved tested Docker image is retained for one day. Retry failed publication jobs promptly in the same run so the exact tested outputs remain available. Fix a build/test failure before creating a new publishing attempt. If publication already created a draft, follow the identity and retry rules below; an expired or changed artifact is not permission to overwrite a release with rebuilt bytes.
+
+A macOS job that is cancelled after 15 minutes with **The job was not acquired by Runner of type hosted even after multiple attempts** never got a machine. GitHub's shared Mac runners are scarce at times, so this is not a fault in the source. Use **Re-run failed jobs** on the same run. It repeats only the jobs that did not pass and the publication, and keeps the packages and the Docker image that are already built, so do it within the day for which that image is kept. If no Mac runner becomes free, publish the run of the other repository as described under [recovery](#recover-publication-after-a-publisher-fix).
 
 ## Preview the workflow
 

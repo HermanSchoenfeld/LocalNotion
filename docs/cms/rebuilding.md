@@ -107,7 +107,7 @@ Check the custom theme package's private definitions and public asset destinatio
 
 ## 4. Pull the entire CMS and render it again
 
-Check that the selected executable supports the documented options and `git` command. Run Local Notion commands sequentially. The existing private registry supplies the connection; the following commands contain no key argument. Keep their logs private because content or authentication details may appear in diagnostic output.
+Check that the selected executable supports the documented options and `git` command. Run Local Notion commands sequentially, as the user whose [user secrets](../../README.md#notion-credentials) hold the integration key. A registry of an earlier release can still hold the key, and the pull then moves it into the user secrets. The registry supplies the CMS database, and the following commands contain no key argument. Keep their logs private because content or authentication details may appear in diagnostic output.
 
 ```powershell
 localnotion git --help

@@ -89,3 +89,7 @@ git remote add origin "YOUR_PRIVATE_GIT_REMOTE"
 If Git is already initialized or the remote already exists, inspect and adjust that setup rather than repeating initialization. Configure and test the intended branch/upstream with ordinary Git before enabling Local Notion's automatic push. Changing Local Notion's settings does not create a Git repository or verify a remote, authentication or server deployment.
 
 For a new Local Notion repository, the existing `init --git` and `init --git-push` options enable these behaviors at initialization. Use `localnotion git` to inspect or change an existing repository without reinitializing it. A successful configuration change is separate from a later content operation, Git transfer and activation of the hosted website.
+
+From Local Notion 1.8.1 on, the `.gitignore` that `init --git` writes leaves out Local Notion's own state: the registry, the stored Notion objects, graphs and properties, and the logs. From 1.9.3 on it also leaves out `LASTSYNC`, the times of the last pulls. Everything else is committed, such as the themes, the rendered pages and the Nginx configuration. A clone therefore has no registry, which holds the repository's settings, so keep a private copy of it.
+
+A repository that an earlier release initialized keeps the `.gitignore` it has, because nothing updates an existing one. Add the line `/.localnotion/LASTSYNC` to it, or each completed pull of the database commits the new times.

@@ -19,7 +19,7 @@ Categories create intermediate hierarchy nodes. Documentation can become an infe
 
 ## Unicode names and URLs
 
-Current development builds preserve Unicode letters, decimal digits and combining marks in resource names and CMS paths. For example, a Page titled `توجيه` beneath Root `مقالات` and Category1 `تشفير` becomes `/مقالات/تشفير/توجيه`. Accents are retained: `Café` becomes `/café`.
+Local Notion 1.7.0 and later preserves Unicode letters, decimal digits and combining marks in resource names and CMS paths. For example, a Page titled `توجيه` beneath Root `مقالات` and Category1 `تشفير` becomes `/مقالات/تشفير/توجيه`. Accents are retained: `Café` becomes `/café`.
 
 Names are lowercased with invariant casing and normalized to Unicode form C, so equivalent composed and decomposed spellings produce the same slug. Spaces and supported word separators become hyphens. Reserved syntax, control characters and unsupported symbols are removed. A resource title containing only punctuation or symbols uses its Notion ID as a fallback name; that fallback does not replace a readable Arabic or other Unicode title. Keep CMS page/category paths meaningful and unique.
 

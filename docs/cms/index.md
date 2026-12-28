@@ -212,7 +212,7 @@ A CMS database made by an earlier version can still have a **Sequence** number c
 
 Ordinary Page, Section and Gallery content requires **Published** and no future **Publish On** date. The date is evaluated against UTC during generation. Draft, QA and Hidden do not publish ordinary content. A scheduled or Hidden change takes effect only after the next completed download, render and publication cycle.
 
-Framing is selected independently of that ordinary-content gate. A Draft Footer can still frame a Page. Use deliberate placement or the supported hide Tags on the content owner to change framing behavior. Appendix A gives the complete rules.
+Header, NavBar, Footer and Internal rows follow the same rule. A row that is Draft, QA, Hidden or not yet due frames no page. To keep a Footer but leave it off some pages, use the supported hide Tags on those pages. Appendix A gives the complete rules.
 
 ## 5. Write and Arrange the Content
 

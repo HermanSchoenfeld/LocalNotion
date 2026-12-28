@@ -46,7 +46,7 @@ Download a native archive to run Local Notion directly on Windows, Linux, or mac
 
 Each unified release includes release notes, [SHA-256 checksums](https://github.com/Sphere10/LocalNotion/releases/latest/download/SHA256SUMS.txt), and [release metadata](https://github.com/Sphere10/LocalNotion/releases/latest/download/release.json). Browse [all releases](https://github.com/Sphere10/LocalNotion/releases) for earlier versions.
 
-See the [changelog](CHANGELOG.md) for command, CMS and packaging changes in version 1.8.1.
+See the [changelog](CHANGELOG.md) for the command, CMS and packaging changes of each version.
 
 To run Local Notion in a container instead, see [Get started with Docker](#get-started-with-docker).
 
@@ -164,7 +164,7 @@ See [managing the CMS database](docs/cms/create-a-cms.md#manage-the-cms-database
 
 The creation command prints the new database ID and URL. It leaves zero active content rows; one temporary setup row is retained in Notion's Trash to work around its 100-option request limit. It does not copy existing website content, initialize a local repository, or publish a website. See [Create a CMS](docs/cms/create-a-cms.md) for credentials, required permissions, version availability, and the next steps. [Build your first website](docs/cms/first-website.md) provides a complete example.
 
-Current development builds include refined and standard menu layouts, optional linked product cards, compact/wide modifiers and an auxiliary-colour menu surface. Creating or opening a local repository installs their matching templates and public assets while preserving existing overrides. Choose these options on the NavBar row's **Themes**, with the existing `color_aux_*` palette where needed. See [menu layout and colours](docs/cms/headers-and-navigation.md#choose-the-menu-layout-and-colours).
+Local Notion 1.7.0 and later includes refined and standard menu layouts, optional linked product cards, compact/wide modifiers and an auxiliary-colour menu surface. Creating or opening a local repository installs their matching templates and public assets while preserving existing overrides. Choose these options on the NavBar row's **Themes**, with the existing `color_aux_*` palette where needed. See [menu layout and colours](docs/cms/headers-and-navigation.md#choose-the-menu-layout-and-colours).
 
 ## Build From Source
 

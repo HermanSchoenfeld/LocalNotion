@@ -4,7 +4,7 @@ Run Local Notion on your own computer or server using the image built from the o
 
 The image runs the Local Notion CLI. It synchronizes Notion content and renders HTML into persistent storage. It does not include a web interface or an HTTP server, and Compose does not expose any ports.
 
-Version **1.7.0** adds the same `git` settings and `create-cms` commands provided by native builds. See [Git configuration](../docs/git.md) and [Create a CMS](../docs/cms/create-a-cms.md). When upgrading, update the image selected by your launcher or service, not only the source checkout.
+Version **1.7.0** adds the same `git` settings that native builds provide, and **1.8.1** the `cms --add` command that creates a CMS database. See [Git configuration](../docs/git.md) and [Create a CMS](../docs/cms/create-a-cms.md). When upgrading, update the image selected by your launcher or service, not only the source checkout.
 
 ## Choose how to run
 

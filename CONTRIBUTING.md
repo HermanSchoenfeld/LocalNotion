@@ -153,8 +153,9 @@ step. Do not manually push a development image to GHCR. The unified GitHub
 Actions workflow publishes native archives, the Windows Docker launcher, the
 GitHub Release, and the exact Docker image tested by CI.
 
-The checkout must be clean, based on official `master`, and use
-`Sphere10/LocalNotion` as `origin`. Choose a new semantic version and preview:
+The checkout must be clean and descend from official `master`. If your remote for
+`Sphere10/LocalNotion` is not called `origin`, add `-Remote <name>` to both commands
+below. Choose a new semantic version and preview:
 
 ```powershell
 .\build\release.ps1 -Version 1.6.1 -WhatIf
