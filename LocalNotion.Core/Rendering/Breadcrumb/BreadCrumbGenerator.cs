@@ -212,8 +212,10 @@ public class BreadCrumbGenerator : IBreadCrumbGenerator {
 	private bool TryGetBreadcrumbContentResource(string slug, out LocalNotionResource resource) {
 		// A raw framing export can register its CMS slug without supplying a public ancestor title.
 		resource = null;
+		// A row that is not published has no page on the website either, so its slug is the category that it names.
 		if (Repository.Resources.TryFindRenderBySlug(slug, out var render) && Repository.Resources.TryGet(render.ResourceID, out resource) &&
-			(resource is not LocalNotionPage { CMSProperties: { } properties } || !CMSHelper.IsFramingContent(properties.PageType)))
+			(resource is not LocalNotionPage { CMSProperties: { } properties } || !CMSHelper.IsFramingContent(properties.PageType)) &&
+			new HostedResourceVisibility(Repository).IsServed(resource))
 			return true;
 
 		// A framing alias must not hide a genuine rendered Page or Gallery at the same address.

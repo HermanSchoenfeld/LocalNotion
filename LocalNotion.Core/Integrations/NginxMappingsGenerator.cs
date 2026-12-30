@@ -267,6 +267,9 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 
 	private const string PrivatePathDenialsComment = "# Repository metadata and Git history must never be served as static content.";
 
+	private const string WithheldPathsComment =
+		"# Not published: the CMS database, the rows that are not Published and due, and what those rows hold. Written again by every pull.";
+
 	private static readonly string[] ExemptFiles = [Constants.SitemapFileName];
 
 	// The locations of the configuration above that keep the repository's own files out of the static root. A configuration
@@ -372,10 +375,26 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 		}).ToArray();
 		// Validate protection before opening the file: a collision must preserve the previous configuration.
 		var protectedPhysicalAliases = CalculateProtectedPhysicalAliases(hostableResources, listingTargets);
-		await GenerateRedirectsFile(hostableResources, listingRenderPaths, protectedPhysicalAliases);
+
+		// The static root also exposes the files of what has no route: the CMS database, the rows that are not published and what they hold.
+		// Those answer as if they were not there. A folder is denied with everything in it, and a file that a route or an alias already
+		// declares is left to that location.
+		var declared = hostableResources.Select(resource => "/" + resource.Slug).Concat(protectedPhysicalAliases.Select(alias => alias.Key)).ToHashSet(StringComparer.Ordinal);
+		var withheld = new HostedResourceVisibility(LocalNotionRepository).CalculateWithheldPaths().Where(path => path.EndsWith('/') || declared.Add(path)).ToArray();
+		if (withheld.Any(path => path.Any(character => char.IsControl(character) || character is '$')))
+			throw new InvalidOperationException("The path of a resource that is not published contains unsupported Nginx path syntax.");
+		await GenerateRedirectsFile(hostableResources, listingRenderPaths, protectedPhysicalAliases, withheld);
 		var mappingsFilePath = Path.Combine(CalculateNGinxFolderPath(), "conf", MappingFileName);
 		await using var writer = new FileTextWriter(mappingsFilePath, FileMode.Create);
 		await writer.WriteLineAsync(MappingsFileHeader);
+
+		// The files of what has no route answer as if they were not there.
+		if (withheld.Length > 0)
+			await writer.WriteLineAsync(WithheldPathsComment);
+		foreach (var path in withheld)
+			await writer.WriteLineAsync($"location {(path.EndsWith('/') ? "^~" : "=")} {QuoteNginxLiteral(path)} {{ return 404; }}");
+		if (withheld.Length > 0)
+			await writer.WriteLineAsync();
 
 		// Generate entries for hostable resources
 		foreach (var hostableResource in hostableResources) {
@@ -669,13 +688,15 @@ public class NginxMappingsGenerator(ILocalNotionRepository localNotionRepository
 	private async Task GenerateRedirectsFile(
 		LocalNotionHelper.WebHostableResource[] resources,
 		Dictionary<string, string[]> listingRenderPaths,
-		KeyValuePair<string, LocalNotionHelper.WebHostableResource>[] protectedPhysicalAliases
+		KeyValuePair<string, LocalNotionHelper.WebHostableResource>[] protectedPhysicalAliases,
+		string[] withheldPaths
 	) {
 		// A redirect never replaces a location ln-urls.conf declares, and it only leads to a route that is served.
 		var routes = resources.Select(resource => resource.Slug).ToHashSet(StringComparer.Ordinal);
 		var locations = routes.Select(slug => "/" + slug)
 			.Concat(listingRenderPaths.Keys.Where(slug => slug.Length > 0 && !slug.EndsWith('/')).Select(slug => "/" + slug + "/"))
 			.Concat(protectedPhysicalAliases.Select(alias => alias.Key))
+			.Concat(withheldPaths.Where(path => !path.EndsWith('/')))
 			.Append("/sitemap.xml")
 			.ToHashSet(StringComparer.Ordinal);
 		var redirectsFilePath = Path.Combine(CalculateNGinxFolderPath(), "conf", RedirectsFileName);

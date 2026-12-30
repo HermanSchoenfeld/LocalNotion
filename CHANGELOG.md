@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0
+
+- Give no address to what a website does not publish. A pull renders every row of the CMS database under the folder that Nginx serves, and `ln-urls.conf` gave each of them a route whatever its Status, as it did the CMS database itself. The generated mappings now leave out the CMS database, every row that is not Published and due, the pages and databases beneath such a row, and the files that only they use, and deny the folders of all of them below the served root with `location ^~ … { return 404; }`. Every pull, render, remove and `cms` command that updates the hosting files writes these lines again from the rows as they are then. See [What is not published has no address](docs/cms/publishing.md#what-is-not-published-has-no-address).
+- This changes what a site serves. The address of a Draft, QA or Hidden row no longer works as a preview link. A row with a Publish On date in the future opens with the first pull after that date. Content inside a published row (child pages, the databases it shows and their rows) stays open. A file that a published page also uses, and the icon and cover of the CMS database, stay served.
+- Draw a link from a served page to a page that is not served as text, and a mention as the name of the page, with one warning in the pull log that names both pages. A link to a row that the repository holds only as an object led to the CMS database and is drawn as text too. Pages that are not served themselves keep their links, so a draft can be read from disk.
+- A breadcrumb no longer links a row that is not published where its address is part of another page's address; that part is shown as the category it names.
+- The rules are generated for Nginx only. A host that serves the repository folder with Apache or another server is unchanged and must deny these files in its own configuration. A host whose own `nginx.conf` has a hand-written rule for one of these folders must drop it, because Nginx refuses the same location twice.
+
 ## 1.9.4
 
 - Keep the width, text size, font and cover position of a page when a pull finds other properties, another icon or cover, or another parent at an unchanged edit time. Notion's private API alone tells them, and a pull reads its record of a page together with the body, which is not fetched again for such a change. 1.9.3 stored the page without them, so a column that was added to a database or removed from it took them from every row that was not edited since its last pull. A page that lost them gets them back when its body is read again, after an edit of the page or with `pull --force`.

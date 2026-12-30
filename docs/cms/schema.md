@@ -58,7 +58,7 @@ See [page types](page-types-and-publication.md). Generated `sectioned_page` is n
 | Published | green | Included when Publish On is empty or due |
 | Hidden | red | Excluded |
 
-Status is a select, so there are no status groups. Header, NavBar, Footer and Internal bypass this gate and have Tags/Summary cleared during parsing. Do not disable a Footer by merely setting Draft; see [publication caveats](page-types-and-publication.md).
+Status is a select, so there are no status groups. Header, NavBar, Footer and Internal rows follow the same gate and have Tags/Summary cleared during parsing; see [publication rules](page-types-and-publication.md#publication-rules). An excluded row, and what it holds, also has no address on an Nginx host that uses the generated mappings; see [What is not published has no address](publishing.md#what-is-not-published-has-no-address).
 
 ## Palette and structure
 

@@ -59,6 +59,11 @@ Find the first boundary missing expected evidence: Notion save, pull, render, tr
 | Symptom | Check |
 | --- | --- |
 | Pull unexpectedly publishes | Review Git enabled/push settings and remote. Preview in isolation. |
+| A draft's address answers 404 since 1.10.0 | Intended: a row that is not Published and due, what it holds and the CMS database have no address. Read the draft from disk or publish it with an Authentication credential. See [What is not published has no address](publishing.md#what-is-not-published-has-no-address). |
+| A draft or the CMS database still opens on the host | The host has not loaded the new `ln-urls.conf`, or it is not Nginx with the generated mappings. Check the active configuration and its mounts. |
+| A link on a published page became plain text | Its target is not Published and due; the pull log names both pages. Publish the target, then render the linking page again. |
+| A scheduled row is still closed after its Publish On date | The mappings are written by a pull. Pull after the date. |
+| Nginx refuses a duplicate location after upgrading to 1.10.0 | The host's own configuration has a hand-written rule for a folder that `ln-urls.conf` now denies. Remove the hand-written rule. |
 | Correct local HTML, stale public site | Verify transfer, active config, mounts, proxy target and cache. |
 | Receiver commit matches, site stale | Matching Git state does not prove server activation or mounted bytes. |
 | Reload monitor fails | Check service, script, permissions, watch path and site target; test one harmless event. |

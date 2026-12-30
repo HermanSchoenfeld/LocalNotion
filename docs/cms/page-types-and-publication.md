@@ -42,6 +42,8 @@ Ordinary public content, Library rows included, requires Published status, a non
 
 **Upgrading a website that followed the older Hidden recipe:** renderers before 8 December 2026 used Header, NavBar, Footer and Internal rows whatever their Status, and 1.5.0.12 could count Published framing at an ordinary Page's exact address as an extra body part, so these guides once recommended Hidden framing rows. Set such rows to **Published** before rendering with a newer build, or its pages lose their header, menu, footer or Internal settings.
 
+**A row that is not Published and due has no address.** The generated Nginx mappings give no route to such a row, to the pages and databases beneath it or to the CMS database, and deny their files below the served root, so a Draft, QA or Hidden row cannot be opened by its address and is no preview link. A link to it from a published page is drawn as text, with a warning in the pull log. See [What is not published has no address](publishing.md#what-is-not-published-has-no-address).
+
 Scheduling takes effect when a pull and regeneration happen after the due time. Static HTML does not consult Notion on every visit. A change to Hidden also needs a completed publication cycle before you can trust the hosted result.
 
 ## Ordering and nested pages

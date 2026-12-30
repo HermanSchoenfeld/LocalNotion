@@ -291,11 +291,19 @@ public class LocalNotionHelper {
 	/// </summary>
 	public record WebHostableResource(string Slug, string RelPath, string MimeType, params string[] Credentials);
 
-	/// <summary>The addresses that a host serves: the pages of the website and, of an online repository, its pages, databases and files.</summary>
+	/// <summary>
+	/// The addresses that a host serves: the pages of the website and, of an online repository, its pages, databases and files. The CMS database of a
+	/// website has no address, and neither has a row that is not Published and due nor what such a row holds (see <see cref="HostedResourceVisibility"/>).
+	/// </summary>
 	public static IEnumerable<WebHostableResource> EnumerateWebHostableResources(ILocalNotionRepository repo) {
+		var visibility = new HostedResourceVisibility(repo);
 
-		// All CMS items (note: @Private content is still hosted, it's only excluded from sitemap.xml)
+		// All CMS items (note: @Private content is still hosted, it's only excluded from sitemap.xml). An item is composed of published rows
+		// when it is made, so one whose rows have all left publication since is one that the next render removes.
 		foreach(var item in repo.CMSItems.Where(x => !string.IsNullOrWhiteSpace(x.RenderPath))) {
+			var parts = (item.Parts ?? []).Select(id => repo.Resources.TryGet(id, out var part) ? part : null).Where(part => part is not null).ToArray();
+			if (parts.Length > 0 && !parts.Any(visibility.IsServed))
+				continue;
 			yield return new WebHostableResource(item.Slug, item.RenderPath, "text/html", ToCredentials(NormalizeAuthentication(item.Auth)));
 		}
 
@@ -303,6 +311,9 @@ public class LocalNotionHelper {
 		if (repo.Paths.Mode == LocalNotionMode.Online) {
 			var fileProtection = new HostedFileProtection(repo);
 			foreach (var resource in repo.Resources) {
+				if (!visibility.IsServed(resource))
+					continue;
+
 				// Authentication is inherited from the ancestry
 				// (note: @Private ancestry does not exclude hosting, only sitemap inclusion)
 				var credentials = ToCredentials(CalculateAuthentication(repo, resource));

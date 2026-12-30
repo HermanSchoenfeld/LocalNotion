@@ -30,6 +30,11 @@ public sealed partial class NotionRenderModelBuilder {
 
 	private readonly ILogger _logger;
 
+	private HostedResourceVisibility _visibility;
+
+	// The targets that a warning already names, so that a page that links one several times is reported once.
+	private readonly HashSet<string> _withheldLinks = new(StringComparer.OrdinalIgnoreCase);
+
 	// Leave room for list/container wrappers within the renderer traversal limit.
 	private const int MaximumDepth = 96;
 
@@ -121,10 +126,10 @@ public sealed partial class NotionRenderModelBuilder {
 	public Sphere10.Framework.Web.VisualRenderer.Reference ResolveReference(
 		LocalNotionEditableResource source, string objectID, string outputDirectory, bool inline = false, bool omitIndicator = false
 	) {
-		// A target that cannot be linked is shown as unavailable.
-		if (!TryResolveResourceUrl(source, objectID, RenderType.HTML, outputDirectory, out var url, out var target))
+		// A target that cannot be linked is shown as unavailable. One that the website does not serve keeps its name.
+		if (!TryResolveResourceUrl(source, objectID, RenderType.HTML, outputDirectory, out var url, out var target, out var withheld))
 			return new Sphere10.Framework.Web.VisualRenderer.Reference {
-				Label = $"Unresolved child resource {objectID}",
+				Label = withheld ? WithheldLabel(source, objectID, target) : $"Unresolved child resource {objectID}",
 				Available = false,
 				PlainText = Environment.NewLine
 			};
@@ -136,6 +141,15 @@ public sealed partial class NotionRenderModelBuilder {
 			Indicator = !omitIndicator && icon is not null,
 			PlainText = Environment.NewLine
 		};
+	}
+
+	// The name that stands for a page the website does not serve. A row that the repository holds only as an object goes by its own title, and
+	// not by the name of the database that holds it.
+	private string WithheldLabel(LocalNotionEditableResource source, string objectID, LocalNotionResource target) {
+		var storedID = FindStoredObjectID(source, objectID);
+		return NormalizeID(storedID) != NormalizeID(target.ID) && _repository.Objects.TryGet(storedID, out var held) && held is Page row
+			? row.GetTextTitle() ?? string.Empty
+			: target.Title ?? string.Empty;
 	}
 
 	/// <summary>Builds the breadcrumb that leads to a page or database of the repository, with the addresses that a page in the given folder uses.</summary>

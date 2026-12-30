@@ -187,13 +187,45 @@ The added rules change only the repository's copy. They reach the host when the 
 
 Validate the configuration with `nginx -t`, activate it on the intended host, then check that requests to `/.localnotion`, `/.localnotion/registry.json`, `/.git` and `/.git/config` return a denial, while ordinary pages and public assets still load. Verify both the origin service and the public hostname: a proxy response can conceal an exposed origin. Do not print, save or include the response body when testing a potentially exposed private file. For file-mounted containers, also verify that the container sees the updated configuration before activation.
 
+### What is not published has no address
+
+A pull stores and renders every row of the CMS database, whatever its Status, under the folder that Nginx serves. Since 1.10.0 the generated `ln-urls.conf` keeps the following away from visitors:
+
+- the CMS database itself;
+- a row whose Status is not Published, or whose Publish On date is still in the future;
+- every page and database beneath such a row, at any depth;
+- a file that only such rows, or what they hold, use. A file that a published page also uses stays served, and so do the icon and cover of the CMS database, which every page of the website shows.
+
+None of these gets a route. Because their files lie below the served root, each of their folders is also denied with everything in it, and answers as a missing page does:
+
+```nginx
+# Not published: the CMS database, the rows that are not Published and due, and what those rows hold. Written again by every pull.
+location ^~ "/databases/0f6c1d6e-7c1b-4f4e-9d0b-2f5f0e1b7a10/" { return 404; }
+location ^~ "/pages/5a0e7a53-9d1c-4a59-8d57-6a0f8c2d4b11/" { return 404; }
+```
+
+A repository whose pages share one folder (`use_page_id_folders` off) gets one `location =` for each rendered file instead. A page of the website that the last render composed only of rows that have since left publication loses its route too.
+
+Every pull, render, remove and `cms` command that updates the hosting files writes these lines again from the rows as they are then, so nothing has to be kept by hand:
+
+- A draft is no preview link. Read it from the files on disk, or publish it with an [Authentication](#authentication-and-secrets) credential.
+- A row with a Publish On date in the future opens with the first pull after that date, not at the date itself.
+- Setting a row to Draft, QA or Hidden closes it with the next pull, once the host has loaded the new `ln-urls.conf`.
+- Content inside a published row stays open: its child pages, the databases it shows and their rows. Give content its own CMS row to control it separately.
+
+A page that is served and links a page that is not shows the text of the link without the link, and a mention shows the name of the page. The pull log warns once for each page and target, for example `'Pricing' links 'Roadmap' (…), which the website does not serve because it is not published. The link is drawn as text.` Pages that are not served themselves keep their links, so a draft and its child pages can still be read from disk. A page that was rendered while its target was unpublished keeps the plain text until it is rendered again.
+
+If the host's own `nginx.conf` already has a hand-written rule for one of these folders, remove it once the generated rules are active: Nginx refuses to start when the same location is declared twice, with the same modifier and path. Run `nginx -t` before activating.
+
+These rules exist only for Nginx. Local Notion generates no configuration for Apache or any other server, so a host that serves the repository folder another way serves these files unless its own configuration denies them. Verify on the origin and on the public hostname that the address of the CMS database and of a draft row are refused, without printing the response body.
+
 ## Authentication and secrets
 
 Publication, privacy and authentication are separate:
 
 | Mechanism | Controls | Limit |
 | --- | --- | --- |
-| Status/Publish On | Inclusion of ordinary content during regeneration | Framing bypasses it; deployment must complete |
+| Status/Publish On | Inclusion of content and framing during regeneration, and whether the generated Nginx mappings serve the row and what it holds | Takes effect with the next pull; only effective when the active host uses those mappings |
 | `@Private` | Sitemap exclusion, inherited by descendants | Does not deny direct access or remove files |
 | Authentication | Credentials in applicable generated host mappings | Only effective when the active host uses those mappings |
 

@@ -22,7 +22,11 @@ namespace LocalNotion.Core;
 public sealed partial class NotionRenderModelBuilder {
 
 	/// <summary>Resolves source URLs before the independent renderer sees them.</summary>
-	public string ResolveUrl(LocalNotionEditableResource source, string url, string outputDirectory) {
+	public string ResolveUrl(LocalNotionEditableResource source, string url, string outputDirectory) => ResolveUrl(source, url, outputDirectory, out _);
+
+	// Resolves a source URL and tells whether it names a page or database that the website does not serve, which has no address.
+	private string ResolveUrl(LocalNotionEditableResource source, string url, string outputDirectory, out bool withheld) {
+		withheld = false;
 		if (string.IsNullOrWhiteSpace(url))
 			return string.Empty;
 		ArgumentNullException.ThrowIfNull(source);
@@ -34,10 +38,10 @@ public sealed partial class NotionRenderModelBuilder {
 			return string.Empty;
 
 		if (TryGetSourceLink(url, out var objectID, out var fragment)) {
-			if (TryResolveResourceUrl(source, objectID, RenderType.HTML, outputDirectory, out var resolved, out _, canonicalOnlineUrl: url.StartsWith("/p/", StringComparison.OrdinalIgnoreCase)))
+			if (TryResolveResourceUrl(source, objectID, RenderType.HTML, outputDirectory, out var resolved, out _, out withheld, url.StartsWith("/p/", StringComparison.OrdinalIgnoreCase)))
 				return string.IsNullOrEmpty(fragment) ? resolved : resolved.Split('#')[0] + "#" + NormalizeID(fragment);
-			// Preserve authored URLs when their targets are outside the mirrored repository.
-			return url;
+			// Preserve authored URLs when their targets are outside the mirrored repository. One that the website does not serve has no address.
+			return withheld ? string.Empty : url;
 		}
 
 		if (_repository is not null && _repository.Paths.Mode == LocalNotionMode.Online)
@@ -68,7 +72,9 @@ public sealed partial class NotionRenderModelBuilder {
 			return TryResolveResourceUrl(context.Resource, renderLink.ResourceID, renderLink.RenderType, context.OutputDirectory, out var resolved, out _) ? resolved : null;
 		if (IsInternalResourceUrl(url))
 			return null;
-		return ResolveUrl(context.Resource, url, context.OutputDirectory);
+		// A link to what the website does not serve is drawn as its text.
+		var address = ResolveUrl(context.Resource, url, context.OutputDirectory, out var withheld);
+		return withheld ? null : address;
 	}
 
 	private static bool IsInternalResourceUrl(string url)
@@ -84,9 +90,18 @@ public sealed partial class NotionRenderModelBuilder {
 		return ResolveUrl(source, url, outputDirectory);
 	}
 
-	private bool TryResolveResourceUrl(LocalNotionEditableResource source, string objectID, RenderType type, string outputDirectory, out string url, out LocalNotionResource target, bool canonicalOnlineUrl = false) {
+	private bool TryResolveResourceUrl(LocalNotionEditableResource source, string objectID, RenderType type, string outputDirectory, out string url, out LocalNotionResource target)
+		=> TryResolveResourceUrl(source, objectID, type, outputDirectory, out url, out target, out _);
+
+	// Resolves the address of a resource for a page that shows or links it. A page that the website serves gets no address for a page or database
+	// that it does not serve: the target is returned as withheld, so that the caller draws its text without a link.
+	private bool TryResolveResourceUrl(
+		LocalNotionEditableResource source, string objectID, RenderType type, string outputDirectory, out string url, out LocalNotionResource target, out bool withheld,
+		bool canonicalOnlineUrl = false
+	) {
 		url = string.Empty;
 		target = null;
+		withheld = false;
 		if (_repository is null || string.IsNullOrWhiteSpace(objectID))
 			return false;
 		// Repository IDs follow the existing persisted representation (commonly dashed).
@@ -96,10 +111,27 @@ public sealed partial class NotionRenderModelBuilder {
 		var from = canonicalOnlineUrl && _repository.Paths.Mode == LocalNotionMode.Online ? null : source;
 		if (!Links.TryGenerate(from, objectID, type, out var generated, out target))
 			return false;
+		if (IsWithheldFrom(source, target)) {
+			withheld = true;
+			return false;
+		}
 		generated = NormalizeFragment(generated);
 		url = _repository.Paths.Mode == LocalNotionMode.Offline
 			? RebaseRelativeUrl(source, generated, outputDirectory, generatedFromResourceFolder: true)
 			: Links.Process(generated);
+		return true;
+	}
+
+	// Whether a page of a hosted website links a page or database that its host does not serve: the CMS database, a row that is not Published and
+	// due, or what such a row holds. A page that is not served itself links what it likes, and so does a repository that is viewed from disk.
+	private bool IsWithheldFrom(LocalNotionEditableResource source, LocalNotionResource target) {
+		if (_repository.Paths.Mode != LocalNotionMode.Online || target is not LocalNotionEditableResource || ReferenceEquals(source, target))
+			return false;
+		_visibility ??= new HostedResourceVisibility(_repository);
+		if (_visibility.IsServed(target) || !_visibility.IsServed(source))
+			return false;
+		if (_withheldLinks.Add(target.ID))
+			_logger?.Warning($"'{source.Title}' links '{target.Title}' ({target.ID}), which the website does not serve because it is not published. The link is drawn as text.");
 		return true;
 	}
 
